@@ -6,6 +6,7 @@
 
 class ASailingYachtPawn;
 class ASailingJetSki;
+class USailingWallet;
 class USpotLightComponent;
 
 enum class ESkipperMode : uint8 { Helm, Leap, Swim, Deck, Shore, JetSki };
@@ -27,8 +28,8 @@ public:
     void Jump();
     void CrouchOrDive(const ASailingYachtPawn& Yacht);
     void ToggleTorch();
-    TOptional<ESailingCrab> Interact(ASailingYachtPawn& Yacht);
-    const TCHAR* Prompt(const ASailingYachtPawn& Yacht) const;
+    FString Interact(ASailingYachtPawn& Yacht, USailingWallet& Wallet);
+    FString Prompt(const ASailingYachtPawn& Yacht) const;
     ASailingJetSki* MountedJetSki() const;
     void RecenterJetSkiView();
     void Arrive(const ASailingYachtPawn& Yacht, FVector Point, bool bWalking);
@@ -40,6 +41,9 @@ public:
     FVector ShoreFooting() const { return Feet; }
     float AirFraction() const { return Air; }
     float AirSecondsAtDepth() const;
+    float RationRemaining() const { return RationTime; }
+    void EatRation();
+    void UseReserveAir();
     enum class EFootSurface : uint8 { Deck, Wood, Sand, WetSand, Grass, Rock, Water };
     struct FFootfall
     {
@@ -101,6 +105,6 @@ private:
     double EyeHeightCm = 0., StepOffsetCm = 0., LandingOffsetCm = 0., WalkSway = 0.;
     FFootfall Footfall;
     FWaterEntry WaterEntry;
-    float BreathTime = 0;
+    float BreathTime = 0, RationTime = 0;
     float PendingImpact = 0, EntryGlide = 0, DuckDiveTime = 0;
 };

@@ -27,6 +27,7 @@
 #include "Framework/Application/IInputProcessor.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "SailingWallet.h"
+#include "SailingLocalization.h"
 #if PLATFORM_MAC
 #include "Mac/MacSystemIncludes.h"
 #endif
@@ -158,6 +159,7 @@ void ASailingPlayerController::EndPlay(const EEndPlayReason::Type Reason)
     if (GameKeyboard && FSlateApplication::IsInitialized())
         FSlateApplication::Get().UnregisterInputPreProcessor(GameKeyboard);
     GameKeyboard.Reset();
+    CloseMarkerName();
     if (SettingsWidget.IsValid() && GetWorld()->GetGameViewport())
         GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(SettingsWidget.ToSharedRef());
     SettingsWidget.Reset();
@@ -263,7 +265,8 @@ void ASailingPlayerController::SetWorldChoice(EWorldSetting Row,int32 Index)
 {
     if (Panel != ESailingPanel::World &&
         !(Panel == ESailingPanel::Pause && Pause == ESailingPausePage::Graphics &&
-            (Row == EWorldSetting::Graphics || Row == EWorldSetting::Shading))) return;
+            (Row == EWorldSetting::Graphics || Row == EWorldSetting::Shading)) &&
+        !(Panel == ESailingPanel::Pause && Pause == ESailingPausePage::Preview && Row == EWorldSetting::Graphics)) return;
     switch (Row)
     {
     case EWorldSetting::Lighting: if (Weather) Weather->SelectLighting(Index); break;
@@ -328,9 +331,11 @@ FString ASailingPlayerController::WorldReadout() const
     if (!Yacht || !Weather) return {};
     const auto Sea=Yacht->SeaFrame();
     const auto* Viewport=Cast<USailingViewportClient>(GetWorld()->GetGameViewport());
-    return FString::Printf(TEXT("%s   ·   %.0f FPS   ·   Waves %.1f m   ·   Wind %.0f kn"),
-        Weather->ClimateName(),Viewport ? Viewport->FramesPerSecond() : 0.f,Sailing::SignificantWaveHeight(Sea.Scale),
-        Sailing::TrueWind(Sea.TimeS,Sea.Scale).Size()*Sailing::KnotsPerMps);
+    using Sailing::Localization::String;
+    return FString::Printf(TEXT("%s   ·   %.0f FPS   ·   %s %.1f m   ·   %s %.0f kn"),
+        *String(Weather->ClimateName()), Viewport ? Viewport->FramesPerSecond() : 0.f,
+        *String(TEXT("Waves")), Sailing::SignificantWaveHeight(Sea.Scale),
+        *String(TEXT("Wind")), Sailing::TrueWind(Sea.TimeS, Sea.Scale).Size() * Sailing::KnotsPerMps);
 }
 
 void ASailingPlayerController::ToggleWorld()
@@ -392,8 +397,8 @@ void ASailingPlayerController::Signal(ASailingYachtPawn& Yacht, FKey Key)
     {
         const bool bHorn = Key == EKeys::J;
         VoyageSound->Cue(bHorn ? ESailingCue::Horn : ESailingCue::Bell);
-        FString Label = bHorn ? TEXT("Horn") : TEXT("Bell");
-        if (!VoyageSound->Enabled()) Label += TEXT(" · M for sound");
+        FString Label = Sailing::Localization::String(bHorn ? TEXT("Horn") : TEXT("Bell"));
+        if (!VoyageSound->Enabled()) Label += Sailing::Localization::String(TEXT(" · M for sound"));
         Notice(MoveTemp(Label));
         return;
     }
@@ -451,6 +456,7 @@ void ASailingPlayerController::FlushPressedKeys()
 
 void ASailingPlayerController::OpenPanel(ESailingPanel Next)
 {
+    CloseMarkerName();
     const bool bReturning = Panel == ESailingPanel::Gear && Next == GearReturn;
     const bool bPause = Next == ESailingPanel::Pause || (Next == ESailingPanel::Gear && GearReturn == ESailingPanel::Pause);
     if (bPause != IsPaused() && !SetPause(bPause)) return;
@@ -488,6 +494,7 @@ void ASailingPlayerController::OpenPanel(ESailingPanel Next)
 
 void ASailingPlayerController::ToggleInventory()
 {
+    if (MarkerNameWidget) { CloseMarkerName(); return; }
     auto* Yacht = GetPawn<ASailingYachtPawn>();
     if (!Yacht) return;
     if (Panel == ESailingPanel::Gear)
@@ -503,22 +510,22 @@ void ASailingPlayerController::ToggleInventory()
     if (FSlateApplication::IsInitialized()) GearPreviousFocus = FSlateApplication::Get().GetKeyboardFocusedWidget();
     bGearCinematic = Yacht->IsCinematic();
     if (bGearCinematic) Yacht->SetCinematic(false);
-    CrabPage = 0;
+    bCatalogue = false;
     OpenPanel(ESailingPanel::Gear);
 }
 
 void ASailingPlayerController::TravelToPin(ASailingYachtPawn& Yacht)
 {
     auto* Wallet = GetGameInstance()->GetSubsystem<USailingWallet>();
-    if (Panel != ESailingPanel::Chart || !Chart.Arrival() || Wallet->Balance() < TravelFare) return;
+    if (Panel != ESailingPanel::Chart || !Chart.Arrival() || !Wallet->CanTravel()) return;
     const bool bAboard = !Yacht.Explorer().Away();
     if (!Yacht.TravelTo(*Chart.Arrival())) { Chart.RefreshArrival(Yacht); return; }
-    Wallet->Spend(TravelFare);
+    Wallet->PayFare();
     if (bAboard) Chart.BreakTrack();
     Chart.ClearWaypoint();
     Chart.Recenter(Yacht);
     ClosePanel();
-    Notice(FString::Printf(TEXT("Arrived  ·  %d coins left"), Wallet->Balance()));
+    Notice(Sailing::Localization::Format(TEXT("Arrived  ·  {0} coins left"), {Wallet->Balance()}));
 }
 
 void ASailingPlayerController::QuitToDesktop()
@@ -536,12 +543,6 @@ const ASailingWeather* ASailingPlayerController::WorldWeather() const { return W
 
 int32 ASailingPlayerController::Coins() const { return Wallet().Balance(); }
 
-void ASailingPlayerController::ChangeCrabPage(int32 Step)
-{
-    const int32 Last = FMath::Max(0, Wallet().Crabs().Num() - 1) / CrabStacksPerPage;
-    CrabPage = FMath::Clamp(CrabPage + Step, 0, Last);
-}
-
 void ASailingPlayerController::ClosePanel()
 {
     if (Panel == ESailingPanel::Gear) ToggleInventory();
@@ -553,14 +554,22 @@ void ASailingPlayerController::OpenPausePage(ESailingPausePage Page)
     if (Panel != ESailingPanel::Pause || Pause == Page) return;
     if (Pause == ESailingPausePage::Sound) VoyageSound->SavePreferences();
     Pause = Page;
-    UpdatePointerMode();
+    OnPausePageChanged.Broadcast(Page);
 }
 
 void ASailingPlayerController::BackFromPause()
 {
     if (Panel != ESailingPanel::Pause) return;
-    if (Pause == ESailingPausePage::Menu) ClosePanel();
+    if (Pause == ESailingPausePage::Menu) ResumeFromPause();
+    else if (Pause == ESailingPausePage::Preview) OpenPausePage(ESailingPausePage::Graphics);
     else OpenPausePage(Pause == ESailingPausePage::Music ? ESailingPausePage::Sound : ESailingPausePage::Menu);
+}
+
+void ASailingPlayerController::ResumeFromPause()
+{
+    if (Panel != ESailingPanel::Pause) return;
+    if (Pause == ESailingPausePage::Sound) VoyageSound->SavePreferences();
+    ClosePanel();
 }
 
 bool ASailingPlayerController::CanUseGear(ESailingGear Gear) const
@@ -578,12 +587,12 @@ bool ASailingPlayerController::CanUseGear(ESailingGear Gear) const
 void ASailingPlayerController::UseGear(ASailingYachtPawn& Yacht)
 {
     if (Panel != ESailingPanel::Gear || !CanUseGear()) return;
-    if (GearSelection == ESailingGear::Torch)
+    if (SelectedGear() == ESailingGear::Torch)
     {
         Yacht.Explorer().ToggleTorch();
         return;
     }
-    const FKey Key = GearSelection == ESailingGear::RedFlare ? EKeys::F : EKeys::G;
+    const FKey Key = SelectedGear() == ESailingGear::RedFlare ? EKeys::F : EKeys::G;
     OpenPanel(ESailingPanel::None);
     if (Panel == ESailingPanel::None) Signal(Yacht, Key);
 }
@@ -716,31 +725,19 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
     }
     if (Panel == ESailingPanel::Gear)
     {
-        if (Key == EKeys::PageUp || Key == EKeys::PageDown)
+        if (Key == EKeys::One || Key == EKeys::Two) bCatalogue = Key == EKeys::Two;
+        else if (Key == EKeys::Enter || Key == EKeys::SpaceBar) ActivateInventory(*Yacht);
+        else if (Key == EKeys::X && !bCatalogue) SellSelection(IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift));
+        else if (Key == EKeys::B) RecoverMarker(*Yacht);
+        else
         {
-            ChangeCrabPage(Key == EKeys::PageDown ? 1 : -1);
-            return true;
+            const int32 I = InventorySelection(), Cols = InventoryColumns();
+            if (Key == EKeys::Left && I % Cols > 0) SelectInventorySlot(I - 1);
+            if (Key == EKeys::Right && I % Cols < Cols - 1) SelectInventorySlot(I + 1);
+            if (Key == EKeys::Up) SelectInventorySlot(I - Cols);
+            if (Key == EKeys::Down) SelectInventorySlot(I + Cols);
         }
-        if (Key == EKeys::Enter)
-        {
-            UseGear(*Yacht);
-            return true;
-        }
-        const int32 Current = int32(GearSelection), Signals = int32(ESailingGear::RedFlare);
-        const bool bSignal = Current >= Signals;
-        if (Key == EKeys::Left || Key == EKeys::Right)
-        {
-            const int32 Step = Key == EKeys::Right ? 1 : -1;
-            GearSelection = ESailingGear(FMath::Clamp(Current + Step, bSignal ? Signals : 0,
-                bSignal ? int32(ESailingGear::Count) - 1 : Signals - 1));
-            return true;
-        }
-        if (Key == EKeys::Up || Key == EKeys::Down)
-        {
-            if (bSignal && Key == EKeys::Up) GearSelection = ESailingGear(FMath::Min(Current - Signals, Signals - 1));
-            if (!bSignal && Key == EKeys::Down) GearSelection = ESailingGear(Current + Signals);
-            return true;
-        }
+        return true;
     }
     if (Panel == ESailingPanel::Chart)
     {
@@ -770,11 +767,8 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
     {
         if (Key == EKeys::E)
         {
-            if (const auto Kind = Explorer.Interact(*Yacht))
-            {
-                GetGameInstance()->GetSubsystem<USailingWallet>()->AddCrab(*Kind);
-                Notice(*Kind == ESailingCrab::Shore ? TEXT("Shore crab collected") : TEXT("Seabed crab collected"));
-            }
+            FString Result = Explorer.Interact(*Yacht, *GetGameInstance()->GetSubsystem<USailingWallet>());
+            if (!Result.IsEmpty()) Notice(Sailing::Localization::String(Result));
             if (!Explorer.Away())
             {
                 FlushPressedKeys();
@@ -915,20 +909,17 @@ bool ASailingPlayerController::PanelButton(FName Name, ASailingYachtPawn& Yacht,
     else if (Name == TEXT("ClearWaypoint")) Chart.ClearWaypoint();
     else if (Name == TEXT("ZoomIn")) Chart.Zoom(1, FVector2D::ZeroVector);
     else if (Name == TEXT("ZoomOut")) Chart.Zoom(-1, FVector2D::ZeroVector);
-    else if (Name == TEXT("UseGear")) UseGear(Yacht);
-    else if (Panel == ESailingPanel::Gear && Name == TEXT("CrabPrev")) ChangeCrabPage(-1);
-    else if (Panel == ESailingPanel::Gear && Name == TEXT("CrabNext")) ChangeCrabPage(1);
-    else if (Panel == ESailingPanel::Gear && Name == TEXT("SellCrabs"))
+    else if (Panel == ESailingPanel::Gear)
     {
-        const int32 Proceeds = GetGameInstance()->GetSubsystem<USailingWallet>()->SellCrabs();
-        CrabPage = 0;
-        if (Proceeds > 0) Notice(FString::Printf(TEXT("Crabs sold for %d coins"), Proceeds));
-    }
-    else if (const int32 Index = Name.GetNumber() - 1; Index >= 0)
-    {
-        const FString Group = Name.GetPlainNameString();
-        if (Group == TEXT("GearEntry") && Index < int32(ESailingGear::Count))
-            GearSelection = ESailingGear(Index);
+        if (Name == TEXT("HoldPage") || Name == TEXT("CataloguePage")) bCatalogue = Name == TEXT("CataloguePage");
+        else if (Name == TEXT("UseGear")) ActivateInventory(Yacht);
+        else if (Name == TEXT("SellOne")) SellSelection(false);
+        else if (Name == TEXT("SellStack")) SellSelection(true);
+        else if (Name == TEXT("RecoverMarker")) RecoverMarker(Yacht);
+        else if (Name == TEXT("SellCrabs") && !bCatalogue && Sailing::Cargo::IsCrab(SelectedGear()))
+            GetGameInstance()->GetSubsystem<USailingWallet>()->SellCrabs();
+        else if (Name.GetNumber() > 0 && Name.GetPlainNameString() == TEXT("GearEntry"))
+            SelectInventorySlot(Name.GetNumber() - 1);
         else return false;
     }
     else return false;

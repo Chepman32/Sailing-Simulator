@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "SailingChart.h"
+#include "SailingCargo.h"
 #include "SailingDisplay.h"
 #include "SailingPlayerController.generated.h"
 
@@ -16,8 +17,9 @@ class SWidget;
 class FSailingGameKeyboard;
 
 enum class ESailingPanel : uint8 { None, Controls, Pause, Chart, Gear, World };
-enum class ESailingGear : uint8 { Tank, Torch, RedFlare, GreenFlare, Count };
-enum class ESailingPausePage : uint8 { Menu, Graphics, Sound, Music };
+using ESailingGear = Sailing::Cargo::EItem;
+enum class ESailingPausePage : uint8 { Menu, Graphics, Sound, Music, Language, Exit, Preview };
+DECLARE_MULTICAST_DELEGATE_OneParam(FSailingPausePageChanged, ESailingPausePage);
 enum class EWorldSetting : uint8 { Lighting, Weather, Audio, Graphics, Camera, Shading };
 
 UCLASS()
@@ -33,19 +35,27 @@ public:
     void PostProcessInput(float DeltaTime, bool bGamePaused) override;
     void FlushPressedKeys() override;
     ESailingPanel GetPanel() const { return Panel; }
-    ESailingGear SelectedGear() const { return GearSelection; }
+    ESailingGear SelectedGear() const;
+    bool InCatalogue() const { return bCatalogue; }
+    int32 InventorySelection() const { return bCatalogue ? CatalogueSelection : HoldSelection; }
+    int32 InventoryLength() const;
+    int32 InventoryColumns() const { return bCatalogue ? 5 : Sailing::Cargo::Columns; }
+    ESailingGear InventoryItem(int32 Index) const;
+    bool AtHarbour(const ASailingYachtPawn& Yacht) const;
+    bool CanActivateInventory(const ASailingYachtPawn& Yacht) const;
     ESailingPausePage PausePage() const { return Pause; }
+    FSailingPausePageChanged OnPausePageChanged;
     void OpenPausePage(ESailingPausePage Page);
     void BackFromPause();
+    void ResumeFromPause();
+    int32 QualityIndex() const { return GraphicsChoice; }
     void ToggleInventory();
     void QuitToDesktop();
     const USailingWallet& Wallet() const;
     int32 Coins() const;
-    static constexpr int32 TravelFare = 10;
-    static constexpr int32 CrabStacksPerPage = 4;
-    int32 CrabStackPage() const { return CrabPage; }
+    static constexpr int32 TravelFare = Sailing::Cargo::TravelFare;
     bool CanUseGear(ESailingGear Gear) const;
-    bool CanUseGear() const { return CanUseGear(GearSelection); }
+    bool CanUseGear() const { return CanUseGear(SelectedGear()); }
     const FSailingChart& ChartView() const { return Chart; }
     USailingVoyageSound& Sound() { return *VoyageSound; }
     const USailingVoyageSound& Sound() const { return *VoyageSound; }
@@ -69,14 +79,21 @@ private:
     void ClosePanel();
     void TravelToPin(ASailingYachtPawn& Yacht);
     void UseGear(ASailingYachtPawn& Yacht);
-    void ChangeCrabPage(int32 Step);
+    void ActivateInventory(ASailingYachtPawn& Yacht);
+    void SelectInventorySlot(int32 I);
+    void SellSelection(bool bStack);
+    void RecoverMarker(ASailingYachtPawn& Yacht);
+    void NameMarker(ASailingYachtPawn& Yacht);
+    void CloseMarkerName();
     bool PanelButton(FName Name, ASailingYachtPawn& Yacht, const ASailingTrialHUD& HUD);
     FBox2D ChartPlot(const ASailingTrialHUD* HUD) const;
     void ApplyGraphics(int32 Choice);
     TSharedPtr<SWidget> SettingsWidget;
     TSharedPtr<FSailingGameKeyboard> GameKeyboard;
     ESailingPanel GearReturn = ESailingPanel::None;
-    int32 CrabPage = 0;
+    bool bCatalogue = false;
+    int32 HoldSelection = 0, CatalogueSelection = 0;
+    TSharedPtr<SWidget> MarkerNameWidget;
     ESailingPausePage GearPausePage = ESailingPausePage::Menu;
     TSharedPtr<SWidget> GearPreviousSettings;
     TWeakPtr<SWidget> GearPreviousFocus;
@@ -101,7 +118,6 @@ private:
     double NoticeUntil = 0;
     float LastFlareTime = -10;
     ESailingPanel Panel = ESailingPanel::None;
-    ESailingGear GearSelection = ESailingGear::Tank;
     ESailingPausePage Pause = ESailingPausePage::Menu;
     EDrag Drag = EDrag::None;
     FVector2D PressPosition = FVector2D::ZeroVector;

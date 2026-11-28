@@ -1,4 +1,5 @@
 #include "SailingVoyageSound.h"
+#include "SailingLocalization.h"
 
 #include "Components/AudioComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -49,12 +50,14 @@ USailingVoyageSound::USailingVoyageSound()
     static ConstructorHelpers::FObjectFinder<USoundWave> WhaleHaunting(TEXT("/Game/Coastal/Audio/UnderwaterWhaleHaunting"));
     static ConstructorHelpers::FObjectFinder<USoundWave> WhaleCreepy(TEXT("/Game/Coastal/Audio/UnderwaterWhaleCreepy"));
     static ConstructorHelpers::FObjectFinder<USoundWave> JetSki(TEXT("/Game/Coastal/Audio/JetSkiEngine"));
+    static ConstructorHelpers::FObjectFinder<USoundWave> Flyby(TEXT("/Game/Coastal/Audio/LightAircraftFlyby"));
     DieselRecording = Motor.Object;
     HornRecording = Typhon.Object;
     BellRecording = Chime.Object;
     WhaleRecording = Splash.Object;
     UnderwaterRecording = Ambience.Object;
     JetSkiRecording = JetSki.Object;
+    AircraftRecording = Flyby.Object;
     for (USoundWave* Call : {WhaleSong.Object, WhaleHaunting.Object, WhaleCreepy.Object})
         if (Call) UnderwaterCalls.Add(Call);
     const struct { const TCHAR* Name; int32 Count; } Banks[] = {
@@ -210,6 +213,7 @@ void USailingVoyageSound::SetEnabled(bool bEnable)
         if (UnderwaterWhale) UnderwaterWhale->Stop();
         if (JetSkiVoice) JetSkiVoice->Stop();
         if (AircraftVoice) AircraftVoice->Stop();
+        PlayedAircraftPass = INDEX_NONE;
         for (UAudioComponent* Voice : FootstepVoices)
             Voice->Stop();
         for (auto& Playback : FootstepPlayback)
@@ -306,19 +310,21 @@ bool USailingVoyageSound::StreamPlaying() const
 
 FString USailingVoyageSound::StationLabel() const
 {
-    if (Selected < 0) return TEXT("Radio off");
+    using Sailing::Localization::String;
+    if (Selected < 0) return String(TEXT("Radio off"));
 #if PLATFORM_MAC
     if (IsLocalStation())
     {
-        const int32 Track = LocalMusic->CurrentTrack();
-        FString Label = Track == INDEX_NONE ? TEXT("My music") : TEXT("My music · ") + LocalMusic->Title(Track);
-        return bEnabled ? Label : Label + TEXT(" · muted");
+        FString Label = String(TEXT("My music"));
+        if (const int32 Track = LocalMusic->CurrentTrack(); Track != INDEX_NONE)
+            Label += TEXT(" · ") + LocalMusic->Title(Track);
+        return bEnabled ? Label : Label + String(TEXT(" · muted"));
     }
 #endif
-    FString Result = Stations[Selected];
-    if (!bEnabled) return Result + TEXT(" · muted");
+    FString Result = String(Stations[Selected]);
+    if (!bEnabled) return Result + String(TEXT(" · muted"));
     if (Selected < UE_ARRAY_COUNT(Channels) && !StreamPlaying())
-        Result += bExhausted ? TEXT(" · unavailable") : TEXT(" · tuning");
+        Result += String(bExhausted ? TEXT(" · unavailable") : TEXT(" · tuning"));
     return Result;
 }
 
@@ -559,11 +565,16 @@ void USailingVoyageSound::UpdateAircraft(const ASailingPlayerController& Player,
 {
     const auto* Weather = Player.WorldWeather();
     const auto* Flight = Weather && Weather->AircraftSound() ? &Weather->AircraftSound().GetValue() : nullptr;
-    FVector Listener;
-    FRotator Rotation;
-    Player.GetPlayerViewPoint(Listener, Rotation);
-    constexpr float NearCm = 4500.f, FalloffCm = 65000.f;
-    if (!Flight || Flight->Gain <= 0.f || FVector::DistSquared(Listener, Flight->PositionCm) >= FMath::Square(NearCm + FalloffCm))
+    if (!Flight || !AircraftRecording || Flight->ClosestRangeM >= 695.f)
+    {
+        if (AircraftVoice && AircraftVoice->IsPlaying()) AircraftVoice->Stop();
+        return;
+    }
+    // The rise, pitch change and recession are in the recording. Its loudest
+    // quarter-second starts at 2.0 s. Align the middle of that interval with the pass.
+    constexpr float RecordedPeakS = 2.125f;
+    const float Offset = RecordedPeakS + Flight->SecondsAfterClosest;
+    if (Offset < 0.f || Offset >= AircraftRecording->GetDuration())
     {
         if (AircraftVoice && AircraftVoice->IsPlaying()) AircraftVoice->Stop();
         return;
@@ -571,46 +582,23 @@ void USailingVoyageSound::UpdateAircraft(const ASailingPlayerController& Player,
     if (!AircraftVoice)
     {
         if (!GetWorld()->AllowAudioPlayback()) return;
-        AircraftWave = NewObject<USoundWaveProcedural>(this);
-        AircraftWave->SetSampleRate(Rate);
-        AircraftWave->NumChannels = 1;
-        AircraftWave->Duration = INDEFINITELY_LOOPING_DURATION;
-        AircraftVoice = MakeVoice(AircraftWave, TEXT("PropellerVoice"));
+        AircraftVoice = MakeVoice(AircraftRecording, TEXT("PropellerVoice"));
         AircraftVoice->bAllowSpatialization = true;
         FSoundAttenuationSettings Attenuation;
-        Attenuation.bSpatialize = Attenuation.bAttenuate = Attenuation.bAttenuateWithLPF = true;
-        Attenuation.AttenuationShapeExtents = FVector(NearCm, 0, 0);
-        Attenuation.FalloffDistance = FalloffCm;
-        Attenuation.LPFRadiusMin = NearCm;
-        Attenuation.LPFRadiusMax = NearCm + FalloffCm;
-        Attenuation.LPFFrequencyAtMin = 10000.f;
-        Attenuation.LPFFrequencyAtMax = 1250.f;
+        Attenuation.bSpatialize = true;
+        Attenuation.bAttenuate = false;
         AircraftVoice->AdjustAttenuation(Attenuation);
         AircraftVoice->SetLowPassFilterEnabled(true);
-
-        // A seamless half-second loop of the engine firing and propeller blade passes.
-        AircraftTone.SetNumUninitialized(Rate / 2);
-        for (int32 I = 0; I < AircraftTone.Num(); ++I)
-        {
-            const double T = double(I) / Rate;
-            const double Beat = 84. * T + .07 * SinTone(4. * T);
-            const float Propeller = .32f * SinTone(Beat) + .20f * SinTone(Beat * 2. + .12) +
-                .11f * SinTone(Beat * 3.) + .07f * SinTone(Beat * 5. + .28);
-            const float Motor = .13f * SinTone(42. * T) + .06f * SinTone(126. * T + .1);
-            AircraftTone[I] = int16((Motor + Propeller * (.87f + .13f * SinTone(6. * T))) * 32767);
-        }
     }
-    const int32 LoopBytes = AircraftTone.Num() * sizeof(int16);
-    if (AircraftWave->GetAvailableAudioByteCount() < LoopBytes / 2)
-        AircraftWave->QueueAudio(reinterpret_cast<const uint8*>(AircraftTone.GetData()), LoopBytes);
-    constexpr double SoundSpeedCmS = 34300.;
-    const double TowardListener = FVector::DotProduct(Flight->VelocityCmS, (Listener - Flight->PositionCm).GetSafeNormal());
-    AircraftGain = .62f * Flight->Gain / (1.f + 4.f * Depth);
+    AircraftGain = .62f * (1.f - FMath::SmoothStep(100.f, 695.f, Flight->ClosestRangeM)) / (1.f + 4.f * Depth);
     AircraftVoice->SetWorldLocation(Flight->PositionCm);
     AircraftVoice->SetVolumeMultiplier(AircraftGain * Volume(ESailingAudioBus::World));
     AircraftVoice->SetLowPassFilterFrequency(FMath::Lerp(14500.f, 650.f, FMath::SmoothStep(.07f, .9f, Depth)));
-    AircraftVoice->SetPitchMultiplier((Flight->bStunt ? 1.18 : .94) * SoundSpeedCmS / (SoundSpeedCmS - TowardListener));
-    if (!AircraftVoice->IsPlaying()) AircraftVoice->Play();
+    if (PlayedAircraftPass != Flight->Pass)
+    {
+        PlayedAircraftPass = Flight->Pass;
+        AircraftVoice->Play(Offset);
+    }
 }
 
 void USailingVoyageSound::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTick)

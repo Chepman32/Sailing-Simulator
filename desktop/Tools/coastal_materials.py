@@ -291,32 +291,20 @@ def underwater_optics(name):
                        scene_texture_id=unreal.SceneTextureId.PPI_SCENE_DEPTH)
     color = shader(asset, """
         float3 ray = -normalize(ViewRay);
-        float meters = min(110., DepthCm.r*.01/max(.15,dot(ray,ResolvedView.ViewForward)));
+        float meters = min(350., DepthCm.r*.01/max(.15,dot(ray,ResolvedView.ViewForward)));
         // On an upward ray only the segment below the interface scatters light.
         if (ray.z > .014) meters = min(meters,(EyeDepth+.18)/ray.z);
-        float murk = lerp(1.,1.9,Weather) * (1+.24*smoothstep(4.,21.,EyeDepth));
-        float3 transmission = exp(-meters*murk*float3(.255,.092,.053));
-        float3 waterLight = Lighting * exp(-EyeDepth*.057) * float3(.077,.257,.418);
+        // Camera-to-object extinction in inverse metres. Clear water transmits
+        // about 70% of green light across 20 m of reef. Storms stir up sediment.
+        float murk = lerp(1.,2.8,Weather) * (1.+.22*smoothstep(8.,35.,EyeDepth));
+        float3 transmission = exp(-meters*murk*float3(.076,.018,.012));
+        float3 waterLight = Lighting * exp(-EyeDepth*.040) * float3(.035,.170,.245);
         float3 fromSun = refract(-SunDir,float3(0,0,1),1./1.333);
         float sunUp = smoothstep(.013,.21,SunDir.z);
         float phase = .72+.28*pow(saturate(dot(ray,-fromSun)),5)*sunUp;
-        float3 scene = Image.rgb;
         float shafts = 0.;
         [branch] if (Detail > .5)
         {
-            // Suspended material softens the far field without blurring close
-            // objects like the swimmer's bubbles or the rock beside the camera.
-            float diffusion = smoothstep(5.,32.,meters*murk);
-            [branch] if (diffusion > .02)
-            {
-                float2 uv = GetDefaultSceneTextureUV(Parameters,PPI_PostProcessInput0);
-                float2 tap = PixelSize*(.65+1.55*diffusion);
-                float3 soft = SceneTextureLookup(Parameters,uv+tap*float2(.82,.57),PPI_PostProcessInput0,true).rgb
-                            + SceneTextureLookup(Parameters,uv-tap*float2(.82,.57),PPI_PostProcessInput0,true).rgb
-                            + SceneTextureLookup(Parameters,uv+tap*float2(-.57,.82),PPI_PostProcessInput0,true).rgb
-                            + SceneTextureLookup(Parameters,uv-tap*float2(-.57,.82),PPI_PostProcessInput0,true).rgb;
-                scene = lerp(scene,.25*soft,.44*diffusion);
-            }
             // Project each sample in the water column back along the refracted
             // light direction. As the surface moves, the illuminated columns bend.
             float reach = min(meters,26.);
@@ -342,9 +330,9 @@ def underwater_optics(name):
             }
         }
         float3 volume = waterLight*phase*(1.-transmission);
-        volume += Lighting * float3(.070,.224,.245) * shafts;
-        return lerp(Image.rgb,scene*transmission + volume,smoothstep(.025,.36,EyeDepth));
-        """, {"Image": (scene, "Color"), "PixelSize": (scene,"InvSize"), "DepthCm": (depth,"Color"),
+        volume += Lighting * float3(.070,.224,.245) * shafts * (1.-transmission);
+        return lerp(Image.rgb,Image.rgb*transmission + volume,smoothstep(.025,.36,EyeDepth));
+        """, {"Image": (scene, "Color"), "DepthCm": (depth,"Color"),
               "ViewRay": expression(asset,unreal.MaterialExpressionCameraVectorWS),
               "Eye": expression(asset,unreal.MaterialExpressionCameraPositionWS),
               "T": expression(asset,unreal.MaterialExpressionTime),
@@ -2322,9 +2310,14 @@ def volcano_surface(textures, height):
                    asset,unreal.MaterialExpressionActorPositionWS)},OUTPUT.CMOT_FLOAT3)
     uv = expression(asset, unreal.MaterialExpressionTextureCoordinate)
     aerial = sample_texture(asset, import_texture(Path(__file__).with_name("data"),"T_StHelens_Ortho","color"), uv)
-    detail = shader(asset,"return UV*94;",{"UV":uv},OUTPUT.CMOT_FLOAT2)
+    # Built-in tiling preserves UV derivatives for texture mip selection on Nanite.
+    detail = expression(asset, unreal.MaterialExpressionTextureCoordinate, u_tiling=94., v_tiling=94.)
     for node in tex.values():
         link(detail,node,"")
+    near_detail = shader(asset, "return 1.-smoothstep(35.,220.,length(Eye-P)*.01);",
+                         {"P":world, "Eye":expression(asset,unreal.MaterialExpressionCameraPositionWS)}, OUTPUT.CMOT_FLOAT1)
+    slope_normal = expression(asset, unreal.MaterialExpressionVertexInterpolator)
+    link(expression(asset, unreal.MaterialExpressionVertexNormalWS), slope_normal, "")
     displacement = expression(asset, unreal.MaterialExpressionTextureSample, texture=height,
                               sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE)
     link(detail, displacement, "")
@@ -2363,14 +2356,14 @@ def volcano_surface(textures, height):
     lava = shader(asset,"return Masks.y;",{"Masks":masks},OUTPUT.CMOT_FLOAT1)
     base = shader(asset, """
         float luma = dot(Ortho,float3(.2126,.7152,.0722));
-        float detail = dot(Stone,float3(.38,.41,.21));
+        float grain = dot(Stone,float3(.38,.41,.21));
         float3 basalt = (.010+min(Ortho,.49)*.28)*float3(.98,.87,.82);
         float3 weathered = lerp(float3(.009,.061,.016),float3(.066,.195,.026),saturate(luma*2.8));
-        float ledge = smoothstep(.22,.71,1-saturate(N.z));
+        float ledge = smoothstep(.22,.71,1-saturate(normalize(N).z));
         float3 surface = lerp(basalt,weathered,Green*(1-.87*ledge)*.91);
-        return lerp(surface*(.72+1.32*detail),float3(.052,.023,.013),saturate(Lava));
+        return lerp(surface*lerp(1.,.82+.95*grain,Near),float3(.052,.023,.013),saturate(Lava));
         """, {"Ortho": aerial, "Stone": tex["color"], "Green": green, "Lava": lava,
-              "N": expression(asset,unreal.MaterialExpressionPixelNormalWS)}, OUTPUT.CMOT_FLOAT3)
+              "N": slope_normal, "Near": near_detail}, OUTPUT.CMOT_FLOAT3)
     emission = shader(asset, """
         float3 p = Position*.01;
         float flow = .58+.24*sin(p.x*.41+p.y*.33+T*2.1)+.18*sin(p.z*1.11 + p.x*.6 + T*3.8);
@@ -2382,8 +2375,12 @@ def volcano_surface(textures, height):
               "Light":expression(asset,unreal.MaterialExpressionSkyAtmosphereLightIlluminance)}, OUTPUT.CMOT_FLOAT3)
     assign(base, PROP.MP_BASE_COLOR)
     assign(emission, PROP.MP_EMISSIVE_COLOR)
-    assign(tex["normal"], PROP.MP_NORMAL)
-    assign(tex["roughness"], PROP.MP_ROUGHNESS, "R")
+    normal = shader(asset, "return normalize(lerp(float3(0,0,1),N,.72*Near));",
+                    {"N":tex["normal"], "Near":near_detail}, OUTPUT.CMOT_FLOAT3)
+    rough = shader(asset, "return lerp(.89,max(.54,R),Near);",
+                   {"R":(tex["roughness"],"R"), "Near":near_detail}, OUTPUT.CMOT_FLOAT1)
+    assign(normal, PROP.MP_NORMAL)
+    assign(rough, PROP.MP_ROUGHNESS)
     assign(number(asset,.24), PROP.MP_SPECULAR)
     return save(asset)
 

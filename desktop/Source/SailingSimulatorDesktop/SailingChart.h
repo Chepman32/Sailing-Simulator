@@ -4,6 +4,7 @@
 
 class AHUD;
 class ASailingYachtPawn;
+class ASailingDiveBuoy;
 class UCanvas;
 class UFont;
 class UWorld;
@@ -16,6 +17,9 @@ struct FSailingChart
     void Fit(FVector2D PlotSize, const ASailingYachtPawn& Yacht);
     void Pan(FVector2D Pixels);
     void Zoom(double Wheel, FVector2D Offset);
+    bool DeployBuoy(ASailingYachtPawn& Yacht, const FString& Name);
+    ASailingDiveBuoy* NearbyBuoy(const ASailingYachtPawn& Yacht) const;
+    void RecoverBuoy(ASailingDiveBuoy& Buoy);
     void SetWaypoint(FVector2D PositionM, const ASailingYachtPawn& Yacht);
     void ClearWaypoint() { Waypoint.Reset(); Landing.Reset(); }
     void RefreshArrival(const ASailingYachtPawn& Yacht) { if (Waypoint) RefreshArrivalAt(*Waypoint,Yacht); }
@@ -43,6 +47,7 @@ private:
     FString WaypointName;
     TArray<FIsland> Land;
     TArray<FMark> Marks;
+    TArray<TWeakObjectPtr<ASailingDiveBuoy>> Buoys;
     struct FFix { FVector2D Point; bool bStart; };
     TArray<FFix> Trail;
 };

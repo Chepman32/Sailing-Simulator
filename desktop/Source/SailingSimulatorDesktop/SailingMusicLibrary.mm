@@ -1,4 +1,5 @@
 #include "SailingMusicLibrary.h"
+#include "SailingLocalization.h"
 
 #if PLATFORM_MAC
 #include "Apple/ScopeAutoreleasePool.h"
@@ -111,7 +112,8 @@ struct FSailingMusicLibrary::FLibrary
     TArray<FString> Bookmarks;
     TArray<FTrack> Tracks;
     TSet<FString> Locations;
-    FString Message;
+    const TCHAR* Message = TEXT("");
+    FStringFormatOrderedArguments MessageArguments;
     TUniquePtr<FScopedMusicURL> Access;
     AVAudioPlayer* Voice = nil;
     int32 Current = INDEX_NONE;
@@ -182,10 +184,11 @@ void FSailingMusicLibrary::Choose(bool bFolder)
     auto* Application = static_cast<FMacApplication*>(FSlateApplication::Get().GetPlatformApplication().Get());
     Application->SetCapture(nullptr);
     Application->SystemModalMode(true);
+    const FString Title = Sailing::Localization::String(bFolder ? TEXT("Choose a music folder") : TEXT("Choose music files"));
     NSArray<NSURL*>* Choices = MainThreadReturn(^{
         SCOPED_AUTORELEASE_POOL;
         NSOpenPanel* Panel = [NSOpenPanel openPanel];
-        [Panel setTitle:bFolder ? @"Choose a music folder" : @"Choose music files"];
+        [Panel setTitle:[NSString stringWithUTF8String:TCHAR_TO_UTF8(*Title)]];
         [Panel setCanChooseFiles:!bFolder];
         [Panel setCanChooseDirectories:bFolder];
         [Panel setCanCreateDirectories:NO];
@@ -220,14 +223,23 @@ void FSailingMusicLibrary::Choose(bool bFolder)
     {
         GConfig->SetArray(Section, TEXT("Sources"), Library->Bookmarks, GGameUserSettingsIni);
         GConfig->Flush(false, GGameUserSettingsIni);
-        Library->Message = FString::Printf(TEXT("Added %d %s"), Added, Added == 1 ? TEXT("track") : TEXT("tracks"));
+        Library->Message = Added == 1 ? TEXT("Added {0} track") : TEXT("Added {0} tracks");
+        Library->MessageArguments = {Added};
     }
-    else Library->Message = TEXT("No new supported tracks found.");
+    else
+    {
+        Library->Message = TEXT("No new supported tracks found.");
+        Library->MessageArguments.Reset();
+    }
 }
 
 int32 FSailingMusicLibrary::Count() const { return Library->Tracks.Num(); }
 const FString& FSailingMusicLibrary::Title(int32 Track) const { return Library->Tracks[Track].Title; }
-const FString& FSailingMusicLibrary::Status() const { return Library->Message; }
+FString FSailingMusicLibrary::Status() const
+{
+    return Library->MessageArguments.IsEmpty() ? Sailing::Localization::String(Library->Message) :
+        Sailing::Localization::Format(Library->Message, Library->MessageArguments);
+}
 int32 FSailingMusicLibrary::CurrentTrack() const { return Library->Current; }
 bool FSailingMusicLibrary::Playing() const { return Library->bActive && [Library->Voice isPlaying]; }
 
@@ -242,14 +254,16 @@ bool FSailingMusicLibrary::Select(int32 Index)
     AVAudioPlayer* Next = URL ? [[AVAudioPlayer alloc] initWithContentsOfURL:TrackURL(URL, Track.Relative) error:nil] : nil;
     if (!Next)
     {
-        Library->Message = FString::Printf(TEXT("Unable to play %s"), *Track.Title);
+        Library->Message = TEXT("Unable to play {0}");
+        Library->MessageArguments = {Track.Title};
         return false;
     }
     Library->Unload();
     Library->Access = MoveTemp(Read);
     Library->Voice = Next;
     Library->Current = Index;
-    Library->Message.Empty();
+    Library->Message = TEXT("");
+    Library->MessageArguments.Reset();
     [Next setVolume:Library->Gain];
     if (Library->bActive) [Next play];
     return true;

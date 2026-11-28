@@ -45,9 +45,9 @@ public:
     struct FAircraftSound
     {
         FVector PositionCm;
-        FVector VelocityCmS;
-        float Gain;
-        bool bStunt;
+        int32 Pass;
+        float SecondsAfterClosest;
+        float ClosestRangeM;
     };
     const TOptional<FAircraftSound>& AircraftSound() const { return LowAircraft; }
     void WhaleSpray(FVector SourceM, FVector Course, Sailing::FSeaFrame Frame, bool bBlow, float Strength);

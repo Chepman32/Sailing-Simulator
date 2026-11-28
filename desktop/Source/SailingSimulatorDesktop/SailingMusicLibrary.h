@@ -11,7 +11,7 @@ public:
     void Choose(bool bFolder);
     int32 Count() const;
     const FString& Title(int32 Track) const;
-    const FString& Status() const;
+    FString Status() const;
     int32 CurrentTrack() const;
     bool Select(int32 Track);
     bool Playing() const;

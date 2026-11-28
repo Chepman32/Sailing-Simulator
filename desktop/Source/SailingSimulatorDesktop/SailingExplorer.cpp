@@ -6,6 +6,9 @@
 #include "EngineUtils.h"
 #include "Materials/Material.h"
 #include "SailingCrabs.h"
+#include "SailingFinds.h"
+#include "SailingWallet.h"
+#include "SailingLocalization.h"
 #include "SailingTrial.h"
 #include "SailingEntryBubbles.h"
 #include "SailingJetSki.h"
@@ -264,10 +267,12 @@ void USailingExplorer::StepSwim(const ASailingYachtPawn& Yacht, float Dt)
     const bool bSwimDown = Air > 0 && !bUp && Movement.X > .3 && Pitch < -28.;
     if (bDiving || bSwimDown) bFloating = false;
     else if (Air <= 0 || DepthCm <= 7.) bFloating = true;
-    const double Speed = MovementSpeedScale * (bFloating ? (bSprint ? 240 : 115) : (bSprint ? 370 : 175));
+    const double Boost = RationTime > 0 ? 1. + Sailing::Cargo::SwimBonus : 1.;
+    RationTime = FMath::Max(0.f, RationTime - Dt);
+    const double Speed = Boost * MovementSpeedScale * (bFloating ? (bSprint ? 240 : 115) : (bSprint ? 370 : 175));
     FVector Target = MoveDirection() * Speed;
-    if (bDiving) Target.Z = -VerticalSwimSpeedCmS;
-    else if (bRising && !bFloating) Target.Z = VerticalSwimSpeedCmS;
+    if (bDiving) Target.Z = -VerticalSwimSpeedCmS * Boost;
+    else if (bRising && !bFloating) Target.Z = VerticalSwimSpeedCmS * Boost;
     else if (!bFloating) Target.Z = FMath::Sin(FMath::DegreesToRadians(Pitch)) * Movement.X * Speed;
     EntryGlide = bRising ? 0.f : FMath::Max(0.f, EntryGlide - Dt);
     if (EntryGlide > 0 && DepthCm >= EntryDepthCm)
@@ -596,6 +601,9 @@ bool USailingExplorer::TorchOn() const
     return Torch && Torch->IsVisible();
 }
 
+void USailingExplorer::EatRation() { RationTime = Sailing::Cargo::RationSeconds; }
+void USailingExplorer::UseReserveAir() { Air = FMath::Min(1.f, Air + Sailing::Cargo::FlaskAir); }
+
 float USailingExplorer::AirSecondsAtDepth() const
 {
     return Air / AirConsumptionAtDepth(Depth);
@@ -738,7 +746,7 @@ void USailingExplorer::DismountJetSki(const ASailingYachtPawn& Yacht, ASailingJe
     }
 }
 
-const TCHAR* USailingExplorer::Prompt(const ASailingYachtPawn& Yacht) const
+FString USailingExplorer::Prompt(const ASailingYachtPawn& Yacht) const
 {
     if (const auto* Ski = Ride.Get()) return Ski->CanDismount() ? TEXT("E   Dismount") : TEXT("Slow down to dismount");
     if (AtLadder(Yacht)) return TEXT("E   Climb aboard");
@@ -746,7 +754,13 @@ const TCHAR* USailingExplorer::Prompt(const ASailingYachtPawn& Yacht) const
     if (NearbyJetSki(Yacht)) return TEXT("Press E to ride the jet ski");
     if (const auto Kind = CrabHabitat(); Kind && Yacht.Crabs().CanCollect(*Kind, CrabReachOrigin()))
         return *Kind == ESailingCrab::Shore ? TEXT("E   Collect shore crab") : TEXT("E   Collect seabed crab");
-    return nullptr;
+    if (const auto Kind = CrabHabitat())
+    {
+        const int32 I = Yacht.Finds().WithinReach(CrabReachOrigin(), *Kind == ESailingCrab::Shore);
+        if (I != INDEX_NONE) return Sailing::Localization::Format(TEXT("E   Collect {0}"),
+            {Sailing::Localization::String(Sailing::Cargo::Get(Yacht.Finds().ItemAt(I)).Name)});
+    }
+    return {};
 }
 
 TOptional<ESailingCrab> USailingExplorer::CrabHabitat() const
@@ -761,7 +775,7 @@ FVector USailingExplorer::CrabReachOrigin() const
     return State == ESkipperMode::Shore ? Feet : GetComponentLocation();
 }
 
-TOptional<ESailingCrab> USailingExplorer::Interact(ASailingYachtPawn& Yacht)
+FString USailingExplorer::Interact(ASailingYachtPawn& Yacht, USailingWallet& Wallet)
 {
     if (auto* Ski = Ride.Get())
     {
@@ -776,7 +790,27 @@ TOptional<ESailingCrab> USailingExplorer::Interact(ASailingYachtPawn& Yacht)
     if (!AtLadder(Yacht))
     {
         if (auto* Ski = NearbyJetSki(Yacht)) MountJetSki(*Ski);
-        else if (const auto Kind = CrabHabitat(); Kind && Yacht.Crabs().Collect(*Kind, CrabReachOrigin())) return Kind;
+        else if (const auto Kind = CrabHabitat())
+        {
+            using namespace Sailing::Cargo;
+            const FVector From = CrabReachOrigin();
+            if (Yacht.Crabs().CanCollect(*Kind, From))
+            {
+                if (Wallet.RoomFor(Wallet.CrabItem(*Kind)) == INDEX_NONE) return TEXT("Inventory full");
+                if (Yacht.Crabs().Collect(*Kind, From))
+                {
+                    Wallet.AddCrab(*Kind);
+                    return *Kind == ESailingCrab::Shore ? TEXT("Shore crab collected") : TEXT("Seabed crab collected");
+                }
+            }
+            const int32 I = Yacht.Finds().WithinReach(From, *Kind == ESailingCrab::Shore);
+            if (I != INDEX_NONE)
+            {
+                const auto Item = Yacht.Finds().ItemAt(I);
+                if (!Yacht.Finds().Collect(I, Wallet)) return TEXT("Inventory full");
+                return Sailing::Localization::Format(TEXT("Collected: {0}"), {Sailing::Localization::String(Get(Item).Name)});
+            }
+        }
         return {};
     }
     const FVector Local = Yacht.GetActorTransform().InverseTransformPosition(GetComponentLocation());

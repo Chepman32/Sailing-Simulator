@@ -18,7 +18,8 @@
     "typecheck": "bash scripts/sites-env.sh -- tsc --noEmit",
     "lint": "bash scripts/sites-env.sh -- eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "bash scripts/sites-env.sh -- drizzle-kit generate",
-    "campaign:map": "tsx scripts/campaign-map.ts"
+    "campaign:map": "tsx scripts/campaign-map.ts",
+    "localization:desktop": "node --import tsx desktop/Tools/localization.ts"
   },
   "dependencies": {
     "drizzle-orm": "0.45.2",

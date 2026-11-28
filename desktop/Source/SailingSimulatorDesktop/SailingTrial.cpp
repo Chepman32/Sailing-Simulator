@@ -1,6 +1,7 @@
 #include "SailingTrial.h"
 #include "SailingMarineTraffic.h"
 #include "SailingCrabs.h"
+#include "SailingFinds.h"
 #include "SailingEncounter.h"
 #include "SailingExplorer.h"
 #include "SailingJetSki.h"
@@ -139,6 +140,7 @@ void BuildSailMesh(UProceduralMeshComponent& Mesh)
 ASailingYachtPawn::ASailingYachtPawn()
 {
     MarineTraffic=CreateDefaultSubobject<USailingMarineTraffic>(TEXT("Marine traffic"));
+    CoastalFinds = CreateDefaultSubobject<USailingFinds>(TEXT("Beach and seabed finds"));
     ShoreCrabs=CreateDefaultSubobject<USailingCrabs>(TEXT("Littoral crabs"));
     PrimaryActorTick.bCanEverTick = true;
     PrimaryActorTick.TickGroup = TG_PostPhysics;
@@ -619,6 +621,7 @@ void ASailingYachtPawn::Tick(float DeltaSeconds)
     if (bRefloatRequested.exchange(false)) RefloatIfGrounded();
     MarineTraffic->Advance(*this,SeaFrame().TimeS);
     ShoreCrabs->Advance(*this,DeltaSeconds);
+    CoastalFinds->Update(*this);
     UpdateBowContact();
     {
         FScopeLock Lock(&HelmMutex);

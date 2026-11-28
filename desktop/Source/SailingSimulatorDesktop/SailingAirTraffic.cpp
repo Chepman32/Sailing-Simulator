@@ -10,6 +10,7 @@ namespace
 constexpr int32 ClothSections=30, SmokeSections=40;
 constexpr double PassInterval = 27.;
 constexpr double ClosestApproach = 12.;
+double FlightSpeed(bool Stunt) { return Stunt ? 49. : 39.; }
 TArray<int32> StripIndices(int32 Sections)
 {
     TArray<int32> Indices;
@@ -48,8 +49,7 @@ void ASailingWeather::PrepareAircraft()
 
 FVector ASailingWeather::FlightPosition(double Age, bool Stunt) const
 {
-    const double Speed=Stunt ? 49. : 39.;
-    FVector P=FlightOrigin+FlightAxis*((Age-ClosestApproach)*Speed);
+    FVector P=FlightOrigin+FlightAxis*((Age-ClosestApproach)*FlightSpeed(Stunt));
     P.Z=FlightAltitude + 3.*FMath::Sin(Age*.15);
     if (Stunt)
     {
@@ -144,8 +144,15 @@ void ASailingWeather::UpdateAircraft(float Time, const FVector& Eye)
         FRotator Rotation=Direction.Rotation();
         Rotation.Roll=Stunt ? -360.*FMath::SmoothStep(7.,13.,Age)-21.*FMath::Sin(Age*.23) : 4.*FMath::Sin(Age*.20);
         Plane->SetWorldLocationAndRotation(P*100.,Rotation);
-        const float Gain = FMath::SmoothStep(0., 2., Age) * (1. - FMath::SmoothStep(PassInterval - 4., PassInterval - 1., Age));
-        LowAircraft = FAircraftSound{P * 100., Direction * (100. / .04), Gain, Stunt};
+        // Project the listener onto the flight path. Account for the climbing turn
+        // as well as movement along the course since the plane appeared.
+        const FVector ListenerM = Eye * .01;
+        const double AbeamAge = ClosestApproach + FVector::DotProduct(ListenerM - FlightOrigin, FlightAxis) / FlightSpeed(Stunt);
+        const FVector Abeam = FlightPosition(AbeamAge, Stunt);
+        const FVector Velocity = (FlightPosition(AbeamAge + .02, Stunt) - FlightPosition(AbeamAge - .02, Stunt)) / .04;
+        const double ClosestAge = AbeamAge + FVector::DotProduct(ListenerM - Abeam, Velocity) / Velocity.SizeSquared();
+        LowAircraft = FAircraftSound{P * 100., Pass, float(Age - ClosestAge),
+            float(FVector::Dist(ListenerM, FlightPosition(ClosestAge, Stunt)))};
         if (Banner) UpdateBanner(Age);
         if (Stunt) UpdateSmoke(Age,Eye);
     }

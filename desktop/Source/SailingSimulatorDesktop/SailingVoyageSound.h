@@ -92,6 +92,7 @@ private:
     UPROPERTY() TObjectPtr<USoundWave> WhaleRecording;
     UPROPERTY() TObjectPtr<USoundWave> UnderwaterRecording;
     UPROPERTY() TObjectPtr<USoundWave> JetSkiRecording;
+    UPROPERTY() TObjectPtr<USoundWave> AircraftRecording;
     UPROPERTY() TArray<TObjectPtr<USoundWave>> UnderwaterCalls;
     UPROPERTY() TArray<TObjectPtr<USoundWave>> FootstepRecordings;
     UPROPERTY() TObjectPtr<UAudioComponent> Diesel;
@@ -102,14 +103,12 @@ private:
     UPROPERTY() TObjectPtr<UAudioComponent> UnderwaterWhale;
     UPROPERTY() TObjectPtr<UAudioComponent> JetSkiVoice;
     UPROPERTY() TObjectPtr<UAudioComponent> AircraftVoice;
-    UPROPERTY() TObjectPtr<USoundWaveProcedural> AircraftWave;
     UPROPERTY() TArray<TObjectPtr<UAudioComponent>> FootstepVoices;
 #if PLATFORM_MAC
     TSharedPtr<FSailingMusicLibrary> LocalMusic;
 #endif
     FTimerHandle WhaleDelay;
     TArray<int16> PCM;
-    TArray<int16> AircraftTone;
     int Selected = -1, Server = 0;
     int64 SampleIndex = 0, BurstStart = -1000000, SongStart = 0;
     double ConnectingSince = 0;
@@ -119,6 +118,7 @@ private:
     float Levels[int32(ESailingAudioBus::Count)] = {1.f, 1.f, 1.f};
     float DieselGain = 0, JetSkiGain = 0, WhaleGain = 0;
     float AircraftGain = 0;
+    int32 PlayedAircraftPass = INDEX_NONE;
     int32 NextWhaleCall = 0;
     int32 NextFootstepVoice = 0;
     FRandomStream FootstepRandom;

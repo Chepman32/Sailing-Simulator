@@ -337,6 +337,7 @@ void USailingViewportClient::UpdateWaterView()
     const bool Sand=SandRock || WaterView==TEXT("sand") || WaterView==TEXT("sand-horizon");
     const bool Reef=WaterView==TEXT("reef");
     const bool Underwater=WaterView==TEXT("underwater");
+    const bool ShallowDive=WaterView==TEXT("shallow-dive"), SurfaceReef=WaterView==TEXT("surface-reef");
     const bool CoastView=Beach || Strand || RockWash || Canopy || Underwater || Reef || MerchantWake || CrabView;
     const bool ShoreApproach=WaterView==TEXT("shore-approach");
     const bool Waterline = WaterView == TEXT("waterline");
@@ -540,6 +541,17 @@ void USailingViewportClient::UpdateWaterView()
         {
             Eye={312,57,-1.15};
             Aim={316,59,.38};
+        }
+        if (ShallowDive || SurfaceReef)
+        {
+            // The same coral heads viewed from half a metre under the waves or deck height.
+            Eye={-16,3,Yacht->SurfaceHeightM({-16,3})+(ShallowDive ? -.5 : 2.7)};
+            Aim={13,19,-5};
+        }
+        if (WaterView==TEXT("volcano"))
+        {
+            Eye={490,-1000,4};
+            Aim={920,-2050,143};
         }
         if (Reef)
         {

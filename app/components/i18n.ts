@@ -374,7 +374,7 @@ const TRANSLATIONS: Record<LanguageCode, CoreMessages> = {
   },
 };
 
-const LANGUAGE_ALIASES: Record<string, LanguageCode> = {
+export const LANGUAGE_ALIASES: Record<string, LanguageCode> = {
   tl: "fil",
   iw: "he",
   in: "id",

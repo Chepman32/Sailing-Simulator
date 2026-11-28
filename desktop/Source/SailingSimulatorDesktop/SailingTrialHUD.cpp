@@ -2,7 +2,7 @@
 
 #include "Engine/Canvas.h"
 #include "Engine/Texture2D.h"
-#include "CanvasItem.h"
+#include "SailingCanvasText.h"
 #include "Engine/Font.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Kismet/GameplayStatics.h"
@@ -12,11 +12,13 @@
 #include "SailingPlayerController.h"
 #include "SailingWeather.h"
 #include "SailingExplorer.h"
+#include "SailingLocalization.h"
 #include "SailingJetSki.h"
 #include "SailingVoyageSound.h"
 
 namespace
 {
+namespace Loc = Sailing::Localization;
 enum class ETile { World, View, Chart, Help, Sound, Radio, Overboard, Horn, Bell, Flare, Engine, Wind, Sheet,
                    Card=16, Button, Key, Emergency, Running, Stopped, Handle, Track };
 
@@ -25,7 +27,6 @@ struct FHelmPainter
     ASailingTrialHUD& Hud;
     UCanvas& Canvas;
     UTexture2D* Atlas;
-    UFont* Font;
 
     void Slice(ETile Id, float X, float Y, float W, float H, float U, float V, float UW, float VH,
                FLinearColor Tint=FLinearColor::White) const
@@ -48,11 +49,10 @@ struct FHelmPainter
                       UV[Col],UV[Row],UV[Col+1]-UV[Col],UV[Row+1]-UV[Row]);
     }
     void Label(const FString& Text, float X, float Y, float Size, FLinearColor Color=FLinearColor::White,
-               bool Bold=false) const
+               bool Bold=false, double MaxWidth=0.) const
     {
-        FCanvasTextItem Item({X,Y}, FText::FromString(Text),
-            FSlateFontInfo(Font, Size, Bold ? TEXT("Bold") : TEXT("Regular")), Color);
-        Canvas.DrawItem(Item);
+        Sailing::DrawCanvasText(Canvas, Loc::String(Text), {X, Y},
+            Loc::Font(Bold ? TEXT("Bold") : TEXT("Regular"), Size), Color, MaxWidth);
     }
 };
 }
@@ -64,6 +64,8 @@ ASailingTrialHUD::ASailingTrialHUD()
     static ConstructorHelpers::FObjectFinder<UFont> Typeface(TEXT("/Engine/EngineFonts/Roboto"));
     HelmAtlas = Art.Object;
     InventoryArt = Gear.Object;
+    static ConstructorHelpers::FObjectFinder<UTexture2D> Cargo(TEXT("/Game/Coastal/Interface/InventoryCargo"));
+    CargoArt = Cargo.Object;
     HelmFont = Typeface.Object;
 }
 
@@ -101,10 +103,10 @@ void ASailingTrialHUD::DrawHUD()
 
     const FLinearColor Muted(.70f, .83f, .85f);
     const FLinearColor Accent(.26f, .89f, .77f);
-    const FHelmPainter Paint{*this,*Canvas,HelmAtlas,HelmFont};
+    const FHelmPainter Paint{*this,*Canvas,HelmAtlas};
     const auto DrawButton = [&](FName Name, const FString& Label, float X, float Y, float Width) {
         Paint.Box(ETile::Button, X, Y, Width, 32);
-        Paint.Label(Label, X+10, Y+6, 12);
+        Paint.Label(Label, X+10, Y+6, 12, FLinearColor::White, false, Width - 20);
         Hit(Name, {X, Y}, {Width, 32});
     };
 
@@ -144,8 +146,8 @@ void ASailingTrialHUD::DrawHUD()
             float RowY = Y + 54;
             for (const auto& Row : Rows)
             {
-                Paint.Label(Row[0], X+16, RowY, 11, Accent);
-                Paint.Label(Row[1], X+178, RowY, 11);
+                Paint.Label(Row[0], X+16, RowY, 11, Accent, false, 152);
+                Paint.Label(Row[1], X+178, RowY, 11, FLinearColor::White, false, Width - 194);
                 RowY += 22;
             }
         }
@@ -158,16 +160,20 @@ void ASailingTrialHUD::DrawHUD()
     const FString Notice = Player->NoticeText();
     if (!Notice.IsEmpty())
     {
-        float Width, Height;
-        GetTextSize(Notice, Width, Height);
-        Paint.Box(ETile::Card, (ScreenWidth - Width) * .5f - 12, 145, Width + 24, 29);
-        DrawText(Notice, FLinearColor::White, (ScreenWidth - Width) * .5f, 151);
+        const FString Display = Loc::String(Notice);
+        const auto Font = Loc::Font(TEXT("Regular"), 13);
+        const auto Glyphs = Sailing::ShapeCanvasText(Display, Font);
+        const double Width = Glyphs->GetMeasuredWidth();
+        const double X = (ScreenWidth - Width) * .5;
+        Paint.Box(ETile::Card, X - 12, 145, Width + 24, 29);
+        FCanvasShapedTextItem Item({X, 151}, Glyphs, FLinearColor::White);
+        Canvas->DrawItem(Item);
     }
     if (Player->ChartView().HasWaypoint())
     {
         const float X = (ScreenWidth - 270) * .5f;
         Paint.Box(ETile::Card, X, 69, 270, 34, 8);
-        Paint.Label(FString::Printf(TEXT("Waypoint   %s"), *Player->ChartView().WaypointReadout(*Yacht)),
+        Paint.Label(Loc::String(TEXT("Waypoint")) + TEXT("   ") + Player->ChartView().WaypointReadout(*Yacht),
                     X + 15, 76, 13, FLinearColor(1.f, .72f, .39f), true);
     }
     if (const auto* Ski = Explorer.MountedJetSki())
@@ -178,12 +184,12 @@ void ASailingTrialHUD::DrawHUD()
         Paint.Label(FString::Printf(TEXT("%.1f kn"), Drive.SpeedMps() * Sailing::KnotsPerMps),
             29, 47, 26, Accent, true);
         Paint.Box(ETile::Card, 16, ScreenHeight - 76, 438, 60);
-        Paint.Label(TEXT("W   Gas     S   Brake / reverse     A / D   Steer"), 29, ScreenHeight - 67, 12);
-        Paint.Label(TEXT("E   Dismount     T   Back to helm     Q   Map     R   Recenter"), 29, ScreenHeight - 43, 11, Muted);
+        Paint.Label(TEXT("W   Gas     S   Brake / reverse     A / D   Steer"), 29, ScreenHeight - 67, 12, FLinearColor::White, false, 412);
+        Paint.Label(TEXT("E   Dismount     T   Back to helm     Q   Map     R   Recenter"), 29, ScreenHeight - 43, 11, Muted, false, 412);
         if (!Ski->CanDismount())
         {
             Paint.Box(ETile::Card, ScreenWidth * .5f - 94, ScreenHeight - 64, 188, 32);
-            Paint.Label(TEXT("Slow down to dismount"), ScreenWidth * .5f - 81, ScreenHeight - 57, 11, Muted);
+            Paint.Label(TEXT("Slow down to dismount"), ScreenWidth * .5f - 81, ScreenHeight - 57, 11, Muted, false, 162);
         }
         return;
     }
@@ -206,17 +212,19 @@ void ASailingTrialHUD::DrawHUD()
         }
         Paint.Box(ETile::Card, 16, 16, 228, 78);
         Paint.Label(Mode, 28, 22, 18, FLinearColor::White, true);
-        Paint.Label(FString::Printf(TEXT("Depth %.1f m   ·   Air %.0f%%"), Explorer.DepthM(), Explorer.AirFraction()*100),
-            28, 60, 13, Muted);
+        Paint.Label(Loc::Format(TEXT("{0} {1} m   ·   {2} {3}%"),
+            {Loc::String(TEXT("Depth")), FString::Printf(TEXT("%.1f"), Explorer.DepthM()),
+                Loc::String(TEXT("Air")), FMath::RoundToInt(Explorer.AirFraction() * 100)}),
+            28, 60, 13, Muted, false, 204);
         Paint.Box(ETile::Card, 16, ScreenHeight - 55, 388, 39);
         const TCHAR* Actions = Explorer.Mode() == ESkipperMode::Swim
             ? TEXT("C / Ctrl   Dive     Space   Rise     T   Back to helm     H   Controls")
             : TEXT("T   Back to helm     Q   Map     ,   World     H   Controls");
-        Paint.Label(Actions, 29, ScreenHeight-46, 11, Muted);
-        if (const TCHAR* Prompt = Explorer.Prompt(*Yacht))
+        Paint.Label(Actions, 29, ScreenHeight-46, 11, Muted, false, 362);
+        if (const FString Prompt = Explorer.Prompt(*Yacht); !Prompt.IsEmpty())
         {
-            Paint.Box(ETile::Card, ScreenWidth * .5f - 123, ScreenHeight * .68f, 246, 42);
-            Paint.Label(Prompt, ScreenWidth*.5f-103, ScreenHeight*.68f+8, 15, Accent, true);
+            Paint.Box(ETile::Card, ScreenWidth * .5f - 243, ScreenHeight * .68f, 486, 42);
+            Paint.Label(Prompt, ScreenWidth*.5f-226, ScreenHeight*.68f+8, 15, Accent, true, 452);
         }
         return;
     }
@@ -231,12 +239,12 @@ void ASailingTrialHUD::DrawHUD()
     Paint.Label(FString::Printf(TEXT("%03d°"),FMath::RoundToInt(Heading)%360),205,48,28,FLinearColor::White,true);
     DrawRect(Silver.CopyWithNewOpacity(.45f),174,58,1,30);
     Paint.Icon(ETile::Wind,35,101,20,Silver);
-    Paint.Label(FString::Printf(TEXT("AW %.1f kn %+.0f°"),Sail.ApparentSpeedMps*Sailing::KnotsPerMps,
-        FMath::RadiansToDegrees(Sail.ApparentAngleRad)),60,98,13,Silver);
+    Paint.Label(FString::Printf(TEXT("%s %.1f kn %+.0f°"), *Loc::String(TEXT("AW")), Sail.ApparentSpeedMps*Sailing::KnotsPerMps,
+        FMath::RadiansToDegrees(Sail.ApparentAngleRad)),60,98,13,Silver,false,146);
     DrawRect(Silver.CopyWithNewOpacity(.45f),211,102,1,20);
     Paint.Icon(ETile::Sheet,226,101,17,Silver);
-    Paint.Label(FString::Printf(TEXT("%s %.0f°"),Helm.bAutoTrim ? TEXT("Auto") : TEXT("Sheet"),
-        FMath::RadiansToDegrees(Sail.SheetAngleRad)),249,98,13,Silver);
+    Paint.Label(FString::Printf(TEXT("%s %.0f°"),*Loc::String(Helm.bAutoTrim ? TEXT("Auto") : TEXT("Sheet")),
+        FMath::RadiansToDegrees(Sail.SheetAngleRad)),249,98,13,Silver,false,95);
 
     float MouseX=-1, MouseY=-1;
     Player->GetMousePosition(MouseX,MouseY);
@@ -253,8 +261,10 @@ void ASailingTrialHUD::DrawHUD()
         const bool Motor=Glyph==ETile::Engine;
         const float IconSize=bCompact ? 19 : Motor ? 31 : 24;
         Paint.Icon(Glyph,X+(bCompact ? 9 : 14),Y+(H-IconSize)*.5f,IconSize,Ink);
-        Paint.Label(Text,X+IconSize+(bCompact ? 15 : 24),Y+(H-(bCompact ? 21 : 24))*.5f-1,
-            bCompact ? 12 : Motor ? 16 : 14);
+        const float LabelOffset = IconSize + (bCompact ? 15 : 24);
+        const float KeyRoom = Key && *Key ? (bCompact ? 34 : 41) : 9;
+        Paint.Label(Text, X + LabelOffset, Y + (H - (bCompact ? 21 : 24)) * .5f - 1,
+            bCompact ? 12 : Motor ? 16 : 14, FLinearColor::White, false, W - LabelOffset - KeyRoom);
         if (Key && *Key)
         {
             const float KeySize=bCompact ? 21 : 25;
@@ -300,7 +310,7 @@ void ASailingTrialHUD::DrawHUD()
         const float LeverY=FMath::Max(164.f,ScreenHeight*.333f);
         const float LeverBottom=EngineY-10;
         Paint.Box(ETile::Card,LeverX,LeverY,LeverWidth,LeverBottom-LeverY,15);
-        Paint.Label(TEXT("Throttle"),LeverX+14,LeverY+12,14);
+        Paint.Label(TEXT("Throttle"),LeverX+14,LeverY+12,14,FLinearColor::White,false,76);
         ThrottleTop=LeverY+53;
         ThrottleHeight=LeverBottom-23-ThrottleTop;
         Paint.Box(ETile::Track,Axis-13,ThrottleTop,26,ThrottleHeight,8);

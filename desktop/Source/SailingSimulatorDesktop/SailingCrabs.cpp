@@ -1,4 +1,5 @@
 #include "SailingCrabs.h"
+#include "SailingFinds.h"
 #include "SailingTrial.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -44,19 +45,7 @@ void USailingCrabs::Populate()
 
 bool USailingCrabs::Ground(FVector2D XY,FVector& Point,FVector& Normal) const
 {
-    FHitResult Hit;
-    FCollisionQueryParams Q(SCENE_QUERY_STAT(CrabFooting),true,GetOwner());
-    if (!GetWorld()->LineTraceSingleByObjectType(Hit,FVector(XY,420.),FVector(XY,-4300.),
-        FCollisionObjectQueryParams(ECC_WorldStatic),Q)) return false;
-    const auto* Mesh=Cast<UStaticMeshComponent>(Hit.Component.Get());
-    if (!Mesh || !Mesh->GetStaticMesh() || Hit.ImpactNormal.Z<.75) return false;
-    const FString Name=Mesh->GetStaticMesh()->GetName();
-    const bool Natural=Name.EndsWith(TEXT("Cay")) || Name==TEXT("SM_CloudHead") || Name==TEXT("SM_Volcano") ||
-        Name==TEXT("SM_Boulder") || Name==TEXT("SM_CoastRocks") || Name==TEXT("SM_ReefShelf") ||
-        (Name==TEXT("Cube") && Hit.ImpactPoint.Z < -3500.);
-    if (!Natural) return false;
-    Point=Hit.ImpactPoint; Normal=Hit.ImpactNormal;
-    return true;
+    return SailingCoastalGround(*GetOwner(), XY, Point, Normal);
 }
 void USailingCrabs::Place(FCrab& C,FIntPoint Cell)
 {

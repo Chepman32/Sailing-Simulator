@@ -28,6 +28,7 @@ class USailingExplorer;
 class USailingEntryBubbles;
 class USailingMarineTraffic;
 class USailingCrabs;
+class USailingFinds;
 class ASailingSea;
 
 enum class EYachtView : uint8 { Chase, Helm, Orbit, Drone };
@@ -55,6 +56,7 @@ public:
     Sailing::FBoatWake BoatWake() const;
     USailingMarineTraffic& Traffic() const { return *MarineTraffic; }
     USailingCrabs& Crabs() const { return *ShoreCrabs; }
+    USailingFinds& Finds() const { return *CoastalFinds; }
     bool HasCoralCoast() const { return bCoralPass; }
     const Sailing::FShoreMap* ShoreGeometry() const { return ShoreMap.Get(); }
     double SurfaceHeightM(FVector2D XYm) const;
@@ -116,6 +118,7 @@ private:
 
     UPROPERTY() TObjectPtr<USailingMarineTraffic> MarineTraffic;
     UPROPERTY() TObjectPtr<USailingCrabs> ShoreCrabs;
+    UPROPERTY() TObjectPtr<USailingFinds> CoastalFinds;
     Sailing::FTrafficWater PhysicsTraffic;
     Sailing::FHelm Helm;
     FCriticalSection HelmMutex;
@@ -206,6 +209,7 @@ private:
     UPROPERTY() TObjectPtr<ASailingWeather> Weather;
     UPROPERTY() TObjectPtr<UTexture2D> HelmAtlas;
     UPROPERTY() TObjectPtr<UTexture2D> InventoryArt;
+    UPROPERTY() TObjectPtr<UTexture2D> CargoArt;
     UPROPERTY() TObjectPtr<UFont> HelmFont;
     float ThrottleTop = 0;
     float ThrottleHeight = 1;

@@ -1,61 +1,40 @@
 #pragma once
 
 #include "Subsystems/GameInstanceSubsystem.h"
-#include "Misc/ConfigCacheIni.h"
+#include "SailingCargo.h"
 #include "SailingCrabs.h"
 #include "SailingWallet.generated.h"
-
-struct FSailingCrabStack
-{
-    static constexpr int32 Capacity = 100;
-    ESailingCrab Kind;
-    int32 Count = 1;
-};
 
 UCLASS()
 class USailingWallet : public UGameInstanceSubsystem
 {
     GENERATED_BODY()
-
 public:
-    void Initialize(FSubsystemCollectionBase& Collection) override
-    {
-        Super::Initialize(Collection);
-        GConfig->GetInt(TEXT("Sailing.Testing"), TEXT("StartingCoins"), Coins, GGameIni);
-        Coins = FMath::Max(0, Coins);
-    }
-
+    using EItem = Sailing::Cargo::EItem;
+    using FStack = Sailing::Cargo::FStack;
+    USailingWallet();
+    void Initialize(FSubsystemCollectionBase& Collection) override;
     int32 Balance() const { return Coins; }
-    bool Spend(int32 Price)
-    {
-        if (Price <= 0 || Coins < Price) return false;
-        Coins -= Price;
-        return true;
-    }
-    static int32 CrabPrice(ESailingCrab Kind) { return Kind == ESailingCrab::Shore ? 1 : 3; }
-    TConstArrayView<FSailingCrabStack> Crabs() const { return CrabStacks; }
-    void AddCrab(ESailingCrab Kind)
-    {
-        auto* Stack = CrabStacks.FindByPredicate([Kind](const FSailingCrabStack& Entry) {
-            return Entry.Kind == Kind && Entry.Count < FSailingCrabStack::Capacity;
-        });
-        if (Stack) ++Stack->Count;
-        else CrabStacks.Add({Kind, 1});
-    }
-    int32 CrabSaleValue() const
-    {
-        int32 Value = 0;
-        for (const FSailingCrabStack& Stack : CrabStacks) Value += Stack.Count * CrabPrice(Stack.Kind);
-        return Value;
-    }
-    int32 SellCrabs()
-    {
-        const int32 Value = CrabSaleValue();
-        Coins += Value;
-        CrabStacks.Reset();
-        return Value;
-    }
+    bool Spend(int32 Price);
+    const FStack& Slot(int32 Index) const { check(Index >= 0 && Index < Sailing::Cargo::SlotCount); return Hold[Index]; }
+    int32 Occupied() const;
+    int32 Find(EItem Item) const;
+    int32 RoomFor(EItem Item) const;
+    bool Add(EItem Item);
+    bool Take(int32 Slot);
+    bool CanSwapCylinder(int32 Slot) const;
+    bool SwapCylinder(int32 Slot);
+    bool CanBuy(EItem Item) const;
+    bool Buy(EItem Item);
+    int32 Sell(int32 Slot, bool bWholeStack);
+    bool CanTravel() const;
+    void PayFare();
+    static EItem CrabItem(ESailingCrab Kind) { return Kind == ESailingCrab::Shore ? EItem::ShoreCrab : EItem::SeabedCrab; }
+    static int32 CrabPrice(ESailingCrab Kind) { return Sailing::Cargo::Get(CrabItem(Kind)).Sell; }
+    bool AddCrab(ESailingCrab Kind) { return Add(CrabItem(Kind)); }
+    int32 CrabSaleValue() const;
+    int32 SellCrabs();
 private:
     int32 Coins = 0;
-    TArray<FSailingCrabStack> CrabStacks;
+    FStack Hold[Sailing::Cargo::SlotCount];
 };

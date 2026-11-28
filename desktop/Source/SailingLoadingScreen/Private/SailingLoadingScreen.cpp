@@ -1,14 +1,18 @@
 #include "SailingLoadingScreen.h"
+#include "SailingLocalization.h"
 
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateDynamicImageBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Fonts/FontCache.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Internationalization/BreakIterator.h"
 #include "Misc/App.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "MoviePlayer.h"
-#include "Styling/CoreStyle.h"
+#include "Rendering/DrawElements.h"
+#include "Rendering/SlateRenderer.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -16,7 +20,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/SWindow.h"
-#include "Widgets/Text/STextBlock.h"
+#include "Widgets/SLeafWidget.h"
 
 #if PLATFORM_MAC
 namespace Sailing { bool PrefersReducedLoadingMotion(); }
@@ -24,6 +28,69 @@ namespace Sailing { bool PrefersReducedLoadingMotion(); }
 
 namespace
 {
+class SSailingLoadingLabel : public SLeafWidget
+{
+public:
+    SLATE_BEGIN_ARGS(SSailingLoadingLabel) {}
+    SLATE_END_ARGS()
+
+    void Construct(const FArguments&, const FString& Text, float FontSize, float Width, FColor Tint, bool bRightToLeft)
+    {
+        // MoviePlayer lays out and paints widgets off the game thread.
+        // HarfBuzz accepts shaping calls only on the game thread.
+        const auto Cache = FSlateApplication::Get().GetRenderer()->GetFontCache();
+        const auto Font = Sailing::Localization::Font(TEXT("Bold"), FontSize);
+        const auto Direction = bRightToLeft ? TextBiDi::ETextDirection::RightToLeft : TextBiDi::ETextDirection::LeftToRight;
+        Color = FLinearColor::FromSRGBColor(Tint);
+        const auto Shape = [&](int32 Start, int32 End) {
+            return Cache->ShapeBidirectionalText(Text.Mid(Start, End - Start).TrimStartAndEnd(),
+                Font, 1.f, Direction, ETextShapingMethod::Auto);
+        };
+        const auto Add = [&](const FShapedGlyphSequenceRef& Line) {
+            Size.X = FMath::Max(Size.X, double(Line->GetMeasuredWidth()));
+            Size.Y += Line->GetMaxTextHeight();
+            Lines.Add(Line);
+        };
+
+        const auto Breaks = FBreakIterator::CreateLineBreakIterator();
+        Breaks->SetStringRef(Text);
+        int32 Start = 0;
+        int32 Last = Breaks->ResetToBeginning();
+        for (int32 End = Breaks->MoveToNext(); End != INDEX_NONE; End = Breaks->MoveToNext())
+        {
+            if (Last > Start && Shape(Start, End)->GetMeasuredWidth() > Width)
+            {
+                Add(Shape(Start, Last));
+                Start = Last;
+            }
+            Last = End;
+        }
+        Add(Shape(Start, Text.Len()));
+    }
+
+private:
+    FVector2D ComputeDesiredSize(float) const override { return Size; }
+
+    int32 OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FSlateRect&, FSlateWindowElementList& Elements,
+        int32 Layer, const FWidgetStyle& Style, bool) const override
+    {
+        float Y = 0.f;
+        for (const auto& Line : Lines)
+        {
+            const FVector2f Bounds(Line->GetMeasuredWidth(), Line->GetMaxTextHeight());
+            const FVector2f Offset((Geometry.GetLocalSize().X - Bounds.X) * .5f, Y);
+            FSlateDrawElement::MakeShapedText(Elements, Layer, Geometry.ToPaintGeometry(Bounds, FSlateLayoutTransform(Offset)),
+                Line, ESlateDrawEffect::None, Style.GetColorAndOpacityTint() * Color, FLinearColor::Transparent);
+            Y += Bounds.Y;
+        }
+        return Layer;
+    }
+
+    TArray<FShapedGlyphSequenceRef> Lines;
+    FVector2D Size = FVector2D::ZeroVector;
+    FLinearColor Color;
+};
+
 class SSailingLoadingScreen : public SCompoundWidget
 {
 public:
@@ -76,20 +143,13 @@ public:
                             ]
                             + SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
                             [
-                                SNew(STextBlock)
-                                .Text(NSLOCTEXT("SailingLoading", "Name", "SAILING SIMULATOR PRO"))
-                                .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 10))
-                                .ColorAndOpacity(FLinearColor::FromSRGBColor(FColor(101, 226, 214)))
-                                .Justification(ETextJustify::Center)
+                                SNew(SSailingLoadingLabel, FString(TEXT("SAILING SIMULATOR PRO")), 10.f,
+                                    CardWidth - 2.f * CardPadding, FColor(101, 226, 214), false)
                             ]
                             + SVerticalBox::Slot().AutoHeight()
                             [
-                                SNew(STextBlock)
-                                .Text(NSLOCTEXT("SailingLoading", "Title", "Preparing the tropical sea"))
-                                .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 29))
-                                .ColorAndOpacity(FLinearColor::FromSRGBColor(FColor(239, 253, 255)))
-                                .Justification(ETextJustify::Center)
-                                .WrapTextAt(CardWidth - 2.f * CardPadding)
+                                SNew(SSailingLoadingLabel, Sailing::Localization::String(TEXT("Preparing the tropical sea")), 29.f,
+                                    CardWidth - 2.f * CardPadding, FColor(239, 253, 255), Sailing::Localization::IsRightToLeft())
                             ]
                         ]
                     ]

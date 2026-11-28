@@ -16,6 +16,7 @@
 #include "SailingTrial.h"
 #include "SailingVoyageSound.h"
 #include "SailingWallet.h"
+#include "SailingLocalization.h"
 #include "Slate/SceneViewport.h"
 #include "UnrealClient.h"
 
@@ -30,15 +31,13 @@ bool FSailingCrabStacksTest::RunTest(const FString&)
         Wallet->AddCrab(ESailingCrab::Shore);
         Wallet->AddCrab(ESailingCrab::Seabed);
     }
-    const auto Stacks = Wallet->Crabs();
-    if (TestEqual(TEXT("Catch uses independent stacks for the two habitats"), Stacks.Num(), 4))
-    {
-        TestTrue(TEXT("Each crab fills its own stack up to 100"),
-            Stacks[0].Kind == ESailingCrab::Shore && Stacks[1].Kind == ESailingCrab::Seabed &&
-            Stacks[0].Count == 100 && Stacks[1].Count == 100 && Stacks[2].Count == 1 && Stacks[3].Count == 1);
-    }
-    TestEqual(TEXT("The sale pays more per seabed crab"), Wallet->SellCrabs(), 404);
-    TestTrue(TEXT("The sale credits the wallet and clears the catch"), Wallet->Balance() == 404 && Wallet->Crabs().IsEmpty());
+    using namespace Sailing::Cargo;
+    TestEqual(TEXT("Four catch stacks share the hold with equipment"), Wallet->Occupied(), GearCount + 4);
+    TestTrue(TEXT("Each habitat fills its own stacks up to 100"),
+        Wallet->Slot(4).Item == EItem::ShoreCrab && Wallet->Slot(5).Item == EItem::SeabedCrab &&
+        Wallet->Slot(4).Count == 100 && Wallet->Slot(5).Count == 100 && Wallet->Slot(6).Count == 1 && Wallet->Slot(7).Count == 1);
+    TestEqual(TEXT("Each crab sells at ten times its former price"), Wallet->SellCrabs(), 4040);
+    TestTrue(TEXT("The sale credits the wallet and clears only the catch"), Wallet->Balance() == 4040 && Wallet->Occupied() == GearCount);
     TestEqual(TEXT("A second sale cannot pay for the same crabs again"), Wallet->SellCrabs(), 0);
     return true;
 }
@@ -165,17 +164,17 @@ public:
             Tap(EKeys::Tab);
             Test.TestTrue(TEXT("Tab opens the inventory directly with the air tank selected"),
                 Player->GetPanel() == ESailingPanel::Gear && Player->SelectedGear() == ESailingGear::Tank);
-            for (int32 Index = 0; Index < FSailingCrabStack::Capacity; ++Index)
+            for (int32 Index = 0; Index < Sailing::Cargo::StackLimit; ++Index)
                 Player->GetGameInstance()->GetSubsystem<USailingWallet>()->AddCrab(ESailingCrab::Shore);
             Player->GetGameInstance()->GetSubsystem<USailingWallet>()->AddCrab(ESailingCrab::Seabed);
             break;
         case 9:
             if (const auto* HUD = Cast<ASailingTrialHUD>(Player->GetHUD()))
             {
-                for (int32 Slot = 1; Slot <= 4; ++Slot)
-                    Test.TestNotNull(TEXT("Portable gear has a selectable slot"), HUD->GetHitBoxWithName(FName(TEXT("GearEntry"), Slot)));
-                Test.TestNull(TEXT("The former horn slot is empty"), HUD->GetHitBoxWithName(FName(TEXT("GearEntry"), 5)));
-                Test.TestNull(TEXT("The former bell slot is empty"), HUD->GetHitBoxWithName(FName(TEXT("GearEntry"), 6)));
+                for (int32 Slot = 1; Slot <= Sailing::Cargo::SlotCount; ++Slot)
+                    Test.TestNotNull(TEXT("Each cell is selectable"), HUD->GetHitBoxWithName(FName(TEXT("GearEntry"), Slot)));
+                if (const auto* Crab = HUD->GetHitBoxWithName(FName(TEXT("GearEntry"), 5))) Click(*Crab);
+                Test.TestEqual(TEXT("Clicking the fifth cell selects the shore catch"), Player->SelectedGear(), ESailingGear::ShoreCrab);
             }
             else Test.AddError(TEXT("The inventory HUD is missing"));
             Photo(TEXT("inventory.png"));
@@ -188,18 +187,22 @@ public:
                 const auto* Button = Hud ? Hud->GetHitBoxWithName(TEXT("SellCrabs")) : nullptr;
                 if (Test.TestNotNull(TEXT("The catch has a sell button"), Button)) Click(*Button);
                 Test.TestTrue(TEXT("The sell button credits the displayed price and empties the catch"),
-                    Wallet->Balance() == Balance + Value && Wallet->Crabs().IsEmpty());
+                    Wallet->Balance() == Balance + Value && Wallet->CrabSaleValue() == 0);
                 Wallet->SellCrabs();
                 Wallet->Spend(Value);
             }
-            Tap(EKeys::Right);
-            Test.TestTrue(TEXT("Right selects the torch in the equipment row"),
+            for (int32 I = 0; I < 3; ++I) Tap(EKeys::Left);
+            Test.TestTrue(TEXT("The torch is inspected from the same row"),
                 Player->SelectedGear() == ESailingGear::Torch && !Player->CanUseGear());
             Tap(EKeys::Down);
-            Test.TestTrue(TEXT("Down selects the signal in the corresponding column"),
-                Player->SelectedGear() == ESailingGear::GreenFlare && Player->CanUseGear());
+            Test.TestEqual(TEXT("Down moves one row of ten slots"), Player->InventorySelection(), 11);
+            Tap(EKeys::Up);
             Tap(EKeys::Right);
-            Test.TestEqual(TEXT("Keyboard selection ends at the green flare"), Player->SelectedGear(), ESailingGear::GreenFlare);
+            Tap(EKeys::Right);
+            Test.TestTrue(TEXT("A signal is usable at the helm"), Player->SelectedGear() == ESailingGear::GreenFlare && Player->CanUseGear());
+            Tap(EKeys::Two);
+            Test.TestTrue(TEXT("The catalogue has both crabs and twenty new goods"), Player->InCatalogue() && Player->InventoryLength() == 22);
+            Tap(EKeys::One);
             Tap(EKeys::Q);
             Test.TestTrue(TEXT("The chart still opens from inventory"), Player->GetPanel() == ESailingPanel::Chart);
             Tap(EKeys::F);
@@ -245,11 +248,34 @@ public:
             Test.TestFalse(TEXT("Delete clears a waypoint directly from the chart"), Player->ChartView().HasWaypoint());
             Tap(EKeys::Escape);
             Tap(EKeys::J);
-            Test.TestTrue(TEXT("The horn still works from the helm"), Player->NoticeText().StartsWith(TEXT("Horn")));
+            Test.TestTrue(TEXT("The horn still works from the helm"), Player->NoticeText().StartsWith(Sailing::Localization::String(TEXT("Horn"))));
             Tap(EKeys::B);
-            Test.TestTrue(TEXT("The bell still works from the helm"), Player->NoticeText().StartsWith(TEXT("Bell")));
-            return true;
+            Test.TestTrue(TEXT("The bell still works from the helm"), Player->NoticeText().StartsWith(Sailing::Localization::String(TEXT("Bell"))));
+            Tap(EKeys::Tab);
+            Tap(EKeys::Two);
+            Tap(EKeys::Down);
+            for (int32 Step = 0; Step < 4; ++Step) Tap(EKeys::Right);
+            Test.TestEqual(TEXT("Catalogue navigation selects salvaged copper wire"), Player->SelectedGear(), ESailingGear::Wire);
+            break;
         }
+        case 14:
+            Photo(TEXT("catalogue.png"));
+            if (!Shots.IsEmpty())
+                if (const auto* HUD = Cast<ASailingTrialHUD>(Player->GetHUD()))
+                    if (const auto* Slot = HUD->GetHitBoxWithName(FName(TEXT("GearEntry"), 10)))
+                    {
+                        int32 Width, Height;
+                        Player->GetViewportSize(Width, Height);
+                        if (const auto At = HitPoint(*Slot, {double(Width), double(Height)}))
+                            Player->SetMouseLocation(int32(At->X), int32(At->Y));
+                    }
+            break;
+        case 15:
+            Photo(TEXT("cargo-hint.png"));
+            break;
+        case 16:
+            Tap(EKeys::Tab);
+            return true;
         default: return true;
         }
         return false;
@@ -281,22 +307,25 @@ private:
         Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0));
     }
 
+    TOptional<FVector2D> HitPoint(const FHUDHitBox& Button, FVector2D Pixels) const
+    {
+        for (int32 Y = 0; Y < Pixels.Y; Y += 8)
+        for (int32 X = 0; X < Pixels.X; X += 8)
+            if (Button.Contains({double(X), double(Y)})) return FVector2D(X, Y);
+        return {};
+    }
+
     void Click(const FHUDHitBox& Button)
     {
         auto* View = Player->GetWorld()->GetGameViewport()->GetGameViewport();
         const FVector2D Pixels(View->GetSizeXY());
-        for (int32 Y = 0; Y < Pixels.Y; Y += 8)
-        for (int32 X = 0; X < Pixels.X; X += 8)
-        {
-            const FVector2D Position(X, Y);
-            if (!Button.Contains(Position)) continue;
-            const FGeometry Geometry = FGeometry::MakeRoot(Pixels, FSlateLayoutTransform());
-            const TSet<FKey> Buttons{EKeys::LeftMouseButton};
-            const FPointerEvent Event(0, Position, Position, Buttons, EKeys::LeftMouseButton, 0, {});
-            View->OnMouseButtonDown(Geometry, Event);
-            View->OnMouseButtonUp(Geometry, Event);
-            return;
-        }
+        const auto Position = HitPoint(Button, Pixels);
+        if (!Position) return;
+        const FGeometry Geometry = FGeometry::MakeRoot(Pixels, FSlateLayoutTransform());
+        const TSet<FKey> Buttons{EKeys::LeftMouseButton};
+        const FPointerEvent Event(0, *Position, *Position, Buttons, EKeys::LeftMouseButton, 0, {});
+        View->OnMouseButtonDown(Geometry, Event);
+        View->OnMouseButtonUp(Geometry, Event);
     }
 
     void ChartGesture(FVector2D Drag)

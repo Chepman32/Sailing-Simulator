@@ -265,6 +265,7 @@ public:
                 if (Component->GetFName() == TEXT("UnderwaterAmbienceVoice") ||
                     Component->GetFName() == TEXT("UnderwaterWhaleVoice") ||
                     Component->GetFName() == TEXT("JetSkiEngineVoice") ||
+                    Component->GetFName() == TEXT("PropellerVoice") ||
                     Component->GetFName().GetPlainNameString() == TEXT("SkipperFootstepVoice")) continue;
                 const auto* Sound = Component->GetSound();
                 if (!Sound) continue;
@@ -505,27 +506,49 @@ bool FSailingAircraftSoundTest::RunTest(const FString&)
         AddInfo(TEXT("Audio is disabled for this test run"));
         return true;
     }
-    const auto* Weather = Player->WorldWeather();
-    if (!TestTrue(TEXT("A daylight flight is passing the yacht"), Weather && Weather->AircraftSound().IsSet())) return false;
     auto& Sound = Player->Sound();
     const bool bWasEnabled = Sound.Enabled();
     const float Initial = Sound.Volume(ESailingAudioBus::World);
     Sound.SetEnabled(true);
     Sound.SetVolume(ESailingAudioBus::World, 1.f);
-    Sound.TickComponent(1.f / 60.f, LEVELTICK_All, nullptr);
-    UAudioComponent* Propeller = nullptr;
-    for (auto* Voice : TInlineComponentArray<UAudioComponent*>(Player))
-        if (Voice->GetFName() == TEXT("PropellerVoice")) Propeller = Voice;
-    if (TestNotNull(TEXT("The passing plane has a voice"), Propeller))
-    {
-        TestTrue(TEXT("The propeller loop plays from the aircraft position"), Propeller->IsPlaying() &&
-            Propeller->bAllowSpatialization && Propeller->GetComponentLocation().Equals(Weather->AircraftSound()->PositionCm, 1.));
-        const float Gain = Propeller->VolumeMultiplier;
-        Sound.SetVolume(ESailingAudioBus::World, .2f);
-        TestTrue(TEXT("The world bus scales the audible propeller"), Gain > 0 && FMath::IsNearlyEqual(Propeller->VolumeMultiplier, .2f * Gain));
-    }
-    Sound.SetVolume(ESailingAudioBus::World, Initial);
-    Sound.SetEnabled(bWasEnabled);
+    const double Deadline = World->GetTimeSeconds() + 45.;
+    ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(
+        [this, Player, Deadline, Initial, bWasEnabled, Pass = int32(INDEX_NONE)]() mutable
+        {
+            auto& Audio = Player->Sound();
+            const auto* Weather = Player->WorldWeather();
+            const auto* Flight = Weather && Weather->AircraftSound() ? &Weather->AircraftSound().GetValue() : nullptr;
+            UAudioComponent* Voice = FindObjectFast<UAudioComponent>(Player, TEXT("PropellerVoice"));
+            if (Pass == INDEX_NONE && Flight && Flight->SecondsAfterClosest < -3.f)
+            {
+                Pass = Flight->Pass;
+                TestTrue(TEXT("The approach is silent before the recording starts"), !Voice || !Voice->IsPlaying());
+            }
+            if (Flight && Pass == Flight->Pass && FMath::Abs(Flight->SecondsAfterClosest) < .5f)
+            {
+                Audio.TickComponent(1.f / 60.f, LEVELTICK_All, nullptr);
+                if (TestNotNull(TEXT("The flyby has a voice at closest approach"), Voice))
+                {
+                    const auto* Clip = Cast<USoundWave>(Voice->GetSound());
+                    TestTrue(TEXT("The complete mono flyby plays once at its recorded pitch"), Clip && !Clip->bLooping &&
+                        Clip->GetFName() == TEXT("LightAircraftFlyby") && Clip->NumChannels == 1 &&
+                        FMath::IsNearlyEqual(Clip->GetDuration(), 8.1f, .1f) && Voice->IsPlaying() && Voice->PitchMultiplier == 1.f);
+                    TestTrue(TEXT("The sound follows the low aircraft"), Voice->bAllowSpatialization &&
+                        Voice->GetComponentLocation().Equals(Flight->PositionCm, 1.));
+                    const float Gain = Voice->VolumeMultiplier;
+                    Audio.SetVolume(ESailingAudioBus::World, .2f);
+                    TestTrue(TEXT("The world bus scales the flyby"), Gain > 0.f && FMath::IsNearlyEqual(Voice->VolumeMultiplier, .2f * Gain));
+                    Voice->Stop();
+                    Audio.TickComponent(1.f / 60.f, LEVELTICK_All, nullptr);
+                    TestFalse(TEXT("A finished recording cannot restart during the same pass"), Voice->IsPlaying());
+                }
+            }
+            else if (Player->GetWorld()->GetTimeSeconds() < Deadline) return false;
+            else AddError(TEXT("Timed out waiting for a complete daylight aircraft approach"));
+            Audio.SetVolume(ESailingAudioBus::World, Initial);
+            Audio.SetEnabled(bWasEnabled);
+            return true;
+        }));
     return true;
 }
 

@@ -1,14 +1,21 @@
 #include "SailingTrial.h"
 
-#include "CanvasItem.h"
+#include "SailingCanvasText.h"
 #include "Engine/Canvas.h"
 #include "Engine/Font.h"
+#include "Internationalization/BreakIterator.h"
 #include "SailingExplorer.h"
 #include "SailingPlayerController.h"
 #include "SailingWallet.h"
+#include "SailingLocalization.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
 
 namespace SailingDeck
 {
+using namespace Sailing::Cargo;
+namespace Loc = Sailing::Localization;
 const FLinearColor Ink(.88, .95, .94), Muted(.55, .72, .73), Disabled(.35, .48, .49);
 const FLinearColor Base(.015, .042, .051), Surface(.028, .075, .088), Raised(.042, .110, .124);
 const FLinearColor LineInk(.085, .192, .209), Accent(.32, .91, .79), Amber(1., .64, .29);
@@ -19,6 +26,7 @@ struct FDeckPainter
     UCanvas& Canvas;
     UFont& Font;
     UTexture2D* InventoryArt;
+    UTexture2D* CargoArt;
     FVector2D Mouse;
 
     void Rect(double X, double Y, double W, double H, FLinearColor Color) const
@@ -31,10 +39,10 @@ struct FDeckPainter
         Hud.DrawLine(A.X, A.Y, B.X, B.Y, Color, Width);
     }
 
-    void Text(const FString& Value, double X, double Y, float Size = 16.f, FLinearColor Color = Ink, bool bBold = false) const
+    void Text(const FString& Value, double X, double Y, float Size = 16.f, FLinearColor Color = Ink, bool bBold = false, double MaxWidth = 0.) const
     {
-        FCanvasTextItem Item({X, Y}, FText::FromString(Value), FSlateFontInfo(&Font, Size, bBold ? TEXT("Bold") : TEXT("Regular")), Color);
-        Canvas.DrawItem(Item);
+        Sailing::DrawCanvasText(Canvas, Loc::String(Value), {X, Y},
+            Loc::Font(bBold ? TEXT("Bold") : TEXT("Regular"), Size), Color, MaxWidth);
     }
 
     void Target(FName Id, double X, double Y, double W, double H) const
@@ -54,176 +62,264 @@ struct FDeckPainter
         const FLinearColor Fill = bPrimary && bEnabled ? (bHover ? FLinearColor(.46, .99, .88) : Accent)
             : bHover ? LineInk : Raised;
         Rect(X, Y, W, H, Fill);
-        Text(Label, X + 14., Y + (H - 23.) * .5, 16., bEnabled ? (bPrimary ? Base : Ink) : Disabled, bPrimary);
+        Text(Label, X + 14., Y + (H - 23.) * .5, 16., bEnabled ? (bPrimary ? Base : Ink) : Disabled, bPrimary, W - 28.);
         if (bEnabled) Target(Id, X, Y, W, H);
     }
 
-    void GearImage(int32 Index, double X, double Y, double Size) const
+    void Icon(EItem Item, double X, double Y, double Size) const
     {
-        if (InventoryArt)
+        const int32 I = int32(Item);
+        if (IsGear(Item) && InventoryArt)
         {
             constexpr float Inset = 10.f / 1536.f;
-            Hud.DrawTexture(InventoryArt, X, Y, Size, Size, (Index % 3) / 3.f + Inset, (Index / 3) / 2.f,
+            Hud.DrawTexture(InventoryArt, X, Y, Size, Size, (I % 3) / 3.f + Inset, (I / 3) / 2.f,
                 1.f / 3.f - 2.f * Inset, .5f, FLinearColor::White);
         }
+        else if (Item != EItem::None && CargoArt)
+        {
+            const int32 Tile = I - GearCount;
+            Hud.DrawTexture(CargoArt, X, Y, Size, Size, (Tile % 6) / 6.f, (Tile / 6) / 4.f, 1.f / 6, .25f);
+        }
+    }
+
+    double Paragraph(const FString& Source, double X, double Y, double Width, int32 Size, FLinearColor Color, bool bBold = false) const
+    {
+        const auto Face = Loc::Font(bBold ? TEXT("Bold") : TEXT("Regular"), Size);
+        const FString Display = Loc::String(Source);
+        const auto Breaks = FBreakIterator::CreateLineBreakIterator();
+        Breaks->SetStringRef(Display);
+        int32 Start = 0;
+        int32 LastBreak = Breaks->ResetToBeginning();
+        for (int32 End = Breaks->MoveToNext(); End != INDEX_NONE; End = Breaks->MoveToNext())
+        {
+            const FString Candidate = Display.Mid(Start, End - Start).TrimStartAndEnd();
+            if (LastBreak > Start && Sailing::ShapeCanvasText(Candidate, Face)->GetMeasuredWidth() > Width)
+            {
+                Text(Display.Mid(Start, LastBreak - Start).TrimStartAndEnd(), X, Y, Size, Color, bBold, Width);
+                Y += Size * 1.6;
+                Start = LastBreak;
+            }
+            LastBreak = End;
+        }
+        Text(Display.Mid(Start).TrimStartAndEnd(), X, Y, Size, Color, bBold, Width);
+        return Y + Size * 1.6;
     }
 };
 
-struct FGearText
+FLinearColor RarityInk(ERarity Value)
 {
-    const TCHAR* Label;
-    const TCHAR* Detail;
-    const TCHAR* Action;
-    FLinearColor Tint;
-};
-
-const FGearText Gear[] = {
-    {TEXT("Air tank"), TEXT("Refills when you reach the surface."), TEXT(""), {.91, .73, .27}},
-    {TEXT("Dive torch"), TEXT("Lights the reef and seabed."), TEXT("Switch on torch"), {.32, .88, .83}},
-    {TEXT("Red flare"), TEXT("Red parachute signal for distress."), TEXT("Launch red flare"), {1., .39, .31}},
-    {TEXT("Green flare"), TEXT("Green signal to mark your position."), TEXT("Launch green flare"), {.32, .93, .55}}
-};
-static_assert(UE_ARRAY_COUNT(Gear) == int32(ESailingGear::Count));
-
-FString SlotStatus(ESailingGear Item, const ASailingPlayerController& Player, const USailingExplorer& Explorer)
-{
-    if (Item == ESailingGear::Tank) return FString::Printf(TEXT("%.0f%% air"), Explorer.AirFraction() * 100.f);
-    if (Item == ESailingGear::Torch) return Explorer.TorchOn() ? TEXT("On") : TEXT("Off");
-    if (Explorer.Away()) return TEXT("At the helm");
-    return Player.CanUseGear(Item) ? TEXT("Ready") : TEXT("Cooling down");
+    const FLinearColor Palette[] = {Muted, Accent, FLinearColor(.54, .73, 1.), Amber};
+    return Palette[int32(Value)];
 }
 
-void DrawGear(const FDeckPainter& Paint, const ASailingPlayerController& Player, const ASailingYachtPawn& Yacht, FVector2D Size)
+FString Prices(const FItem& Entry)
 {
-    const auto& Explorer = Yacht.Explorer();
-    const auto Selected = Player.SelectedGear();
-    const auto& Entry = Gear[int32(Selected)];
-    Paint.Rect(0, 0, Size.X, Size.Y, Base.CopyWithNewOpacity(.92f));
-    Paint.Text(TEXT("Inventory"), 32, 22, 40, Ink, true);
-    Paint.Text(FString::Printf(TEXT("%d coins"), Player.Coins()), 280, 47, 18, Amber, true);
-    Paint.Button(TEXT("ChartPage"), TEXT("Map  ·  Q"), Size.X - 348, 25, 146);
-    Paint.Button(TEXT("Close"), TEXT("Close  ·  Esc"), Size.X - 190, 25, 158);
-    Paint.Line({32, 88}, {Size.X - 32, 88}, LineInk);
+    if (Entry.Buy) return Loc::Format(TEXT("Buy {0}   /   Sell {1}"), {Entry.Buy, Entry.Sell});
+    return Loc::Format(TEXT("Sell {0}"), {Entry.Sell});
+}
 
-    const double Left = 32., Gap = 10., Cell = 166., GridWidth = 4 * Cell + 3 * Gap;
-    const double First = 155., Second = First + Cell + 52.;
-    Paint.Text(TEXT("Dive equipment"), Left, First - 37., 20, Ink, true);
-    Paint.Text(TEXT("Signal flares"), Left, Second - 37., 20, Ink, true);
-    const FLinearColor SlotInk(.051, .118, .135);
-    const auto EmptySlot = [&](double X, double Y) {
-        Paint.Rect(X, Y, Cell, Cell, SlotInk);
-        Paint.Rect(X + 1, Y + 1, Cell - 2, Cell - 2, Base.CopyWithNewOpacity(.89f));
-        Paint.Line({X + 12, Y + 22}, {X + 12, Y + 12}, LineInk);
-        Paint.Line({X + 12, Y + 12}, {X + 22, Y + 12}, LineInk);
-        Paint.Line({X + Cell - 12, Y + Cell - 22}, {X + Cell - 12, Y + Cell - 12}, LineInk);
-        Paint.Line({X + Cell - 12, Y + Cell - 12}, {X + Cell - 22, Y + Cell - 12}, LineInk);
+FString Ingredients(const FRecipe& Recipe)
+{
+    const auto Part = [](EItem Item, int32 Units) {
+        return Loc::String(Get(Item).Name) + (Units > 1 ? FString::Printf(TEXT(" ×%d"), Units) : FString());
     };
-    for (int32 Column = 2; Column < 4; ++Column)
+    TArray<FString> Parts;
+    for (const auto& Input : Recipe.Ingredients)
     {
-        const double X = Left + Column * (Cell + Gap);
-        EmptySlot(X, First);
-        EmptySlot(X, Second);
+        if (Input.Item == EItem::None) continue;
+        FString Label = Part(Input.Item, Input.Units);
+        if (Input.Alternative != EItem::None)
+            Label = Loc::Format(TEXT("{0} or {1}"), {Label, Part(Input.Alternative, Input.AlternativeUnits)});
+        Parts.Add(MoveTemp(Label));
     }
-    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Gear); ++Index)
-    {
-        const bool bDive = Index < int32(ESailingGear::RedFlare);
-        const int32 Column = bDive ? Index : Index - int32(ESailingGear::RedFlare);
-        const double X = Left + Column * (Cell + Gap), Y = bDive ? First : Second;
-        const bool bSelected = Index == int32(Selected), bHover = Paint.Hover(X, Y, Cell, Cell);
-        const FLinearColor Crown = Gear[Index].Tint;
-        Paint.Rect(X, Y, Cell, Cell, bSelected ? Crown : bHover ? Muted : LineInk);
-        const double Border = bSelected ? 2. : 1.;
-        Paint.Rect(X + Border, Y + Border, Cell - 2 * Border, Cell - 2 * Border, FMath::Lerp(SlotInk, Crown, .14f));
-        const double ArtSize = Cell - 44.;
-        Paint.GearImage(Index, X + (Cell - ArtSize) * .5, Y + Border, ArtSize);
-        Paint.Rect(X + Border, Y + Cell - 51., Cell - 2 * Border, 51. - Border, Base.CopyWithNewOpacity(.90f));
-        Paint.Text(Gear[Index].Label, X + 11., Y + Cell - 49., 16., Ink, true);
-        Paint.Text(SlotStatus(ESailingGear(Index), Player, Explorer), X + 11., Y + Cell - 25., 13., bSelected ? Crown : Muted);
-        Paint.Target(FName(TEXT("GearEntry"), Index + 1), X, Y, Cell, Cell);
-    }
-
-    const double CatchY = Second + Cell + 30.;
-    const auto& Wallet = Player.Wallet();
-    const auto Stacks = Wallet.Crabs();
-    Paint.Text(TEXT("Crab catch"), Left, CatchY, 20, Ink, true);
-    if (Stacks.IsEmpty())
-    {
-        Paint.Text(TEXT("Press E near a crab to collect it."), Left, CatchY + 48, 16, Muted);
-        Paint.Text(FString::Printf(TEXT("Shore  %d coin each    ·    Seabed  %d coins each"),
-            Wallet.CrabPrice(ESailingCrab::Shore), Wallet.CrabPrice(ESailingCrab::Seabed)), Left, CatchY + 75, 14, Muted);
-    }
-    else
-    {
-        constexpr int32 PerPage = ASailingPlayerController::CrabStacksPerPage;
-        const int32 Page = Player.CrabStackPage(), Pages = FMath::DivideAndRoundUp(Stacks.Num(), PerPage);
-        if (Pages > 1)
-        {
-            Paint.Button(TEXT("CrabPrev"), TEXT("‹"), Left + 169, CatchY - 3, 40, 34, Page > 0);
-            Paint.Text(FString::Printf(TEXT("%d / %d"), Page + 1, Pages), Left + 221, CatchY + 3, 14, Muted);
-            Paint.Button(TEXT("CrabNext"), TEXT("›"), Left + 281, CatchY - 3, 40, 34, Page + 1 < Pages);
-        }
-        Paint.Button(TEXT("SellCrabs"), FString::Printf(TEXT("Sell all · %d coins"), Wallet.CrabSaleValue()),
-            Left + GridWidth - 230, CatchY - 3, 230, 34, true, true);
-        for (int32 Column = 0; Column < PerPage; ++Column)
-        {
-            const int32 Index = Page * PerPage + Column;
-            if (!Stacks.IsValidIndex(Index)) break;
-            const auto& Stack = Stacks[Index];
-            const bool bShore = Stack.Kind == ESailingCrab::Shore;
-            const double SlotX = Left + Column * (Cell + Gap);
-            Paint.Rect(SlotX, CatchY + 42, Cell, 96, Surface);
-            Paint.Rect(SlotX, CatchY + 42, Cell, 2., bShore ? Amber : Accent);
-            Paint.Text(bShore ? TEXT("Shore crab") : TEXT("Seabed crab"), SlotX + 12, CatchY + 51, 15, Ink, true);
-            Paint.Text(FString::Printf(TEXT("%d / %d"), Stack.Count, FSailingCrabStack::Capacity),
-                SlotX + 12, CatchY + 76, 19, bShore ? Amber : Accent, true);
-            const int32 Price = Wallet.CrabPrice(Stack.Kind);
-            Paint.Text(FString::Printf(TEXT("%d %s each"), Price, Price == 1 ? TEXT("coin") : TEXT("coins")),
-                SlotX + 12, CatchY + 111, 12, Muted);
-        }
-    }
-
-    const double X = Left + GridWidth + 26., Y = 113., W = Size.X - X - 32.;
-    Paint.Rect(X, Y, W, Size.Y - Y - 59., Surface);
-    Paint.Rect(X, Y, W, 2., Entry.Tint);
-    Paint.Text(Entry.Label, X + 25, Y + 22, 35, Ink, true);
-    const double ImageSize = 207.;
-    Paint.GearImage(int32(Selected), X + 25., Y + 81., ImageSize);
-    Paint.Text(Selected == ESailingGear::Tank ? TEXT("Air remaining") : TEXT("Status"), X + 253., Y + 131., 15., Muted);
-    const float Air = Explorer.AirFraction();
-    const FLinearColor AirColor = Air < .22f ? Amber : Accent;
-    const auto Readout = Selected == ESailingGear::Tank ? FString::Printf(TEXT("%.0f%%"), Air * 100.f)
-        : SlotStatus(Selected, Player, Explorer);
-    Paint.Text(Readout, X + 252., Y + 157., Selected == ESailingGear::Tank ? 40.f : 22.f,
-        Selected == ESailingGear::Tank ? AirColor : Entry.Tint, true);
-    Paint.Text(Entry.Detail, X + 25., Y + 310., 16., Muted);
-    Paint.Line({X + 25., Y + 355.}, {X + W - 25., Y + 355.}, LineInk);
-    if (Selected == ESailingGear::Tank)
-    {
-        const double Gauge = W - 50.;
-        Paint.Rect(X + 25, Y + 382, Gauge, 8, Base);
-        Paint.Rect(X + 25, Y + 382, Gauge * Air, 8, AirColor);
-        const int32 Seconds = FMath::RoundToInt(Explorer.AirSecondsAtDepth());
-        const bool bSubmerged = Explorer.DepthM() > .5f;
-        Paint.Text(TEXT("Depth"), X + 25, Y + 421, 16, Muted);
-        Paint.Text(FString::Printf(TEXT("%.1f m"), Explorer.DepthM()), X + 25, Y + 448, 26, Ink, true);
-        Paint.Text(bSubmerged ? TEXT("Time at this depth") : TEXT("Tank status"), X + W * .50, Y + 421, 16, Muted);
-        Paint.Text(bSubmerged ? FString::Printf(TEXT("%d:%02d"), Seconds / 60, Seconds % 60) :
-                   (Air < .995f ? TEXT("Refilling") : TEXT("Full")), X + W * .50, Y + 448, 26, Ink, true);
-        Paint.Text(TEXT("Hold Space to surface while swimming."), X + 25, Size.Y - 105, 16, Muted);
-    }
-    else
-    {
-        const bool bTorch = Selected == ESailingGear::Torch;
-        const bool bReady = Player.CanUseGear();
-        const FString Action = bTorch && Explorer.TorchOn() ? TEXT("Switch off torch") : Entry.Action;
-        Paint.Button(TEXT("UseGear"), Action, X + 25, Y + 382, 228, 48, bReady, true);
-        if (bTorch)
-            Paint.Text(bReady ? TEXT("F toggles the torch while exploring.") : TEXT("Use the torch while walking or swimming."),
-                X + 25, Y + 449, 16, Muted);
-    }
-    Paint.Text(TEXT("Arrow keys   Select     Enter   Use     Q   Map     Esc   Close"), 33, Size.Y - 38, 14, Muted);
+    return Loc::Format(TEXT("Ingredients · {0}"), {FString::Join(Parts, TEXT(", "))});
 }
 
+FString PrimaryAction(EItem Item, bool bBrowse, const USailingExplorer& Diver)
+{
+    const auto& Entry = Get(Item);
+    if (bBrowse) return Entry.Buy ? Loc::Format(TEXT("Buy one · {0}"), {Entry.Buy}) : FString();
+    switch (Item)
+    {
+    case EItem::Tank: case EItem::Ticket: return {};
+    case EItem::Torch: return Diver.TorchOn() ? TEXT("Switch off torch") : TEXT("Switch on torch");
+    case EItem::RedFlare: return TEXT("Launch red flare");
+    case EItem::GreenFlare: return TEXT("Launch green flare");
+    case EItem::EmptyFlask: return Loc::Format(TEXT("Refill · {0}"), {RefillPrice});
+    case EItem::FullFlask: return TEXT("Breathe reserve air");
+    case EItem::Ration: return TEXT("Eat ration");
+    case EItem::Buoy: return TEXT("Place buoy");
+    default: return Loc::Format(TEXT("Sell one · {0}"), {Entry.Sell});
+    }
+}
+
+void DrawDetail(const FDeckPainter& P, const ASailingPlayerController& Player, const ASailingYachtPawn& Yacht,
+                double X, double Y, double W, double H)
+{
+    const bool Browse = Player.InCatalogue();
+    const auto Item = Player.SelectedGear();
+    P.Rect(X, Y, W, H, Surface);
+    if (Item == EItem::None)
+    {
+        P.Text(TEXT("Empty slot"), X + 24, Y + 23, 25, Ink, true);
+        P.Paragraph(TEXT("Collect finds on beaches and the seabed with E, or buy supplies at the harbour."), X + 24, Y + 80, W - 48, 17, Muted);
+        return;
+    }
+    const auto& Entry = Get(Item);
+    const auto& Diver = Yacht.Explorer();
+    const auto Tint = RarityInk(Entry.Rarity);
+    P.Rect(X, Y, W, 2, Tint);
+    X += 24; Y += 20; W -= 48;
+    P.Rect(X, Y, 96, 96, Base);
+    P.Icon(Item, X + 5, Y + 5, 86);
+    P.Text(RarityName(Entry.Rarity), X + 115, Y + 2, 14, Tint, true);
+    P.Paragraph(Entry.Name, X + 115, Y + 26, W - 116, 25, Ink, true);
+    Y += 116;
+    P.Line({X,Y}, {X+W,Y}, LineInk);
+    P.Text(SourceName(Entry.Source), X, Y + 13, 15, Tint, true);
+    Y = P.Paragraph(Entry.Use, X, Y + 43, W, 16, Ink) + 13;
+    if (const FRecipe* Recipe = RecipeFor(Item))
+        Y = P.Paragraph(Ingredients(*Recipe), X, Y, W, 14, Muted) + 9;
+    if (IsGear(Item))
+    {
+        if (Item == EItem::Tank)
+        {
+            const float Air = Diver.AirFraction();
+            P.Text(Loc::Format(TEXT("Air remaining · {0}%"), {FMath::RoundToInt(Air*100)}), X, Y, 20, Ink, true);
+            P.Rect(X, Y + 40, W, 7, Base);
+            if (Air > 0) P.Rect(X, Y + 40, W * Air, 7, Air < .22f ? Amber : Accent);
+            const int32 S = FMath::RoundToInt(Diver.AirSecondsAtDepth());
+            P.Text(Loc::Format(TEXT("Depth · {0} m"), {FString::Printf(TEXT("%.1f"), Diver.DepthM())}), X, Y + 63, 16, Muted);
+            P.Text(Diver.DepthM() > .5 ? Loc::Format(TEXT("Time at depth · {0}"), {FString::Printf(TEXT("%d:%02d"), S/60, S%60)}) :
+                Loc::String(Air < .995 ? TEXT("Refilling") : TEXT("Full")), X, Y + 93, 16, Muted);
+            return;
+        }
+        const TCHAR* Status = Item == EItem::Torch ? (Diver.TorchOn() ? TEXT("On") : TEXT("Off")) :
+            Diver.Away() ? TEXT("At the helm") : Player.CanUseGear(Item) ? TEXT("Ready") : TEXT("Cooling down");
+        P.Text(Status, X, Y, 17, Muted);
+    }
+    else P.Text(Prices(Entry), X, Y, 18, Amber, true);
+    Y += 42;
+    const FString Action = PrimaryAction(Item, Browse, Diver);
+    if (!Action.IsEmpty())
+    {
+        P.Button(TEXT("UseGear"), Action, X, Y, W, 43, Player.CanActivateInventory(Yacht), true);
+        Y += 51;
+    }
+    if (!Browse && !IsGear(Item))
+    {
+        const int32 N = Player.Wallet().Slot(Player.InventorySelection()).Count;
+        const bool bExtraSell = Item == EItem::FullFlask || Item == EItem::EmptyFlask || Item == EItem::Ration ||
+            Item == EItem::Ticket || Item == EItem::Buoy;
+        if (bExtraSell)
+        {
+            P.Button(TEXT("SellOne"), Loc::Format(TEXT("Sell one · {0}"), {Entry.Sell}), X, Y, W, 37);
+            Y += 44;
+        }
+        if (N > 1)
+        {
+            P.Button(TEXT("SellStack"), Loc::Format(TEXT("Sell stack · {0}"), {Entry.Sell * N}), X, Y, W, 37);
+            Y += 44;
+        }
+        if (IsCrab(Item))
+        {
+            P.Button(TEXT("SellCrabs"), Loc::Format(TEXT("Sell catch · {0}"), {Player.Wallet().CrabSaleValue()}), X, Y, W, 37);
+            Y += 44;
+        }
+    }
+    FString Hint;
+    if ((Browse && Entry.Buy) || (!Browse && Item == EItem::EmptyFlask))
+    {
+        if (!Player.AtHarbour(Yacht)) Hint = TEXT("Available at the Coral Pass quay. Find the harbour shop on the chart.");
+        else if (Player.Coins() < (Browse ? Entry.Buy : RefillPrice)) Hint = TEXT("Not enough coins");
+        else if (!Player.CanActivateInventory(Yacht)) Hint = TEXT("Inventory full");
+    }
+    else if (!Browse && Item == EItem::Ration && Diver.RationRemaining() > 0)
+        Hint = Loc::Format(TEXT("Swim boost · {0} s"), {FMath::CeilToInt(Diver.RationRemaining())});
+    else if (!Browse && Item == EItem::FullFlask) Hint = TEXT("Use underwater when your tank needs air.");
+    else if (!Browse && Item == EItem::Buoy) Hint = TEXT("Place from the helm, jet ski or water. Return alongside to recover it.");
+    if (!Hint.IsEmpty()) P.Paragraph(Hint, X, Y + 4, W, 14, Muted);
+}
+
+void DrawGear(const FDeckPainter& P, const ASailingPlayerController& Player, const ASailingYachtPawn& Yacht, FVector2D Size)
+{
+    const bool Browse = Player.InCatalogue();
+    const double Left = FMath::Max(32., (Size.X - 1320.) * .5);
+    const double Right = Size.X - Left;
+    const double Top = 150., Bottom = Size.Y - 70.;
+    const double Grid = FMath::FloorToDouble(FMath::Min(Bottom - Top, (Right - Left) * .52));
+    const int32 Cols = Player.InventoryColumns();
+    const double Pitch = Grid / Cols, Cell = Pitch - 3.;
+    P.Rect(0, 0, Size.X, Size.Y, Base.CopyWithNewOpacity(.97f));
+    P.Text(TEXT("Inventory"), Left, 18, 35, Ink, true, 325);
+    P.Text(Loc::Format(TEXT("{0} coins"), {Player.Coins()}), Left + 340, 37, 18, Amber, true);
+    P.Button(TEXT("ChartPage"), TEXT("Map  ·  Q"), Right - 318, 23, 146);
+    P.Button(TEXT("Close"), TEXT("Close  ·  Esc"), Right - 160, 23, 160);
+    P.Line({Left,81}, {Right,81}, LineInk);
+    P.Button(TEXT("HoldPage"), TEXT("Hold · 1"), Left, 93, 180, 40, true, !Browse);
+    P.Button(TEXT("CataloguePage"), TEXT("Catalogue · 2"), Left + 187, 93, 205, 40, true, Browse);
+    P.Text(Browse ? Loc::Format(TEXT("{0} goods"), {Player.InventoryLength()}) :
+        Loc::Format(TEXT("{0} / 100 slots"), {Player.Wallet().Occupied()}), Left + 408, 102, 15, Muted);
+    int32 Hovered = INDEX_NONE;
+    for (int32 I = 0; I < Player.InventoryLength(); ++I)
+    {
+        const EItem Item = Player.InventoryItem(I);
+        const double X = Left + (I % Cols) * Pitch, Y = Top + (I / Cols) * Pitch;
+        const bool Selected = I == Player.InventorySelection(), Hover = P.Hover(X, Y, Cell, Cell);
+        P.Rect(X, Y, Cell, Cell, Selected ? Accent : Hover ? Muted : LineInk);
+        const double Edge = Selected ? 2. : 1.;
+        P.Rect(X + Edge, Y + Edge, Cell - 2*Edge, Cell - 2*Edge, Item == EItem::None ? Base : Raised);
+        if (Item != EItem::None)
+        {
+            const double Art = Cell * (Browse ? .64 : .79);
+            P.Icon(Item, X + (Cell - Art) * .5, Y + (Browse ? 4. : (Cell - Art) * .45), Art);
+            P.Rect(X + 4, Y + Cell - 5, Cell * .24, 2, RarityInk(Get(Item).Rarity));
+            if (Browse)
+            {
+                const int32 Cost = Get(Item).Buy;
+                P.Text(Cost ? FString::FromInt(Cost) : Loc::String(TEXT("Find")), X + 8, Y + Cell - 27, 14, Cost ? Amber : Muted);
+            }
+            else if (const int32 N = Player.Wallet().Slot(I).Count; N > 1)
+            {
+                const double Width = N >= 100 ? 34. : N >= 10 ? 25. : 18.;
+                P.Rect(X + Cell - Width - 2, Y + Cell - 23, Width, 21, Base);
+                P.Text(FString::FromInt(N), X + Cell - Width, Y + Cell - 23, 13, Ink, true);
+            }
+            if (Hover) Hovered = I;
+        }
+        P.Target(FName(TEXT("GearEntry"), I + 1), X, Y, Cell, Cell);
+    }
+    const double DetailX = Left + Grid + 24.;
+    DrawDetail(P, Player, Yacht, DetailX, Top, Right - DetailX, Bottom - Top);
+    if (Player.ChartView().NearbyBuoy(Yacht) && Yacht.Explorer().DepthM() <= 2.f)
+        P.Button(TEXT("RecoverMarker"), TEXT("Recover buoy · B"), DetailX + 24, Bottom - 57, Right - DetailX - 48, 40,
+            !Player.IsPaused() && Player.Wallet().RoomFor(EItem::Buoy) != INDEX_NONE);
+    P.Text(Browse ? TEXT("Arrows   Select     Enter   Buy     1   Back to hold") :
+        TEXT("Arrows   Select     Enter   Action     X   Sell one     Shift+X   Sell stack"),
+        Left, Size.Y - 42, 14, Muted, false, Right - Left - 256.);
+    P.Text(Player.NoticeText(), Right - 230., Size.Y - 42, 14, Accent, false, 230.);
+    if (Hovered != INDEX_NONE)
+    {
+        const EItem Item = Player.InventoryItem(Hovered);
+        const auto& Entry = Get(Item);
+        const auto* Recipe = RecipeFor(Item);
+        const double W = 500., H = Recipe ? 224. : 182.;
+        const double X = FMath::Clamp(P.Mouse.X + 19., 8., Size.X - W - 8.);
+        const double Y = P.Mouse.Y + H + 19. < Size.Y ? P.Mouse.Y + 17. : P.Mouse.Y - H - 10.;
+        P.Rect(X, Y, W, H, RarityInk(Entry.Rarity));
+        P.Rect(X+1, Y+1, W-2, H-2, Base);
+        P.Text(Entry.Name, X+15, Y+9, 20, Ink, true, W-30);
+        P.Text(Loc::String(RarityName(Entry.Rarity)) + TEXT("   ·   ") + Loc::String(SourceName(Entry.Source)), X+15, Y+45, 14, Accent);
+        const double AfterUse = P.Paragraph(Entry.Use, X+15, Y+74, W-30, 14, Ink);
+        if (Recipe) P.Paragraph(Ingredients(*Recipe), X+15, AfterUse + 6., W-30, 13, Muted);
+        if (!IsGear(Item))
+        {
+            FString Quote = Prices(Entry);
+            if (Item == EItem::EmptyFlask) Quote += TEXT("   ·   ") + Loc::Format(TEXT("Refill · {0}"), {RefillPrice});
+            P.Text(Quote, X+15, Y+H-30, 14, Amber, true, W-30);
+        }
+    }
+}
 void DrawChart(const FDeckPainter& Paint, const ASailingPlayerController& Player, const ASailingYachtPawn& Yacht, FVector2D Size)
 {
     const FSailingChart& Chart = Player.ChartView();
@@ -233,7 +329,7 @@ void DrawChart(const FDeckPainter& Paint, const ASailingPlayerController& Player
     Paint.Rect(0, Area.Min.Y, Area.Min.X, Area.GetSize().Y, Base);
     Paint.Rect(0, Area.Max.Y, Size.X, Size.Y - Area.Max.Y, Base);
     Paint.Rect(Area.Max.X, Area.Min.Y, Size.X - Area.Max.X, Area.GetSize().Y, Base);
-    Paint.Text(TEXT("Map"), 32, 22, 40, Ink, true);
+    Paint.Text(TEXT("Map"), 32, 22, 40, Ink, true, 142);
     Paint.Text(Yacht.HasCoralCoast() ? TEXT("Coral Pass") : TEXT("Sea trial"), 183, 47, 18, Muted);
     Paint.Button(TEXT("GearPage"), TEXT("Inventory  ·  Tab"), Size.X - 396, 25, 194);
     Paint.Button(TEXT("Close"), TEXT("Close  ·  Esc"), Size.X - 190, 25, 158);
@@ -242,7 +338,7 @@ void DrawChart(const FDeckPainter& Paint, const ASailingPlayerController& Player
     const double X = Area.Max.X + 19., W = Size.X - X - 32., Y = Area.Min.Y;
     Paint.Rect(X, Y, W, Area.GetSize().Y, Surface);
     Paint.Text(TEXT("Navigation"), X + 16., Y + 15., 24, Ink, true);
-    Paint.Text(FString::Printf(TEXT("%d coins"), Player.Coins()), X + W - 120, Y + 20, 16, Amber, true);
+    Paint.Text(Loc::Format(TEXT("{0} coins"), {Player.Coins()}), X + W - 120, Y + 20, 16, Amber, true);
     Paint.Button(TEXT("Follow"), TEXT("Center on player  ·  R"), X + 16, Y + 57, W - 32, 39, true, Chart.bFollowing);
     Paint.Button(TEXT("FitChart"), TEXT("Fit all islands  ·  F"), X + 16, Y + 105, W - 32, 39, Chart.IslandCount() > 0);
     Paint.Button(TEXT("ZoomOut"), TEXT("Zoom out"), X + 16, Y + 153, (W - 41) * .5, 39);
@@ -251,17 +347,19 @@ void DrawChart(const FDeckPainter& Paint, const ASailingPlayerController& Player
     Paint.Text(TEXT("Waypoint"), X + 16., Y + 229., 20, Ink, true);
     if (Chart.HasWaypoint())
     {
-        Paint.Text(Chart.WaypointLabel(), X + 16, Y + 261, 18, Amber, true);
+        Paint.Text(Chart.WaypointLabel(), X + 16, Y + 261, 18, Amber, true, W - 32);
         Paint.Text(Chart.WaypointReadout(Yacht), X + 16, Y + 292, 18, Ink);
-        Paint.Button(TEXT("FastTravel"), TEXT("Fast travel  ·  10 coins"), X + 16, Y + 322, W - 32, 39,
-            Chart.Arrival().IsSet() && Player.Coins() >= Player.TravelFare, true);
+        const FString Fare = Player.Wallet().Find(EItem::Ticket) != INDEX_NONE ? Loc::String(TEXT("Fast travel · 1 ticket")) :
+            Loc::Format(TEXT("Fast travel  ·  {0} coins"), {TravelFare});
+        Paint.Button(TEXT("FastTravel"), Fare, X + 16, Y + 322, W - 32, 39,
+            Chart.Arrival().IsSet() && Player.Wallet().CanTravel(), true);
         Paint.Button(TEXT("ClearWaypoint"), TEXT("Clear waypoint  ·  Delete"), X + 16, Y + 369, W - 32, 33);
-        Paint.Text(Chart.Arrival().IsSet() ? TEXT("Green ring marks arrival") : TEXT("No safe arrival nearby"), X + 16, Y + 410, 14, Muted);
+        Paint.Text(Chart.Arrival().IsSet() ? TEXT("Green ring marks arrival") : TEXT("No safe arrival nearby"), X + 16, Y + 410, 14, Muted, false, W - 32);
     }
     else
     {
-        Paint.Text(TEXT("Click a point on the map."), X + 16, Y + 267, 16, Muted);
-        Paint.Text(TEXT("Its bearing will appear as you sail."), X + 16, Y + 294, 16, Muted);
+        Paint.Text(TEXT("Click a point on the map."), X + 16, Y + 267, 16, Muted, false, W - 32);
+        Paint.Text(TEXT("Its bearing will appear as you sail."), X + 16, Y + 294, 16, Muted, false, W - 32);
     }
     Paint.Line({X + 16., Y + 445.}, {X + W - 16., Y + 445.}, LineInk);
     Paint.Text(TEXT("Legend"), X + 16, Y + 457, 20, Ink, true);
@@ -274,10 +372,10 @@ void DrawChart(const FDeckPainter& Paint, const ASailingPlayerController& Player
     {
         const double Row = Y + 490. + I * 26.;
         Paint.Rect(X + 17, Row + 6, 10, 10, Keys[I].Color);
-        Paint.Text(Keys[I].Label, X + 39, Row, 16, Muted);
+        Paint.Text(Keys[I].Label, X + 39, Row, 16, Muted, false, W - 51);
     }
     Paint.Text(TEXT("Drag   Pan     Scroll   Zoom     Click   Set waypoint     Enter   Set at map center"),
-               32, Size.Y - 37, 14, Muted);
+               32, Size.Y - 37, 14, Muted, false, Size.X - 64);
 }
 }
 
@@ -287,7 +385,7 @@ bool ASailingTrialHUD::DrawDeckPanel(const ASailingPlayerController& Player, con
     if (Panel != ESailingPanel::Gear && Panel != ESailingPanel::Chart) return false;
     FVector2D Mouse(-1., -1.);
     Player.GetMousePosition(Mouse.X, Mouse.Y);
-    const SailingDeck::FDeckPainter Paint{*this, *Canvas, *HelmFont, InventoryArt, Mouse / InputScale()};
+    const SailingDeck::FDeckPainter Paint{*this, *Canvas, *HelmFont, InventoryArt, CargoArt, Mouse / InputScale()};
     if (Panel == ESailingPanel::Gear) SailingDeck::DrawGear(Paint, Player, Yacht, Size);
     else SailingDeck::DrawChart(Paint, Player, Yacht, Size);
     return true;
