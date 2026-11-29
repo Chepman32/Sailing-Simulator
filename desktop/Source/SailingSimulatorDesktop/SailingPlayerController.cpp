@@ -1,4 +1,6 @@
 #include "SailingPlayerController.h"
+#include "SailingMeridianAudio.h"
+#include "SailingMegaIsland.h"
 
 #include "SailingExplorer.h"
 #include "SailingSignal.h"
@@ -80,6 +82,7 @@ private:
         case kVK_ANSI_G: return EKeys::G;
         case kVK_ANSI_H: return EKeys::H;
         case kVK_ANSI_J: return EKeys::J;
+        case kVK_ANSI_K: return EKeys::K;
         case kVK_ANSI_L: return EKeys::L;
         case kVK_ANSI_M: return EKeys::M;
         case kVK_ANSI_N: return EKeys::N;
@@ -150,6 +153,7 @@ void ASailingPlayerController::BeginPlay()
     Weather = Cast<ASailingWeather>(UGameplayStatics::GetActorOfClass(this, ASailingWeather::StaticClass()));
     int32 SavedQuality=0;
     GConfig->GetInt(TEXT("Sailing.World"),TEXT("Graphics"),SavedQuality,GGameUserSettingsIni);
+    FParse::Value(FCommandLine::Get(), TEXT("SailingGraphics="), SavedQuality);
     ApplyGraphics(SavedQuality);
     VoyageSound->LoadPreferences();
 }
@@ -180,13 +184,7 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
         {0, 52,72,2.5f,      16,48,96,16,32,16},  // Low
         {1, 58,84,1.6f,      14,64,128,24,48,24}, // Medium
         {2, 72,100,1.f,      10,80,224,32,64,40}, // High
-#if PLATFORM_MAC
-        // Resolve the sky and sea mist at lower frequency than the water
-        // normals. The 4K display composite shares the GPU frame budget.
-        {3, 62,100,1.0f,     16,56,96,14,36,16}  // Ultra on Metal
-#else
-        {3, 64,100,.83f,     10,80,224,28,56,28}  // Ultra
-#endif
+        {3, 62,100,.75f,     10,80,224,28,56,32}  // Ultra
     };
     GraphicsChoice=FMath::Clamp(Choice,0,4);
     const FProfile& P=Profiles[GraphicsChoice];
@@ -204,43 +202,77 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
     Set(TEXT("r.DynamicRes.MaxScreenPercentage"),P.Max);
     const bool bDetailedWater = P.ScalabilityLevel >= 2;
     const bool bUltra = P.ScalabilityLevel == 3;
-    if (auto* Client = Cast<USailingViewportClient>(GetWorld()->GetGameViewport()))
-        Client->SetUltra(bUltra);
+    auto* Client = Cast<USailingViewportClient>(GetWorld()->GetGameViewport());
+    if (Client) Client->SetUltra(bUltra);
+    const bool bFast = PLATFORM_MAC && bUltra && Client && Client->GetShadingMode()==Sailing::EShadingMode::Target60;
     // Reserve time for the display composite and frame-to-frame GPU variance.
     const float BudgetMs = bUltra ? 12.0f : bDetailedWater ? 33.33f : 16.67f;
     Set(TEXT("r.DynamicRes.FrameTimeBudget"),BudgetMs);
-    Set(TEXT("r.Water.SingleLayer.Reflection"),bUltra ? 1 : bDetailedWater ? 3 : 2);
-    Set(TEXT("r.SSR.Quality"),bUltra ? 4 : GraphicsChoice == 3 ? 3 : P.ScalabilityLevel > 0 ? 2 : 0);
+    Set(TEXT("r.Water.SingleLayer.Reflection"),bFast ? 3 : bUltra ? 1 : bDetailedWater ? 3 : 2);
+    Set(TEXT("r.AntiAliasingMethod"),bFast ? int32(AAM_TemporalAA) : bUltra ? int32(AAM_TSR) : PLATFORM_MAC ? int32(AAM_SMAA) : int32(AAM_TSR));
+    Set(TEXT("r.TSR.History.ScreenPercentage"),bUltra ? (PLATFORM_MAC ? 125 : 150) : 100);
+    Set(TEXT("r.TSR.History.SampleCount"),bUltra ? 24 : 8);
+    Set(TEXT("r.TSR.History.UpdateQuality"),bUltra ? 3 : P.ScalabilityLevel);
+    Set(TEXT("r.TSR.RejectionAntiAliasingQuality"),bUltra ? 2 : P.ScalabilityLevel > 0 ? 1 : 0);
+    Set(TEXT("r.MaxAnisotropy"),bUltra ? 16 : bDetailedWater ? 8 : 4);
+    // Resolve water reflection rays against the full-resolution normal and depth.
+    Set(TEXT("r.Water.SingleLayer.Reflection.DownsampleFactor"),bUltra && !PLATFORM_MAC ? 1 : 2);
+    Set(TEXT("r.SSR.Quality"),bFast ? 2 : bUltra ? 4 : GraphicsChoice == 3 ? 3 : P.ScalabilityLevel > 0 ? 2 : 0);
     Set(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"),bUltra ? 6 : bDetailedWater ? 4 : 2);
-    Set(TEXT("r.Lumen.ScreenProbeGather.RadianceCache.NumProbesToTraceBudget"),bUltra ? 48 : GraphicsChoice == 3 ? 40 : 32);
+    Set(TEXT("r.Lumen.ScreenProbeGather.RadianceCache.NumProbesToTraceBudget"),bFast ? 16 : bUltra ? 128 : GraphicsChoice == 3 ? 40 : 32);
     // The translucent shore, spray and opaque beach share the same sky lighting.
     // Spend the high-frequency samples on moving water and leaf silhouettes.
     Set(TEXT("r.Lumen.TranslucencyVolume.ShareRadianceCacheWithOpaque"),1);
-    Set(TEXT("r.Lumen.ScreenProbeGather.RadianceCache.ProbeResolution"),16);
+    Set(TEXT("r.Lumen.ScreenProbeGather.RadianceCache.ProbeResolution"),bFast ? 8 : 16);
     Set(TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.DownsampleFactor"),2);
-    Set(TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.NumSamples"),3);
-    Set(TEXT("r.Lumen.Reflections.DownsampleFactor"),2);
-    Set(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),PLATFORM_MAC && bUltra ? 32 : bDetailedWater ? 24 : 32);
-    Set(TEXT("r.Water.SingleLayer.RefractionDownsampleFactor"),2);
+    Set(TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.NumSamples"),bUltra && !bFast ? 5 : 3);
+    Set(TEXT("r.Lumen.Reflections.DownsampleFactor"),bUltra && !bFast ? 1 : 2);
+    Set(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),bFast ? 48 : bUltra ? 16 : bDetailedWater ? 24 : 32);
+    Set(TEXT("r.Water.SingleLayer.RefractionDownsampleFactor"),bUltra && !bFast ? 1 : 2);
     Set(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"),bDetailedWater ? 4 : 2);
-    Set(TEXT("r.Nanite.MaxPixelsPerEdge"),P.NaniteEdge);
-    Set(TEXT("r.VolumetricFog.GridPixelSize"),P.FogCell);
-    Set(TEXT("r.VolumetricFog.GridSizeZ"),P.FogLayers);
-    Set(TEXT("r.VolumetricCloud.ShadowMap.MaxResolution"),P.CloudShadow);
-    Set(TEXT("r.VolumetricCloud.ShadowMap.RaySampleMaxCount"),P.ShadowSamples);
-    Set(TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"),P.SkySamples);
+    Set(TEXT("r.Nanite.MaxPixelsPerEdge"),bFast ? 2.5f : P.NaniteEdge);
+    Set(TEXT("r.VolumetricFog.GridPixelSize"),bFast ? 20 : P.FogCell);
+    Set(TEXT("r.VolumetricFog.GridSizeZ"),bFast ? 48 : P.FogLayers);
+    Set(TEXT("r.VolumetricCloud.ShadowMap.MaxResolution"),bFast ? 96 : P.CloudShadow);
+    Set(TEXT("r.VolumetricCloud.ShadowMap.RaySampleMaxCount"),bFast ? 12 : P.ShadowSamples);
+    Set(TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"),bFast ? 24 : P.SkySamples);
     Set(TEXT("r.VolumetricCloud.ReflectionRaySampleMaxCount"),P.ReflectionSamples);
+#if PLATFORM_MAC
+    // Preserve the device/scalability settings when switching back to native.
+    static const struct { const TCHAR* Name; const TCHAR* Value; } FastSettings[] = {
+        {TEXT("t.MaxFPS"),TEXT("60")}, {TEXT("r.GTSyncType"),TEXT("1")},
+        {TEXT("r.TemporalAA.Upsampling"),TEXT("1")}, {TEXT("r.TemporalAA.Quality"),TEXT("1")},
+        {TEXT("r.Nanite.PrimaryRaster.PixelsPerEdgeScaling"),TEXT("35")}, {TEXT("r.Nanite.PrimaryRaster.TimeBudgetMs"),TEXT("1.6")},
+        {TEXT("r.Nanite.ShadowRaster.TimeBudgetMs"),TEXT("1.25")}, {TEXT("r.LightShaftDownSampleFactor"),TEXT("6")},
+        {TEXT("r.Nanite.DicingRate"),TEXT("4")}, {TEXT("r.Shadow.CSM.MaxCascades"),TEXT("2")}, {TEXT("r.Shadow.MaxCSMResolution"),TEXT("1024")},
+        {TEXT("r.Lumen.ScreenProbeGather.TracingOctahedronResolution"),TEXT("4")}, {TEXT("r.LensFlareQuality"),TEXT("1")},
+        // Exposure, bloom and diffuse irradiance do not need the final display grid.
+        {TEXT("r.PostProcessing.QuarterResolutionDownsample"),TEXT("1")},
+        {TEXT("r.Lumen.ScreenProbeGather.IntegrateDownsampleFactor"),TEXT("2")},
+        {TEXT("r.LumenScene.SurfaceCache.CardCapturesPerFrame"),TEXT("2")}, {TEXT("r.LumenScene.SurfaceCache.CardCaptureFactor"),TEXT("256")},
+        {TEXT("r.LumenScene.SurfaceCache.CardCaptureRefreshFraction"),TEXT("0.03125")},
+        {TEXT("r.Lumen.TranslucencyVolume.GridPixelSize"),TEXT("64")},
+        {TEXT("r.SeparateTranslucencyScreenPercentage"),TEXT("50")},
+        {TEXT("r.SSR.HalfResSceneColor"),TEXT("1")}, {TEXT("r.TranslucencyLightingVolume.Dim"),TEXT("24")}
+    };
+    for (const auto& Entry : FastSettings)
+        if (auto* Var=IConsoleManager::Get().FindConsoleVariable(Entry.Name))
+        {
+            if (bFast) Var->Set(Entry.Value,ECVF_SetByGameOverride);
+            else Var->Unset(ECVF_SetByGameOverride);
+        }
+#endif
     if (GetWorld()->WorldType == EWorldType::Game && GIsRHIInitialized)
     {
         const bool bSupportsLumenRT = GRHISupportsInlineRayTracing ||
             (GRHISupportsRayTracingShaders && GRHISupportsRayTracingDispatchIndirect);
         const auto Mode = GetRayTracingMode();
-        // Metal reconstructs water reflections with the screen-space / Lumen fallback.
-        const bool bHardwareRT = !PLATFORM_MAC && bUltra && bSupportsLumenRT && (Mode == ERayTracingMode::Dynamic || IsRayTracingEnabled());
+        // Query the active Metal/D3D shader platform; Lumen also supports distance-field tracing.
+        const bool bHardwareRT = bUltra && bSupportsLumenRT && (Mode == ERayTracingMode::Dynamic || IsRayTracingEnabled());
         if (Mode == ERayTracingMode::Dynamic) Set(TEXT("r.RayTracing.Enable"),int32(bHardwareRT));
-        Set(TEXT("r.Lumen.HardwareRayTracing"),int32(bHardwareRT && IsRayTracingEnabled()));
+        Set(TEXT("r.Lumen.HardwareRayTracing"),int32(bHardwareRT));
     }
-    if (Weather) Weather->SetGraphicsQuality(P.ScalabilityLevel);
+    if (Weather) Weather->SetGraphicsQuality(P.ScalabilityLevel,bFast);
 }
 
 bool ASailingPlayerController::WorldChoiceSelected(EWorldSetting Row,int32 Index) const
@@ -253,7 +285,7 @@ bool ASailingPlayerController::WorldChoiceSelected(EWorldSetting Row,int32 Index
     case EWorldSetting::Graphics: return GraphicsChoice==Index;
     case EWorldSetting::Shading:
         if (const auto* Client = Cast<USailingViewportClient>(GetWorld()->GetGameViewport()))
-            return Index == int32(Client->UsesNativeShading());
+            return Index == int32(Client->GetShadingMode());
         return false;
     case EWorldSetting::Camera: return Yacht && int32(Yacht->CurrentView())==Index;
     case EWorldSetting::Audio: return (Index==0 && VoyageSound->Enabled()) || (Index==1 && VoyageSound->EngineAudible());
@@ -272,8 +304,11 @@ void ASailingPlayerController::SetWorldChoice(EWorldSetting Row,int32 Index)
     case EWorldSetting::Lighting: if (Weather) Weather->SelectLighting(Index); break;
     case EWorldSetting::Weather: if (Weather) Weather->SelectWeather(Index); break;
     case EWorldSetting::Shading:
-        if (CanChooseShading() && (Index == 0 || Index == 1))
-            CastChecked<USailingViewportClient>(GetWorld()->GetGameViewport())->SetNativeShading(Index == 1);
+        if (CanChooseShading() && Index>=0 && Index<=int32(Sailing::EShadingMode::Target60))
+        {
+            CastChecked<USailingViewportClient>(GetWorld()->GetGameViewport())->SetShadingMode(static_cast<Sailing::EShadingMode>(Index));
+            ApplyGraphics(GraphicsChoice);
+        }
         break;
     case EWorldSetting::Graphics:
         ApplyGraphics(Index);
@@ -396,7 +431,9 @@ void ASailingPlayerController::Signal(ASailingYachtPawn& Yacht, FKey Key)
     if (Key == EKeys::J || Key == EKeys::B)
     {
         const bool bHorn = Key == EKeys::J;
-        VoyageSound->Cue(bHorn ? ESailingCue::Horn : ESailingCue::Bell);
+        if (bHorn && Yacht.Meridian() && Yacht.Meridian()->Driving())
+            Yacht.Meridian()->IslandAudio()->Event(TEXT("Veh_Honk"),Yacht.WorldFocus(),.52f);
+        else VoyageSound->Cue(bHorn ? ESailingCue::Horn : ESailingCue::Bell);
         FString Label = Sailing::Localization::String(bHorn ? TEXT("Horn") : TEXT("Bell"));
         if (!VoyageSound->Enabled()) Label += Sailing::Localization::String(TEXT(" · M for sound"));
         Notice(MoveTemp(Label));
@@ -451,7 +488,11 @@ void ASailingPlayerController::FlushPressedKeys()
     Drag = EDrag::None;
     bTapCandidate = false;
     LastTapTime = -1;
-    if (auto* Yacht = GetPawn<ASailingYachtPawn>()) Yacht->Explorer().ClearInput();
+    if (auto* Yacht = GetPawn<ASailingYachtPawn>())
+    {
+        Yacht->Explorer().ClearInput();
+        if (auto* City=Yacht->Meridian()) { City->CarInput=FVector2D::ZeroVector; City->VerticalInput=0; }
+    }
 }
 
 void ASailingPlayerController::OpenPanel(ESailingPanel Next)
@@ -464,6 +505,7 @@ void ASailingPlayerController::OpenPanel(ESailingPanel Next)
     const bool bHadSettings = SettingsWidget.IsValid();
     if (bHadSettings && Viewport) Viewport->RemoveViewportWidgetContent(SettingsWidget.ToSharedRef());
     SettingsWidget.Reset();
+    if (Panel!=Next) InterfaceCue(TEXT("UI_Tab"));
     Panel = Next;
     if (Viewport && (Panel == ESailingPanel::World || Panel == ESailingPanel::Pause))
     {
@@ -514,13 +556,44 @@ void ASailingPlayerController::ToggleInventory()
     OpenPanel(ESailingPanel::Gear);
 }
 
+bool ASailingPlayerController::IsFreeArrival(const ASailingYachtPawn& Yacht) const
+{
+    return Yacht.Meridian() && Chart.Arrival() && Yacht.Meridian()->FreeArrival(*Chart.Arrival());
+}
+
+void ASailingPlayerController::InterfaceCue(FName Family)
+{
+    if (const auto* Yacht=GetPawn<ASailingYachtPawn>(); Yacht && Yacht->Meridian())
+        Yacht->Meridian()->IslandAudio()->Event(Family,{},.38f);
+}
+
+void ASailingPlayerController::OpenMeridian(EMeridianService Service)
+{
+    PortService=Service;
+    OpenPanel(ESailingPanel::Meridian);
+}
+
+void ASailingPlayerController::MeridianAction(ASailingYachtPawn& Yacht, int32 Index)
+{
+    auto* City=Yacht.Meridian();
+    auto* Purse=GetGameInstance()->GetSubsystem<USailingWallet>();
+    if (Panel!=ESailingPanel::Meridian || !City || !Purse || !City->ServiceActions(PortService,*Purse).IsValidIndex(Index)) return;
+    const FVector Before=Yacht.Explorer().GetComponentLocation();
+    InterfaceCue(TEXT("UI_Click"));
+    const FString Message=City->ServiceAction(PortService,Index,Yacht,*Purse);
+    if (City->Driving() || City->Surveying() || FVector::DistSquared(Before,Yacht.Explorer().GetComponentLocation())>FMath::Square(420.)) ClosePanel();
+    if (!Message.IsEmpty()) Notice(Sailing::Localization::String(Message));
+}
+
 void ASailingPlayerController::TravelToPin(ASailingYachtPawn& Yacht)
 {
     auto* Wallet = GetGameInstance()->GetSubsystem<USailingWallet>();
-    if (Panel != ESailingPanel::Chart || !Chart.Arrival() || !Wallet->CanTravel()) return;
+    const bool bFree=IsFreeArrival(Yacht);
+    if (Panel != ESailingPanel::Chart || !Chart.Arrival() || (!bFree && !Wallet->CanTravel())) return;
     const bool bAboard = !Yacht.Explorer().Away();
     if (!Yacht.TravelTo(*Chart.Arrival())) { Chart.RefreshArrival(Yacht); return; }
-    Wallet->PayFare();
+    if (!bFree) Wallet->PayFare();
+    if (auto* City=Yacht.Meridian()) City->OnTravel(*Wallet);
     if (bAboard) Chart.BreakTrack();
     Chart.ClearWaypoint();
     Chart.Recenter(Yacht);
@@ -541,7 +614,7 @@ const USailingWallet& ASailingPlayerController::Wallet() const
 
 const ASailingWeather* ASailingPlayerController::WorldWeather() const { return Weather.Get(); }
 
-int32 ASailingPlayerController::Coins() const { return Wallet().Balance(); }
+int64 ASailingPlayerController::Coins() const { return Wallet().Balance(); }
 
 void ASailingPlayerController::ClosePanel()
 {
@@ -757,6 +830,19 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
         else return bHandled;
         return true;
     }
+    if (Panel==ESailingPanel::Meridian)
+    {
+        if (Key==EKeys::One) MeridianAction(*Yacht,0);
+        else if (Key==EKeys::Two) MeridianAction(*Yacht,1);
+        else if (Key==EKeys::Three) MeridianAction(*Yacht,2);
+        else if (Key==EKeys::Four) MeridianAction(*Yacht,3);
+        else if (Key==EKeys::Five) MeridianAction(*Yacht,4);
+        else if (Key==EKeys::Six) MeridianAction(*Yacht,5);
+        else if (Key==EKeys::Seven) MeridianAction(*Yacht,6);
+        else if (Key==EKeys::E) ClosePanel();
+        else return bHandled;
+        return true;
+    }
     if (Key == EKeys::T && Panel == ESailingPanel::None)
     {
         ToggleSkipper(*Yacht);
@@ -765,9 +851,10 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
     if (Panel != ESailingPanel::None) return bHandled;
     if (Explorer.Away())
     {
-        if (Key == EKeys::E)
+        if (Key == EKeys::E || Key==EKeys::Gamepad_FaceButton_Left)
         {
-            FString Result = Explorer.Interact(*Yacht, *GetGameInstance()->GetSubsystem<USailingWallet>());
+            auto& Wallet=*GetGameInstance()->GetSubsystem<USailingWallet>();
+            const FString Result=Explorer.Interact(*Yacht,Wallet);
             if (!Result.IsEmpty()) Notice(Sailing::Localization::String(Result));
             if (!Explorer.Away())
             {
@@ -786,9 +873,24 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
             Explorer.CrouchOrDive(*Yacht);
         else if (Key == EKeys::F)
             Explorer.ToggleTorch();
+        else if (Explorer.Mode()==ESkipperMode::Shore && (Key==EKeys::K || Key==EKeys::G) &&
+            Yacht->Meridian() && Yacht->Meridian()->HasTraversalKit())
+        {
+            const FString Result=Explorer.UseTraversalKit(*Yacht,Key==EKeys::G);
+            if (!Result.IsEmpty()) Notice(Sailing::Localization::String(Result));
+        }
         else
             return bHandled;
         return true;
+    }
+    if ((Key==EKeys::E || Key==EKeys::Gamepad_FaceButton_Left) && Yacht->Meridian())
+    {
+        FString Result;
+        if (Yacht->Meridian()->HelmAction(*Yacht,*GetGameInstance()->GetSubsystem<USailingWallet>(),Result))
+        {
+            if (!Result.IsEmpty()) Notice(Sailing::Localization::String(Result));
+            return true;
+        }
     }
     if (Key == EKeys::V || Key == EKeys::R || Key == EKeys::P) EndSignalView(*Yacht);
     if (Key == EKeys::J || Key == EKeys::B || Key == EKeys::F || Key == EKeys::G)
@@ -874,6 +976,7 @@ void ASailingPlayerController::PostProcessInput(float DeltaTime, bool bGamePause
     }
     if (Panel != ESailingPanel::None || (!Explorer.Away() && HasShortcutModifier()))
     {
+        if (auto* City=Yacht->Meridian()) { City->CarInput=FVector2D::ZeroVector; City->VerticalInput=0; }
         Yacht->DriveHelm(DeltaTime, 0, 0, 0);
         return;
     }
@@ -881,6 +984,12 @@ void ASailingPlayerController::PostProcessInput(float DeltaTime, bool bGamePause
                            int32(IsInputKeyDown(EKeys::A) || IsInputKeyDown(EKeys::Left));
     const int32 Throttle = int32(IsInputKeyDown(EKeys::W) || IsInputKeyDown(EKeys::Up)) -
                            int32(IsInputKeyDown(EKeys::S) || IsInputKeyDown(EKeys::Down));
+    if (auto* City=Yacht->Meridian(); City && (City->Driving() || City->Surveying()))
+    {
+        City->CarInput=FVector2D(Throttle,Steering);
+        City->VerticalInput=int32(IsInputKeyDown(EKeys::SpaceBar))-int32(IsInputKeyDown(EKeys::C) || IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::RightControl));
+        return;
+    }
     if (Explorer.Away())
     {
         Explorer.SetMovement(
@@ -901,6 +1010,8 @@ void ASailingPlayerController::PostProcessInput(float DeltaTime, bool bGamePause
 bool ASailingPlayerController::PanelButton(FName Name, ASailingYachtPawn& Yacht, const ASailingTrialHUD& HUD)
 {
     if (Name == TEXT("Close")) ClosePanel();
+    else if (Panel==ESailingPanel::Meridian && Name.GetNumber()>0 && Name.GetPlainNameString()==TEXT("MeridianAction"))
+        MeridianAction(Yacht,Name.GetNumber()-1);
     else if (Name == TEXT("GearPage")) ToggleInventory();
     else if (Name == TEXT("FastTravel")) TravelToPin(Yacht);
     else if (Name == TEXT("ChartPage")) OpenPanel(ESailingPanel::Chart);

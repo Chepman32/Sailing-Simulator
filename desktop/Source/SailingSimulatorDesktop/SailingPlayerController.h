@@ -15,8 +15,10 @@ class USailingVoyageSound;
 class USailingWallet;
 class SWidget;
 class FSailingGameKeyboard;
+class ASailingMegaIsland;
+enum class EMeridianService : uint8;
 
-enum class ESailingPanel : uint8 { None, Controls, Pause, Chart, Gear, World };
+enum class ESailingPanel : uint8 { None, Controls, Pause, Chart, Gear, World, Meridian };
 using ESailingGear = Sailing::Cargo::EItem;
 enum class ESailingPausePage : uint8 { Menu, Graphics, Sound, Music, Language, Exit, Preview };
 DECLARE_MULTICAST_DELEGATE_OneParam(FSailingPausePageChanged, ESailingPausePage);
@@ -52,8 +54,13 @@ public:
     void ToggleInventory();
     void QuitToDesktop();
     const USailingWallet& Wallet() const;
-    int32 Coins() const;
+    int64 Coins() const;
+    void OpenMeridian(EMeridianService Service);
+    void InterfaceCue(FName Family);
+    EMeridianService MeridianService() const { return PortService; }
+    bool IsFreeArrival(const ASailingYachtPawn& Yacht) const;
     static constexpr int32 TravelFare = Sailing::Cargo::TravelFare;
+    ASailingDiveBuoy* AimedMarker(const ASailingYachtPawn& Yacht) const;
     bool CanUseGear(ESailingGear Gear) const;
     bool CanUseGear() const { return CanUseGear(SelectedGear()); }
     const FSailingChart& ChartView() const { return Chart; }
@@ -74,6 +81,9 @@ public:
     FString WorldReadout() const;
 
 private:
+    friend class ASailingMegaIsland;
+    EMeridianService PortService{};
+    void MeridianAction(ASailingYachtPawn& Yacht, int32 Index);
     enum class EDrag : uint8 { None, View, Throttle, Chart };
     void OpenPanel(ESailingPanel Next);
     void ClosePanel();

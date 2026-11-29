@@ -1,0 +1,281 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "SailingCitySound.h"
+#include "SailingIslandCoast.h"
+#include "SailingCrowdMotion.h"
+#include "SailingMegaIsland.generated.h"
+
+class ASailingYachtPawn;
+class ASailingJetSki;
+class UAnimSequence;
+class UBoxComponent;
+class UCapsuleComponent;
+class UHierarchicalInstancedStaticMeshComponent;
+class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UPointLightComponent;
+class USailingExplorer;
+class USailingHarbourFX;
+class USailingWallet;
+class USkeletalMeshComponent;
+class UStaticMeshComponent;
+class UTextRenderComponent;
+struct FStreamableHandle;
+
+UENUM()
+enum class EMeridianService : uint8 { Port, Yard, Gallery, Lounge, Garage, Tower };
+
+UCLASS()
+class ASailingMegaIsland final : public AActor
+{
+    GENERATED_BODY()
+
+public:
+    ASailingMegaIsland();
+    class USailingMeridianAudio* IslandAudio() const { return Audio; }
+    void EndPlay(EEndPlayReason::Type Reason) override;
+    void Build();
+    void Advance(ASailingYachtPawn& Yacht, float Seconds);
+    FString HelmPrompt(const ASailingYachtPawn& Yacht) const;
+    bool HelmAction(ASailingYachtPawn& Yacht, USailingWallet& Wallet, FString& Notice);
+    FString ExplorerPrompt(const ASailingYachtPawn& Yacht) const;
+    bool ExplorerAction(ASailingYachtPawn& Yacht, USailingWallet& Wallet, FString& Notice);
+    bool AtService(FVector Position) const;
+    bool UnderRoof(FVector WorldCm) const;
+    FBox NearestRainShelter(FVector WorldCm) const;
+    FMeridianSoundLevels SoundAt(FVector WorldCm) const;
+    bool FreeArrival(FVector Position) const;
+    bool ArrivalSceneryReady() const;
+    int32 PendingDistricts(FVector2D CameraM, double LookAheadM=0.) const;
+    void OnTravel(USailingWallet& Wallet);
+    FString PortStatus() const;
+    FString ServiceName(EMeridianService Service) const;
+    TArray<FString> ServiceActions(EMeridianService Service, const USailingWallet& Wallet) const;
+    FString ServiceAction(EMeridianService Service, int32 Index, ASailingYachtPawn& Yacht, USailingWallet& Wallet);
+    bool HasSonar() const;
+    bool HasTraversalKit() const;
+    TOptional<FVector2D> ContractLocation() const;
+    TOptional<FVector2D> EventLocation() const;
+    const TCHAR* EventName() const;
+    TOptional<FVector2D> RaceLocation() const;
+    TOptional<FVector> SurveyLocation(int32 Index) const;
+    TOptional<FVector2D> ResearchLocation() const;
+    FVector2D CarInput = FVector2D::ZeroVector;
+    double VerticalInput=0;
+    bool Driving() const { return bDriving; }
+    bool Surveying() const { return SurveyCraft!=nullptr; }
+    bool SubmergedCraft() const { return Surveying() && bSubsea; }
+    void RecallSurvey(ASailingYachtPawn& Yacht);
+    double RoadSpeedKph() const { return FMath::Abs(CarSpeed)*3.6; }
+    void StopDriving();
+
+private:
+    friend class USailingMeridianAudio;
+    UPROPERTY() TObjectPtr<class USailingMeridianAudio> Audio;
+    using FBuilding = Sailing::Meridian::FBuilding;
+    enum class EUse : uint8 { Door, Service, Lift };
+    struct FPoint
+    {
+        FVector Location;
+        FVector Destination;
+        EUse Kind;
+        EMeridianService Service=EMeridianService::Port;
+        int32 Door=INDEX_NONE;
+    };
+    struct FDoor { TWeakObjectPtr<UStaticMeshComponent> Mesh; FVector CenterCm; float Open = 0; bool bOpening = false; FName SoundType=TEXT("AutoGlass"); bool bSoundOpening=false; };
+    struct FPath
+    {
+        TArray<FVector> Points;
+        TArray<double> Ends;
+        double Length=0;
+        bool bLoop=false;
+        int32 Crossing=INDEX_NONE;
+        void Build(const Sailing::Meridian::FRoad& Road, double Offset, bool bReverse=false);
+        FVector At(double Distance, FVector& Direction) const;
+    };
+    struct FWalker
+    {
+        int32 Path=0;
+        double Phase=0, Speed=1, LaneOffset=0;
+        FVector Position=FVector::ZeroVector;
+        FVector Direction=FVector::ForwardVector;
+        double TalkUntil=0;
+        bool bWaiting=false;
+        Sailing::Meridian::EPerformance Job=Sailing::Meridian::EPerformance::Wait;
+        Sailing::Meridian::EPerformance Action=Sailing::Meridian::EPerformance::Count;
+        uint16 Repertoire[Sailing::Meridian::PerformanceCount]={};
+        int32 Take=INDEX_NONE;
+        double Started=0., NextPhrase=0., GreetingUntil=0.;
+        int32 Appearance=0;
+        double Pace=0.;
+    };
+    struct FResident
+    {
+        USkeletalMeshComponent* Mesh=nullptr;
+        UAnimSequence* Walk=nullptr;
+        UAnimSequence* Idle=nullptr;
+        int32 Agent=INDEX_NONE;
+        int32 Role=0;
+        double FootOffset=0.;
+        UAnimSequence* Playing=nullptr;
+        UCapsuleComponent* Body=nullptr;
+    };
+    struct FCar
+    {
+        UStaticMeshComponent* Mesh;
+        int32 Path;
+        double Distance;
+        double Speed;
+        FVector Size;
+        bool bLoose=false;
+    };
+    struct FDistrictProps
+    {
+        FName Model;
+        FIntPoint Cell;
+        int32 DrawDistance;
+        FBox2D Bounds{ForceInit};
+        TArray<FTransform> Placements;
+        TSharedPtr<FStreamableHandle> Load;
+        TWeakObjectPtr<UHierarchicalInstancedStaticMeshComponent> Instances;
+        double LastVisible=0;
+        bool bMissing=false;
+    };
+
+    UStaticMesh* Asset(FName Name);
+    UMaterialInterface* Finish(FName Name);
+    UHierarchicalInstancedStaticMeshComponent* Batch(FName Name, FName Material, bool bSolid, int32 DrawDistance, bool bExplorerObstacle=false);
+    void Model(FName Name, FVector Position, FVector Size, double Yaw=0, bool bSolid=false, int32 DrawDistance=40000);
+    void Box(FName FinishName, FVector CenterM, FVector SizeM, bool bSolid=false, double Yaw=0, int32 DrawDistance=0);
+    void Bar(FName FinishName, FVector StartM, FVector EndM, double Width, double Height, bool bSolid=false);
+    UStaticMeshComponent* MovingMesh(FName Name, FName FinishName, bool bSolid);
+    void Sign(const FString& Text, FVector Local, float Size, double Yaw=-90.);
+    void Terrain();
+    void BuildRoads();
+    void Waterfront();
+    void AddPierLadder(FVector EdgeM,FVector2D Inland,USceneComponent* Float=nullptr);
+    USceneComponent* NearbyPierLadder(const USailingExplorer& Explorer) const;
+    UPROPERTY() TArray<TObjectPtr<class UProceduralMeshComponent>> PierLadders;
+    void BuildBayfront();
+    void BuildBayGardens();
+    void BuildBoulevardFronts(TArray<FBox2D>& Lots);
+    void AddStreetLight(FVector Position,FLinearColor Color,float RadiusCm);
+    void UpdateBayBoats(const ASailingYachtPawn& Yacht);
+    void BuildWorksites();
+    void ExtendWaterfront(int32 Stage);
+    void Districts();
+    void Building(const FBuilding& Building, int32 Index);
+    void Room(const FBuilding& Building, EMeridianService Service, double BaseM);
+    void BuildLife();
+    void StreamPerformances();
+    void AnimateResident(FResident& Resident,FWalker& Agent,bool bWalk);
+    void MovePedestrian(FWalker& Agent,double Dt,bool bPlayerOnLand,const FVector& PlayerFeet);
+    void StreamDistricts();
+    void AdvanceLife(const ASailingYachtPawn& Yacht, float Seconds);
+    void AdvanceCar(ASailingYachtPawn& Yacht, float Seconds);
+    static FTransform VehiclePose(UStaticMeshComponent& Mesh,FVector BaseCm,FVector SizeM,FRotator Heading);
+    FString LaunchSurvey(ASailingYachtPawn& Yacht,bool bSubmersible);
+    void AdvanceSurvey(ASailingYachtPawn& Yacht,float Seconds);
+    void FitSurveyStations(ASailingYachtPawn& Yacht);
+    bool CanSurveyHere() const;
+    TOptional<bool> DeckSurveyStation(const USailingExplorer& Explorer) const;
+    void AdvanceTradeBoat(const ASailingYachtPawn& Yacht,int32 Slot,double Cycle,bool bOnRoute);
+    void AdvanceFleet(ASailingYachtPawn& Yacht,float Seconds);
+    bool ExpeditionAtQuay() const;
+    FString EmbarkExpedition(ASailingYachtPawn& Yacht);
+    FString CranePrompt(const ASailingYachtPawn& Yacht) const;
+    bool UseCrane(ASailingYachtPawn& Yacht,USailingWallet& Wallet,FString& Notice);
+    bool NearLandedCar(const USailingExplorer& Explorer) const;
+    void BuildInvestments();
+    FString EnterPenthouse(ASailingYachtPawn& Yacht);
+    bool NearFlightDeck(const USailingExplorer& Explorer) const;
+    TOptional<int32> NearbyPoint(const USailingExplorer& Explorer) const;
+    int32 NearbyResident(const USailingExplorer& Explorer) const;
+    void LoadEconomy(USailingWallet& Wallet);
+    bool SaveEconomy(const USailingWallet& Wallet);
+    void AdvanceEconomy(ASailingYachtPawn& Yacht, float Seconds);
+    void UpdateProjects();
+
+    UPROPERTY() TMap<FName,TObjectPtr<UStaticMesh>> Meshes;
+    UPROPERTY() TMap<FName,TObjectPtr<UMaterialInterface>> Finishes;
+    UPROPERTY() TMap<FName,TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> Batches;
+    UPROPERTY() TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> SkylineShells;
+    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> LightSurfaces;
+    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> WetSurfaces;
+    UPROPERTY() TObjectPtr<USailingHarbourFX> HarbourFX;
+    UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> QuayLights;
+    UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> RoomLights;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> CrossingSignals;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Pontoons;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PontoonRamps;
+    struct FBayBerth
+    {
+        FVector2D Position, Finger, Seaward;
+        FVector Size; // Hull length, beam and topsides height in metres, excluding the mast.
+        double Yaw, Draft;
+        bool bSailingYacht=false;
+        double CleatHeight=0.; // Measured from the fitted mesh's bottom.
+    };
+    void MoorBoat(FName ModelName,const FBayBerth& Berth);
+    TArray<FBayBerth> BayBerths;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> BayBoats;
+    UPROPERTY() TArray<TObjectPtr<UBoxComponent>> BayHulls;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> BayLines;
+    TArray<FTransform> BayLineSegments;
+    double NextBayBoatUpdate=-1.;
+    UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Animations;
+    UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Performances;
+    TSharedPtr<struct FStreamableHandle> MotionLoad;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> PlayerCar;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> GarageCar;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> OffroadCar;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> SurveyCraft;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> SurveyStations[2];
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> FloatingCargo;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> SprintBuoy;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> SprintLight;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> RacingPennant;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> TradeBoats[4];
+    UPROPERTY() TObjectPtr<ASailingJetSki> HarbourLaunch;
+    UPROPERTY() TObjectPtr<ASailingJetSki> Expedition;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> SurveyCaches;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> ProjectSign;
+    UPROPERTY() TObjectPtr<UTextRenderComponent> ProjectText;
+    UPROPERTY() TObjectPtr<class USailingPortSave> Economy;
+    TArray<FDoor> Doors;
+    TArray<FBox> InteriorVolumes;
+    TArray<FPoint> Points;
+    TArray<FPath> Paths;
+    TArray<FWalker> Walkers;
+    TArray<FResident> Residents;
+    TArray<FCar> Cars;
+    TArray<FDistrictProps> DistrictProps;
+    TArray<TOptional<FVector>> SurveyPoints;
+    bool bEconomyLoaded=false;
+    bool bLifeBuilt=false;
+    bool bDriving=false;
+    bool bSubsea=false;
+    FVector SurveyBase=FVector::ZeroVector, SurveyPosition=FVector::ZeroVector, SurveyVelocity=FVector::ZeroVector;
+    double SurveyHeading=0;
+    FVector PlayerCarSize=FVector(4.47,1.94,1.33);
+    double CarMaxSpeed=14.5, CarSlope=.76;
+    FVector CarPosition = FVector::ZeroVector;
+    double CarYaw=0, CarSpeed=0, CityTime=0, NextLifeUpdate=0, NextLightUpdate=0, SaveElapsed=0;
+    double NextStreamingUpdate=0;
+    int32 RoadCheckpoint=INDEX_NONE;
+    int32 BuiltProjectStage=0;
+    int32 BuiltShares=0;
+    bool bResortBuilt=false, bPenthouseBuilt=false, bCarRestored=false;
+    bool bLiftingCar=false, bLiftToShip=false;
+    double LiftSeconds=0;
+    FVector LiftStart=FVector::ZeroVector, LiftEnd=FVector::ZeroVector;
+    FTransform PreviousShipPose=FTransform::Identity;
+    double RoadStarted=0;
+    FVector2D LastWorldFocus = FVector2D::ZeroVector;
+    float LastLightLevel=-1;
+    float LastFilm=-1, LastRain=-1;
+    TWeakObjectPtr<class ASailingWeather> Weather;
+};

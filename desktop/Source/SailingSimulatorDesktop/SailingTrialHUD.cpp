@@ -15,6 +15,7 @@
 #include "SailingLocalization.h"
 #include "SailingJetSki.h"
 #include "SailingVoyageSound.h"
+#include "SailingMegaIsland.h"
 
 namespace
 {
@@ -112,6 +113,23 @@ void ASailingTrialHUD::DrawHUD()
 
     const ESailingPanel Open = Player->GetPanel();
     const USailingExplorer& Explorer = Yacht->Explorer();
+    const auto* City=Yacht->Meridian();
+    if (Open==ESailingPanel::Meridian && City)
+    {
+        const auto Service=Player->MeridianService();
+        const auto Actions=City->ServiceActions(Service,Player->Wallet());
+        const float W=FMath::Min(ScreenWidth-24.,580.), H=166.+Actions.Num()*44.;
+        const float X=(ScreenWidth-W)*.5f, Y=(ScreenHeight-H)*.5f;
+        Paint.Box(ETile::Card,X,Y,W,H);
+        Paint.Label(City->ServiceName(Service),X+20,Y+16,25,FLinearColor::White,true,W-186);
+        Paint.Label(Loc::Format(TEXT("{0} coins"),{Player->Coins()}),X+W-143,Y+24,14,Accent,true,126);
+        Paint.Label(City->PortStatus(),X+20,Y+58,14,Muted,false,W-40);
+        for (int32 I=0; I<Actions.Num(); ++I)
+            DrawButton(FName(TEXT("MeridianAction"),I+1),FString::Printf(TEXT("%d   %s"),I+1,*Loc::String(Actions[I])),X+20,Y+88+I*44.,W-40);
+        Paint.Label(Player->NoticeText(),X+20,Y+91+Actions.Num()*44.,13,Accent,false,W-40);
+        DrawButton(TEXT("Close"),TEXT("Close   ·   Esc"),X+20,Y+H-44,126);
+        return;
+    }
     if (Open == ESailingPanel::World || Open == ESailingPanel::Pause ||
         DrawDeckPanel(*Player, *Yacht, {ScreenWidth, ScreenHeight})) return;
     if (Open != ESailingPanel::None)
@@ -179,7 +197,7 @@ void ASailingTrialHUD::DrawHUD()
     if (const auto* Ski = Explorer.MountedJetSki())
     {
         Paint.Box(ETile::Card, 16, 16, 208, 88);
-        Paint.Label(TEXT("Jet ski"), 29, 23, 14, Muted);
+        Paint.Label(Ski->VesselName(), 29, 23, 14, Muted);
         const auto& Drive = Ski->Drive();
         Paint.Label(FString::Printf(TEXT("%.1f kn"), Drive.SpeedMps() * Sailing::KnotsPerMps),
             29, 47, 26, Accent, true);
@@ -207,27 +225,55 @@ void ASailingTrialHUD::DrawHUD()
         case ESkipperMode::Shore:
             Mode = TEXT("Ashore");
             break;
+        case ESkipperMode::Gangway:
+            Mode = TEXT("On the gangway");
+            break;
+        case ESkipperMode::PierLadder:
+            Mode = TEXT("On the pier ladder");
+            break;
+        case ESkipperMode::RoadCar:
+            Mode = TEXT("Driving");
+            break;
+        case ESkipperMode::SurveyCraft:
+            Mode = City && City->SubmergedCraft() ? TEXT("Research submersible") : TEXT("Survey drone");
+            break;
         default:
             break;
         }
         Paint.Box(ETile::Card, 16, 16, 228, 78);
         Paint.Label(Mode, 28, 22, 18, FLinearColor::White, true);
-        Paint.Label(Loc::Format(TEXT("{0} {1} m   ·   {2} {3}%"),
+        if (City && Explorer.Mode()==ESkipperMode::RoadCar)
+            Paint.Label(Loc::Format(TEXT("{0} km/h"),{FMath::RoundToInt(City->RoadSpeedKph())}),28,53,24,Accent,true);
+        else if (Explorer.Mode()==ESkipperMode::SurveyCraft)
+            Paint.Label(Loc::Format(TEXT("{0} m"),{FMath::RoundToInt(Explorer.GetComponentLocation().Z*.01)}),28,53,22,Accent,true);
+        else Paint.Label(Loc::Format(TEXT("{0} {1} m   ·   {2} {3}%"),
             {Loc::String(TEXT("Depth")), FString::Printf(TEXT("%.1f"), Explorer.DepthM()),
-                Loc::String(TEXT("Air")), FMath::RoundToInt(Explorer.AirFraction() * 100)}),
-            28, 60, 13, Muted, false, 204);
+                Loc::String(TEXT("Air")), FMath::RoundToInt(Explorer.AirFraction() * 100)}),28,60,13,Muted,false,204);
         Paint.Box(ETile::Card, 16, ScreenHeight - 55, 388, 39);
-        const TCHAR* Actions = Explorer.Mode() == ESkipperMode::Swim
+        const TCHAR* Actions = Explorer.Mode()==ESkipperMode::SurveyCraft ? TEXT("WASD   Pilot     Space / C   Elevation     Q   Chart") : Explorer.Mode()==ESkipperMode::RoadCar ? TEXT("WASD   Drive     E   Leave car     T   Back to helm") : Explorer.Mode() == ESkipperMode::Swim
             ? TEXT("C / Ctrl   Dive     Space   Rise     T   Back to helm     H   Controls")
             : TEXT("T   Back to helm     Q   Map     ,   World     H   Controls");
         Paint.Label(Actions, 29, ScreenHeight-46, 11, Muted, false, 362);
-        if (const FString Prompt = Explorer.Prompt(*Yacht); !Prompt.IsEmpty())
+        const FString Prompt = Explorer.Prompt(*Yacht);
+        if (Explorer.Mode() == ESkipperMode::Shore || Explorer.Mode() == ESkipperMode::Swim)
+        {
+            const float CentreX = ScreenWidth * .5f, CentreY = ScreenHeight * .5f;
+            DrawRect(FLinearColor::Black.CopyWithNewOpacity(.50f), CentreX - 2, CentreY - 2, 4, 4);
+            DrawRect(Prompt.IsEmpty() ? Muted.CopyWithNewOpacity(.70f) : Accent, CentreX - 1, CentreY - 1, 2, 2);
+        }
+        if (!Prompt.IsEmpty())
         {
             Paint.Box(ETile::Card, ScreenWidth * .5f - 243, ScreenHeight * .68f, 486, 42);
             Paint.Label(Prompt, ScreenWidth*.5f-226, ScreenHeight*.68f+8, 15, Accent, true, 452);
         }
         return;
     }
+    if (City)
+        if (const FString Prompt=City->HelmPrompt(*Yacht); !Prompt.IsEmpty())
+        {
+            Paint.Box(ETile::Card,ScreenWidth*.5f-244,ScreenHeight*.69f,488,39);
+            Paint.Label(Prompt,ScreenWidth*.5f-229,ScreenHeight*.69f+8,14,Accent,true,452);
+        }
     const Sailing::FHelm& Helm = Yacht->ReadHelm();
     const Sailing::FSail Sail = Yacht->ReadSail();
     const double Heading = FMath::Fmod(Yacht->GetActorRotation().Yaw + 360.0, 360.0);

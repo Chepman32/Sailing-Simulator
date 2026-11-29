@@ -81,8 +81,9 @@ def reduction_lods(mesh, levels, *, refresh=False):
         raise RuntimeError(f"Could not build the distance levels for {mesh.get_name()}")
 
 
-def import_mesh(name, material, *, nanite=True, collision=False, foliage=False):
-    target = f"{ROOT}/Meshes/SM_{name}"
+def import_mesh(name, material, *, nanite=True, collision=False, foliage=False, subfolder=""):
+    folder = f"{ROOT}/Meshes{subfolder}"
+    target = f"{folder}/SM_{name}"
     mesh = ASSETS.load_asset(target) if ASSETS.does_asset_exist(target) else None
     refresh = mesh is not None and ("1" in REIMPORT or name in REIMPORT)
     if not mesh or refresh:
@@ -98,7 +99,7 @@ def import_mesh(name, material, *, nanite=True, collision=False, foliage=False):
                   import_mesh_lods=False, vertex_color_import_option=unreal.VertexColorImportOption.REPLACE,
                   normal_import_method=unreal.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS)
         task = unreal.AssetImportTask()
-        configure(task, filename=str(SOURCES / f"{name}.fbx"), destination_path=f"{ROOT}/Meshes",
+        configure(task, filename=str(SOURCES / f"{name}.fbx"), destination_path=folder,
                   destination_name=f"SM_{name}", factory=unreal.FbxFactory(), options=ui, automated=True,
                   replace_existing=refresh, replace_existing_settings=True, save=True)
         TOOLS.import_asset_tasks([task])
@@ -128,9 +129,13 @@ def import_mesh(name, material, *, nanite=True, collision=False, foliage=False):
         mesh.set_editor_property("nanite_settings", settings)
     if collision:
         enable_mesh_collision(mesh, double_sided=name in ("Boulder", "CoastRocks", "ProductTanker", "GasCarrier", "SirensLight"),
-                              preserve_triangles=name == "ReefShelf")
+                              preserve_triangles=name in ("ReefShelf","Volcano") or any(name == cay.name for cay in CAYS))
     if name in ("ProductTanker","GasCarrier","SirensLight"):
         reduction_lods(mesh, ((1., 1.), (.42, .32), (.14, .11)), refresh=refresh)
+    if name == "Dolphin":
+        reduction_lods(mesh, ((1., 1.), (.46, .27), (.17, .10)), refresh=refresh)
+    if name in ("CrabBlue", "CrabRed"):
+        reduction_lods(mesh, ((1., 1.), (.45, .10), (.16, .042), (.055, .018)), refresh=refresh)
     if not ASSETS.save_loaded_asset(mesh):
         raise RuntimeError(f"Could not save {target}")
     bounds = mesh.get_bounding_box()
@@ -668,7 +673,7 @@ def main():
                               collision=True, nanite=False),
         "whale": import_mesh("BlueWhale", material["blue_whale"], nanite=False),
         "shark": import_mesh("ReefShark", material["reef_shark"], nanite=False),
-        "dolphin": import_mesh("Dolphin", {name: value for name, value in material.items() if name.startswith("dolphin_")},
+        "dolphin": import_mesh("Dolphin", material["dolphin_body"],
                                 nanite=False),
     }
     for kind in ("Red","Blue"):

@@ -1,5 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Camera/PlayerCameraManager.h"
+#include "Components/BoxComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -70,19 +72,96 @@ bool FSailingCrabPickupTest::RunTest(const FString&)
         Approach(Bank, bShore);
         FVector Crab;
         if (!TestTrue(TEXT("The habitat contains a live crab"), Crabs.Nearest(!bShore, Bank, Crab))) continue;
-        Approach(Crab + FVector(0, 0, bShore ? 0. : 60.), bShore);
-        const FVector Reach = bShore ? Explorer.ShoreFooting() : Explorer.GetComponentLocation();
+        Approach(Crab + FVector(-52., 0., bShore ? 0. : 60.), bShore);
+        const int32 OldValue = Player->Wallet().CrabSaleValue();
+        Explorer.SetWorldRotation(FRotator(65., 0., 0.));
+        TestFalse(TEXT("Looking at the sky shows no collect prompt"), Explorer.Prompt(*Yacht).Contains(TEXT("Collect")));
+        Tap(EKeys::E);
+        TestEqual(TEXT("E cannot collect a hidden catch"), Player->Wallet().CrabSaleValue(), OldValue);
+        Crabs.Nearest(!bShore, Crab, Crab);
+        Explorer.SetWorldRotation((Crab + FVector(0, 0, 4.) - Explorer.GetComponentLocation()).Rotation());
         TestTrue(TEXT("A nearby crab shows the collect prompt"),
             FString(Explorer.Prompt(*Yacht)).Contains(TEXT("Collect")));
-        const int32 OldValue = Player->Wallet().CrabSaleValue();
+        if (!bShore)
+        {
+            const auto Batches = TInlineComponentArray<UInstancedStaticMeshComponent*>(Yacht);
+            const auto* Batch = Batches.FindByPredicate([](const UInstancedStaticMeshComponent* Mesh) {
+                return Mesh->GetStaticMesh() && Mesh->GetStaticMesh()->GetFName()==TEXT("SM_CrabBlue");
+            });
+            if (!TestNotNull(TEXT("Rendered seabed crabs"), Batch)) continue;
+            FTransform Pose;
+            int32 Instance = INDEX_NONE;
+            for (int32 I=0; I<(*Batch)->GetInstanceCount(); ++I)
+            {
+                (*Batch)->GetInstanceTransform(I,Pose,true);
+                if (!Pose.GetScale3D().IsNearlyZero() && FVector::DistSquared(Pose.GetLocation(),Crab)<4.)
+                { Instance=I; break; }
+            }
+            if (!TestTrue(TEXT("Located the swimming diver's crab in the rendered mesh"),Instance!=INDEX_NONE)) continue;
+            const FVector Leg(-11.,49.,2.);
+            Approach(Pose.TransformPosition(Leg)+FVector(14.,0.,34.),false);
+            (*Batch)->GetInstanceTransform(Instance,Pose,true);
+            const FVector Tip = Pose.TransformPosition(Leg), Eye = Explorer.GetComponentLocation();
+            Explorer.SetWorldRotation((Tip-Eye).Rotation());
+            AActor* Obstacle=World->SpawnActor<AActor>();
+            auto* Wall=NewObject<UBoxComponent>(Obstacle);
+            Obstacle->SetRootComponent(Wall);
+            Wall->SetBoxExtent({32.,32.,3.});
+            Wall->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+            Wall->SetCollisionResponseToAllChannels(ECR_Ignore);
+            Wall->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
+            Wall->SetWorldLocation((Eye+Tip)*.5);
+            Wall->RegisterComponent();
+            TestFalse(TEXT("An obstruction between the diver and the leg hides the catch prompt"),
+                Explorer.Prompt(*Yacht).Contains(TEXT("Collect")));
+            Tap(EKeys::E);
+            TestEqual(TEXT("A blocked crab stays on the seabed"),Player->Wallet().CrabSaleValue(),OldValue);
+            Obstacle->Destroy();
+            TestTrue(TEXT("Aiming at an exposed leg within reach shows the seabed catch"),
+                Explorer.Prompt(*Yacht).Contains(TEXT("Collect seabed crab")));
+        }
         Tap(EKeys::E);
         TestEqual(TEXT("E adds the crab to the correct inventory stack"),
             Player->Wallet().CrabSaleValue() - OldValue, USailingWallet::CrabPrice(Kind));
-        TestFalse(TEXT("The collected crab leaves the scene immediately"), Crabs.CanCollect(Kind, Reach));
+        TestTrue(TEXT("The collected crab leaves the scene immediately"), Explorer.Prompt(*Yacht).IsEmpty());
         Approach(Bank + FVector(5100, 5100, 0), bShore);
-        Approach(Crab + FVector(0, 0, bShore ? 0. : 60.), bShore);
-        TestFalse(TEXT("Leaving the cell and returning cannot collect it again"), Crabs.CanCollect(Kind, Reach));
+        Approach(Crab + FVector(-52., 0., bShore ? 0. : 60.), bShore);
+        Explorer.SetWorldRotation((Crab + FVector(0, 0, 4.) - Explorer.GetComponentLocation()).Rotation());
+        TestTrue(TEXT("Leaving the cell and returning cannot collect it again"), Explorer.Prompt(*Yacht).IsEmpty());
     }
+    // In water shallower than a metre the movement controller puts the diver
+    // on their feet, even though the blue crabs are still on the submerged sand.
+    Approach({32000.,8200.,0.}, true);
+    bool bFoundWader = false;
+    for (const auto* Batch : TInlineComponentArray<UInstancedStaticMeshComponent*>(Yacht))
+    {
+        if (!Batch->GetStaticMesh() || Batch->GetStaticMesh()->GetFName()!=TEXT("SM_CrabBlue")) continue;
+        for (int32 I=0; I<Batch->GetInstanceCount(); ++I)
+        {
+            FTransform Pose;
+            Batch->GetInstanceTransform(I,Pose,true);
+            const FVector Crab=Pose.GetLocation();
+            const double WaterDepth=Yacht->RenderedSurfaceHeightM(FVector2D(Crab)*.01)*100.-Crab.Z;
+            if (Pose.GetScale3D().IsNearlyZero() || WaterDepth<47. || WaterDepth>92.) continue;
+            Approach(Crab+FVector(-35.,0.,25.),false);
+            Explorer.SetMovement({},false,false,true);
+            Explorer.Advance(*Yacht,1.f/45.f);
+            if (Explorer.Mode()!=ESkipperMode::Shore) continue;
+            Explorer.ClearInput();
+            bFoundWader=true;
+            const FVector Shell=Crab+Pose.GetRotation().GetUpVector()*4.;
+            Explorer.SetWorldRotation((Shell-Explorer.GetComponentLocation()).Rotation());
+            const int32 Before=Player->Wallet().CrabSaleValue();
+            TestTrue(TEXT("Wading over a visible blue crab offers the seabed catch"),
+                Explorer.Prompt(*Yacht).Contains(TEXT("Collect seabed crab")));
+            Tap(EKeys::E);
+            TestEqual(TEXT("E catches the submerged crab even when the diver has just stood up"),
+                Player->Wallet().CrabSaleValue()-Before,USailingWallet::CrabPrice(ESailingCrab::Seabed));
+            break;
+        }
+        break;
+    }
+    TestTrue(TEXT("A live seabed crab was reached by wading at Long Cay"),bFoundWader);
     Tap(EKeys::T);
     auto* Wallet = Player->GetGameInstance()->GetSubsystem<USailingWallet>();
     Wallet->Spend(Wallet->SellCrabs());
@@ -231,8 +310,8 @@ public:
                 Test.TestTrue(TEXT("The pin has a clear landing"),Player->ChartView().Arrival().IsSet()))
             {
                 const FVector Expected=*Player->ChartView().Arrival();
-                const int32 Before=Player->Coins();
-                Test.TestEqual(TEXT("A test voyage starts with the configured purse"),Before,1000);
+                const int64 Before=Player->Coins();
+                Test.TestEqual(TEXT("A test voyage starts with the configured purse"),Before,int64(1000));
                 Click(*Button);
                 Test.TestEqual(TEXT("Successful travel charges one fare"),Player->Coins(),Before-ASailingPlayerController::TravelFare);
                 Test.TestTrue(TEXT("The yacht arrives at the previewed water"),FVector::Dist2D(

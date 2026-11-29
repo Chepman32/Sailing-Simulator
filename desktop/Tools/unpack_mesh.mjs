@@ -4,9 +4,21 @@ import { crc32, deflateSync } from 'node:zlib';
 import { MeshoptDecoder } from 'meshoptimizer';
 
 const [, , input, output] = process.argv;
-if (!input || !output) throw new Error('Usage: unpack_mesh.mjs input.glb output.glb');
+if (!input || !output) throw new Error('Usage: unpack_mesh.mjs input.glb output.glb or input.ktx2 output.png');
 
 const source = readFileSync(input);
+async function textureTranscoder() {
+    const require = createRequire(import.meta.url);
+    const runtime = require('three/examples/jsm/libs/basis/basis_transcoder.js');
+    const wasmBinary = readFileSync(require.resolve('three/examples/jsm/libs/basis/basis_transcoder.wasm'));
+    const basis = await runtime({ wasmBinary });
+    basis.initializeBasis();
+    return basis;
+}
+if (input.toLowerCase().endsWith('.ktx2')) {
+    writeFileSync(output, unpackImage(source, await textureTranscoder(), 1024));
+    process.exit(0);
+}
 if (source.toString('ascii', 0, 4) !== 'glTF' || source.readUInt32LE(4) !== 2) {
     throw new Error('Expected a glTF 2 GLB');
 }
@@ -23,11 +35,7 @@ const basisImages = new Map((scene.images || []).filter(i => i.mimeType === 'ima
     .map(image => [scene.bufferViews[image.bufferView], image]));
 let basis;
 if (basisImages.size) {
-    const require = createRequire(import.meta.url);
-    const runtime = require('three/examples/jsm/libs/basis/basis_transcoder.js');
-    const wasmBinary = readFileSync(require.resolve('three/examples/jsm/libs/basis/basis_transcoder.wasm'));
-    basis = await runtime({ wasmBinary });
-    basis.initializeBasis();
+    basis = await textureTranscoder();
     for (const texture of scene.textures) {
         if (!texture.extensions?.KHR_texture_basisu) continue;
         texture.source = texture.extensions.KHR_texture_basisu.source;
@@ -45,13 +53,16 @@ function pngChunk(type, bytes) {
     return chunk;
 }
 
-function unpackImage(bytes) {
-    const texture = new basis.KTX2File(bytes);
+function unpackImage(bytes, transcoder, maximumSize = Infinity) {
+    const texture = new transcoder.KTX2File(bytes);
     try {
         if (!texture.isValid() || !texture.startTranscoding()) throw new Error('Invalid Basis texture');
-        const width = texture.getWidth(), height = texture.getHeight(), stride = width * 4;
+        let level = 0;
+        while (level + 1 < texture.getLevels() && Math.max(texture.getWidth(), texture.getHeight()) / 2 ** level > maximumSize) level++;
+        const width = Math.max(1, texture.getWidth() >> level), height = Math.max(1, texture.getHeight() >> level);
+        const stride = width * 4;
         const pixels = Buffer.alloc(stride * height);
-        if (!texture.transcodeImage(pixels, 0, 0, 0, 13, 0, -1, -1)) throw new Error('RGBA32 transcode failed');
+        if (!texture.transcodeImage(pixels, level, 0, 0, 13, 0, -1, -1)) throw new Error('RGBA32 transcode failed');
         const lines = Buffer.alloc((stride + 1) * height);
         for (let y = 0; y < height; y++) pixels.copy(lines, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
         const header = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 8, 6, 0, 0, 0]);
@@ -81,7 +92,7 @@ for (const view of scene.bufferViews) {
         throw new Error('Expected one uncompressed source buffer');
     }
     if (basisImages.has(view)) {
-        chunk = unpackImage(chunk);
+        chunk = unpackImage(chunk, basis);
         basisImages.get(view).mimeType = 'image/png';
     }
     view.buffer = 0;

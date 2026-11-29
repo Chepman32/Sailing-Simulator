@@ -18,7 +18,8 @@ from mathutils.bvhtree import BVHTree
 from mathutils.geometry import barycentric_transform
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from coastal_layout import CAYS, SURVEY_SIZE, VOLCANO_RADIUS, reef_floor, relief, shore_scale, volcano_raster, volcano_relief
+from coastal_layout import CAYS, SURVEY_SIZE, VOLCANO_X, VOLCANO_Y, VOLCANO_RADIUS, reef_floor, relief, shore_scale, volcano_raster, volcano_relief
+from seabed_relief import cay_shelf, coast_support, join, offshore, outer_radius
 from ocean_spectrum import bake as bake_wind_waves
 from breaker_foam import bake as bake_breaker_foam
 from surf_transport import bake as bake_surf_transport
@@ -73,7 +74,7 @@ class Mesh:
         self.faces.append(vertices)
         self.slots.append(slot)
 
-    def create(self, name, materials):
+    def create(self, name, materials, *, normals=None):
         data = bpy.data.meshes.new(name)
         data.from_pydata(self.points, [], self.faces)
         data.update()
@@ -88,6 +89,8 @@ class Mesh:
             poly.use_smooth = True
             for loop in poly.loop_indices:
                 uv.data[loop].uv = self.uv[data.loops[loop].vertex_index]
+        if normals is not None:
+            data.normals_split_custom_set_from_vertices(normals)
         obj = bpy.data.objects.new(name, data)
         bpy.context.collection.objects.link(obj)
         return obj
@@ -102,12 +105,21 @@ def cay_mesh(cay):
     mesh.vertex((0, 0, height), color=(stone, vegetation, 0, 1))
     # More samples where the beach crosses the waterline.
     radii = [r / 84 for r in range(1, 85)] + [1 + 0.86 * (r / 54)**1.65 for r in range(1, 55)]
+    end = outer_radius(cay)
+    extra = math.ceil((end-1.86)*max(cay.length,cay.width)/2.5)
+    radii.extend(1.86+(end-1.86)*i/extra for i in range(1,extra+1))
+    layer = CAYS.index(cay)
     for ring, radius in enumerate(radii):
         start = len(mesh.points)
         for i, theta in enumerate(angles):
             x = radius * coast[i] * cay.length * math.cos(theta)
             y = radius * coast[i] * cay.width * math.sin(theta)
-            height, vegetation, stone = relief(cay, x, y)
+            if radius <= 1.42:
+                height, vegetation, stone = relief(cay,x,y)
+            else:
+                height = cay_shelf(cay,radius)
+                height, stone = join(height,0.,*coast_support(x+cay.x,y+cay.y,layer))
+                vegetation = 0.
             mesh.vertex((x, -y, height), (x / 4, -y / 4), (stone, vegetation, 0, 1))
         for side in range(steps):
             a = start + side
@@ -218,11 +230,17 @@ def volcano():
     angles = [TAU*i / sides for i in range(sides)]
     rings = [75 * (i / 49)**1.25 for i in range(1, 50)]
     rings += [75 + (VOLCANO_RADIUS * 1.35 - 75) * (i / 204) for i in range(1, 205)]
+    # The survey ends at different offshore depths around the irregular coastline.
+    rings.extend(VOLCANO_RADIUS*1.35+i*4. for i in range(1,100))
     for ring, radius in enumerate(rings):
         start = len(mesh.points)
         for theta in angles:
             x, y = radius * math.cos(theta), radius * math.sin(theta)
             height, _ = volcano_relief(x, y)
+            if height < -11.:
+                coast = VOLCANO_RADIUS*(1+.13*math.sin(2*theta+1.1)+.075*math.sin(5*theta+.7))
+                raw = -.6-(radius/coast-1)*93.
+                height, _ = join(raw,0.,*offshore(x+VOLCANO_X,y+VOLCANO_Y))
             mesh.vertex((x, -y, height), aerial_uv(x,y))
         for i in range(sides):
             a, b = start + i, start + (i + 1) % sides
@@ -254,12 +272,14 @@ def tube(mesh, start, end, profile, slot, sides=20):
 
 def reef_shelf():
     reef = Mesh()
-    cols = 141
-    for j in range(89):
-        y = 19+(j-44)*1.65
+    cols = 257
+    for j in range(145):
+        y = 19+(j-72)*1.65
         for i in range(cols):
-            x = 20+(i-70)*1.9
+            x = 20+(i-128)*1.9
             z,stone = reef_floor(x,y)
+            if z < -11.:
+                z,stone = join(z,stone,*coast_support(x,y,len(CAYS)))
             a = reef.vertex((x,-y,z),(x/3.2,-y/3.2),(stone,0,0,1))
             if i and j:
                 reef.face((a-cols-1,a-1,a,a-cols))
@@ -649,7 +669,7 @@ def from_gltf(name):
     return [obj for obj in bpy.context.scene.objects if obj.type == "MESH" and obj.material_slots]
 
 
-def save_maps(material, target):
+def save_maps(material, target, size_limit=None):
     principled = next(node for node in material.node_tree.nodes if node.type == "BSDF_PRINCIPLED")
     normal = principled.inputs["Normal"].links[0].from_node
     packed = principled.inputs["Roughness"].links[0].from_node
@@ -662,6 +682,10 @@ def save_maps(material, target):
     folder.mkdir(exist_ok=True)
     for role, image in images.items():
         width, height = image.size
+        if size_limit and max(width, height) > size_limit:
+            scale = size_limit / max(width, height)
+            width, height = round(width * scale), round(height * scale)
+            image.scale(width, height)
         pixels = array("f", [0]) * (4 * width * height)
         image.pixels.foreach_get(pixels)
         # Saving the imported image directly copies its packed WebP stream.
@@ -884,27 +908,25 @@ def blue_whale():
 
 
 def dolphin():
-    source = from_gltf("Dolphin")
-    # The imported neutral pose is straight. The bind pose curls the tail up and
-    # separates the skinned head from the model's unskinned eyes.
-    bpy.context.view_layer.update()
-    fit = Matrix.Scale(2.72 / 471.574, 4) @ Matrix.Translation(Vector((9.521, 13.323, 0)))
-    parts = []
-    for obj in source:
-        baked = freeze(obj, obj.name, fit)
-        soften(baked, .0008, 0)
-        for source_uv in list(baked.data.uv_layers):
-            baked.data.uv_layers.remove(source_uv)
-        uv = baked.data.uv_layers.new(name="SwimCoordinates")
-        baked.data.uv_layers.active = uv
-        uv.active_render = True
-        for loop in baked.data.loops:
-            point = baked.data.vertices[loop.vertex_index].co
-            uv.data[loop.index].uv = (min(1, max(0, (1.28 - point.x) / 2.72)), .5 + point.z / 2)
-        for slot in baked.material_slots:
-            slot.material = material_slot(f"Dolphin_{slot.material.name}")
-        parts.append(baked)
-    export("Dolphin", parts)
+    clear_scene()
+    source = Path(__file__).resolve().parents[2] / "assets" / "coastal-finds" / "bottlenose-dolphin.glb"
+    bpy.ops.import_scene.gltf(filepath=str(source))
+    obj, = [obj for obj in bpy.context.scene.objects if obj.type == "MESH"]
+    baked = freeze(obj, "Dolphin", Matrix.Rotation(math.pi / 2, 4, "Z"))
+    mesh = baked.data
+    front = max(v.co.x for v in mesh.vertices)
+    tail = min(v.co.x for v in mesh.vertices)
+    length = front - tail
+    # Keep the authored UV0 for the skin. UV1 runs from rostrum to flukes.
+    fit = 2.72 / length
+    stroke = mesh.uv_layers.new(name="SwimCoordinates")
+    for loop in mesh.loops:
+        stroke.data[loop.index].uv = ((front - mesh.vertices[loop.vertex_index].co.x) / length, .5)
+    center = Vector(((front + tail) * .5, 0., .14 / fit))
+    mesh.transform(Matrix.Scale(fit, 4) @ Matrix.Translation(-center))
+    save_maps(obj.data.materials[0], "BottlenoseDolphin", size_limit=2048)
+    mesh.materials[0] = material_slot("dolphin_body")
+    export("Dolphin", [baked])
 
 
 def aim_bone(bone, end):
@@ -1013,7 +1035,6 @@ def main():
     subprocess.run(["/usr/bin/python3", str(Path(__file__).with_name("ship_paint.py"))],check=True)
     reef_shark()
     dolphin()
-    subprocess.run(["/usr/bin/python3", str(Path(__file__).with_name("cetacean_skin.py"))], check=True)
     blue_whale()
     skipper()
 

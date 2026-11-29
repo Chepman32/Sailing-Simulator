@@ -142,4 +142,8 @@ def reef_floor(x,y):
     r = math.hypot((x-20)/77,(y-19)/39)
     patches = terrain_noise(x*.069,y*.069)*.63 + terrain_noise(x*.22,y*.22)*.37
     shoal = -3.4 - 10*r*r + 2.8*patches + terrain_noise(x*.034,y*.034)*1.75
-    return max(-44,shoal-75*max(0,r-.80)**2), min(1,max(0,.48+patches*1.9))
+    z = shoal-75*max(0,r-.80)**2
+    if z < -11.:
+        # Continue beyond the planted reef on a progressively gentler sediment apron.
+        z = -11. - 3.5*(math.sqrt(1.+(-11.-z)/1.75)-1.)
+    return z, min(1,max(0,.48+patches*1.9))

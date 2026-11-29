@@ -5,6 +5,8 @@
 
 class UMaterial;
 class UMaterialExpression;
+class UStaticMesh;
+class UMaterialInterface;
 class UVolumeTexture;
 
 UCLASS()
@@ -18,6 +20,8 @@ public:
     static TArray<FVector2D> GetSeaWaveVectors();
     UFUNCTION(BlueprintCallable, Category = "Sailing|Editor")
     static void ResetGraph(UMaterial* Material);
+    UFUNCTION(BlueprintCallable, Category = "Sailing|Editor")
+    static bool BuildSkylineMesh(UStaticMesh* Mesh, const TArray<UMaterialInterface*>& Finishes, float DistanceFieldScale=1.5f);
     UFUNCTION(BlueprintCallable, Category = "Sailing|Editor")
     static void SetCoatFinish(UMaterial* Material, UMaterialExpression* Finish);
     UFUNCTION(BlueprintCallable, Category = "Sailing|Editor")

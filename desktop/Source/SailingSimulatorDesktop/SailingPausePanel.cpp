@@ -132,7 +132,7 @@ public:
                     [SNew(SHorizontalBox)
                         + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Type(Localized(TEXT("Preview scene")), 15, Ink, true)]
                         + SHorizontalBox::Slot().AutoWidth()[SAssignNew(PreviewBack, SButton)
-                            .ButtonStyle(&PanelButtonStyle()).ButtonColorAndOpacity(Field).ContentPadding(FMargin(8,3))
+                            .ButtonStyle(&PanelButtonStyle()).ButtonColorAndOpacity(PanelFieldColor).ContentPadding(FMargin(8,3))
                             .OnClicked_Lambda([this] { if (Player.IsValid()) Player->BackFromPause(); return FReply::Handled(); })
                             [Shortcut(TEXT("Esc"), Localized(TEXT("Back")))]]]
                     + SVerticalBox::Slot().AutoHeight()[MakeSailingPresetChoices(*Owner)]]]]]];
@@ -230,7 +230,7 @@ private:
         const auto Active = [this, Destination] {
             return Destination.IsSet() && (*Destination == Current() || (*Destination == EPage::Sound && Current() == EPage::Music));
         };
-        auto Button = SNew(SButton).ButtonStyle(&PanelButtonStyle()).ContentPadding(FMargin(0))
+        auto Button = SNew(SButton).OnHovered_Lambda([this] { if (Player.IsValid()) Player->InterfaceCue(TEXT("UI_Hover")); }).ButtonStyle(&PanelButtonStyle()).ContentPadding(FMargin(0))
             .ToolTipText(Localized(Label)).AccessibleText(Localized(Label))
             .ButtonColorAndOpacity_Lambda([Active, bResume] {
                 return bResume ? Seafoam : Active() ? FLinearColor(.039f,.124f,.131f) : FLinearColor(.023f,.055f,.066f);
@@ -286,8 +286,8 @@ private:
     {
         const auto Option = [this](FString Code, TAttribute<FText> Name) {
             const auto Selected = [Code] { return Loc::Preference() == Code; };
-            auto Button = SNew(SButton).ButtonStyle(&PanelButtonStyle()).ContentPadding(FMargin(10,7))
-                .ButtonColorAndOpacity_Lambda([Selected] { return Selected() ? FLinearColor(.03f,.18f,.16f) : Field; })
+            auto Button = SNew(SButton).OnHovered_Lambda([this] { if (Player.IsValid()) Player->InterfaceCue(TEXT("UI_Hover")); }).ButtonStyle(&PanelButtonStyle()).ContentPadding(FMargin(10,7))
+                .ButtonColorAndOpacity_Lambda([Selected] { return Selected() ? FLinearColor(.03f,.18f,.16f) : PanelFieldColor; })
                 .OnClicked_Lambda([this, Code] {
                     Loc::SetPreference(Code);
                     SetFlowDirectionPreference(PanelDirection());
@@ -339,7 +339,7 @@ private:
                 [SNew(SBox).HAlign(HAlign_Left).Visibility_Lambda([this] { return FullLabels(); })
                     [Shortcut(TEXT("Tab"), Localized(TEXT("Inventory")))]]
             + SHorizontalBox::Slot().AutoWidth()
-                [SNew(SButton).ButtonStyle(&PanelButtonStyle()).ContentPadding(FMargin(8,3)).ButtonColorAndOpacity(Field)
+                [SNew(SButton).ButtonStyle(&PanelButtonStyle()).ContentPadding(FMargin(8,3)).ButtonColorAndOpacity(PanelFieldColor)
                     .OnClicked_Lambda([this] { if (Player.IsValid()) Player->BackFromPause(); return FReply::Handled(); })
                     [Shortcut(TEXT("Esc"), TAttribute<FText>::CreateLambda([this] {
                         return Loc::Text(Current() == EPage::Menu ? TEXT("Resume") : TEXT("Back"));

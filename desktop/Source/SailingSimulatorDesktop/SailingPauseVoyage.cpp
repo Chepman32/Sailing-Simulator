@@ -74,7 +74,7 @@ TSharedRef<SWidget> MakeSailingVoyageOverview(ASailingPlayerController& Player)
 
     return SNew(SVerticalBox)
         + SVerticalBox::Slot().AutoHeight()
-        [SNew(SBorder).BorderImage(Solid()).BorderBackgroundColor(Field).Padding(FMargin(16,12))
+        [SNew(SBorder).BorderImage(Solid()).BorderBackgroundColor(PanelFieldColor).Padding(FMargin(16,12))
             [SNew(SHorizontalBox)
                 + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(8,0)
                 [SNew(SVerticalBox)

@@ -47,7 +47,7 @@ export const inventoryRussian: Record<string, string> = {
   "Seabed catch": "Улов со дна",
   "Beach": "Пляж",
   "Reef and seabed": "Риф и морское дно",
-  "Seabed from 12 m": "Дно на глубине от 12 м",
+  "Deep trenches and caves": "Глубокие впадины и пещеры",
   "Workshop": "Мастерская",
   "Harbour": "Порт",
   "Buy {0}   /   Sell {1}": "Покупка {0}   /   Продажа {1}",

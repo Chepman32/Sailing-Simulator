@@ -37,7 +37,7 @@ constexpr FItem Items[] = {
 static_assert(UE_ARRAY_COUNT(Items) == ItemCount);
 int32 Weight(const FItem& Item, ESource Habitat)
 {
-    if (Item.Source != Habitat && !(Habitat == Deep && Item.Source == Reef)) return 0;
+    if (Item.Source != Habitat) return 0;
     constexpr int32 Weights[] = {24, 8, 3, 1};
     return Weights[int32(Item.Rarity)];
 }
@@ -63,24 +63,19 @@ const TCHAR* RarityName(ERarity Value)
 const TCHAR* SourceName(ESource Value)
 {
     constexpr const TCHAR* Names[] = {TEXT("Equipment"), TEXT("Shore catch"), TEXT("Seabed catch"), TEXT("Beach"),
-        TEXT("Reef and seabed"), TEXT("Seabed from 12 m"), TEXT("Workshop"), TEXT("Harbour")};
+        TEXT("Reef and seabed"), TEXT("Deep trenches and caves"), TEXT("Workshop"), TEXT("Harbour")};
     return Names[int32(Value)];
 }
 EItem RollFind(ESource Habitat, FRandomStream& Random)
 {
-    if (Habitat != Beach && Habitat != Reef && Habitat != Deep) return EItem::None;
+    if (Habitat != Beach && Habitat != Reef) return EItem::None;
     int32 Total = 0;
     for (const auto& Item : Items) Total += Weight(Item, Habitat);
     int32 Roll = Random.RandRange(0, Total - 1);
     for (int32 I = 0; I < ItemCount; ++I)
     {
         Roll -= Weight(Items[I], Habitat);
-        if (Roll < 0)
-        {
-            // A lost pendant shares the deep salvage tier with old trade tokens.
-            if (EItem(I) == EItem::Token && Random.RandRange(0, 2) == 0) return EItem::Pendant;
-            return EItem(I);
-        }
+        if (Roll < 0) return EItem(I);
     }
     return EItem::None;
 }

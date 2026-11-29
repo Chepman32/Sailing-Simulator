@@ -13,6 +13,7 @@ class ASailingDiveBuoy : public AActor
 public:
     ASailingDiveBuoy();
     void Tick(float DeltaSeconds) override;
+    const FBoxSphereBounds& MarkerBounds() const;
     FString SiteName;
 private:
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Float;

@@ -1,4 +1,5 @@
 #include "SailingJetSki.h"
+#include "SailingBodyCollision.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -69,6 +70,7 @@ void ASailingJetSki::SpawnFleet(ASailingYachtPawn& Yacht, TArray<TObjectPtr<ASai
         if (!Ski) continue;
         Ski->Berth = FName(Site.Name);
         Ski->Body->SetStaticMesh(Models[Index]);
+        Sailing::SetExplorerObstacle(*Ski->Body);
         Ski->SeatHeightCm = Site.SeatHeightCm;
         Ski->PositionM = Site.PositionM;
         Ski->Motion.YawRad = FMath::DegreesToRadians(Site.Yaw);
@@ -82,7 +84,36 @@ void ASailingJetSki::SpawnFleet(ASailingYachtPawn& Yacht, TArray<TObjectPtr<ASai
 
 FVector ASailingJetSki::Seat() const
 {
+    if (IsExpedition()) return GetActorTransform().TransformPositionNoScale({345.,0.,436.});
     return GetActorTransform().TransformPositionNoScale({-38., 0., SeatHeightCm});
+}
+
+ASailingJetSki* ASailingJetSki::SpawnHarbourLaunch(ASailingYachtPawn& Yacht,UStaticMesh* Model,FVector2D BerthM)
+{
+    if (!Model) return nullptr;
+    FActorSpawnParameters Spawn;
+    Spawn.Owner=&Yacht;
+    auto* Boat=Yacht.GetWorld()->SpawnActor<ASailingJetSki>(FVector(BerthM*100.,0.),FRotator(0,90,0),Spawn);
+    if (!Boat) return nullptr;
+    Boat->bLaunch=true;
+    Boat->Berth=TEXT("Meridian Marina");
+    Boat->SeatHeightCm=96.;
+    Boat->PositionM=BerthM;
+    Boat->Motion.YawRad=UE_HALF_PI;
+    auto* Hull=NewObject<UStaticMeshComponent>(Boat);
+    Hull->SetupAttachment(Boat->Body);
+    Hull->SetStaticMesh(Model);
+    Sailing::SetExplorerObstacle(*Hull);
+    const FBox Bounds=Model->GetBoundingBox();
+    const bool bAcross=Bounds.GetSize().Y>Bounds.GetSize().X;
+    const FQuat Heading(FVector::UpVector,bAcross ? -UE_HALF_PI : 0.);
+    const FVector Scale=(bAcross ? FVector(245.,680.,208.) : FVector(680.,245.,208.))/Bounds.GetSize().ComponentMax(FVector(1.));
+    const FVector Waterline(Bounds.GetCenter().X,Bounds.GetCenter().Y,Bounds.Min.Z+.29*Bounds.GetSize().Z);
+    Hull->SetRelativeTransform(FTransform(Heading,-Heading.RotateVector(Waterline*Scale),Scale));
+    Hull->RegisterComponent();
+    Boat->StepPose(Yacht,0.);
+    Boat->ShowPose(1.);
+    return Boat;
 }
 
 bool ASailingJetSki::HasWaterClearance() const
@@ -93,11 +124,17 @@ bool ASailingJetSki::HasWaterClearance() const
 bool ASailingJetSki::HasWaterClearance(FVector2D AtM, FVector2D Bow) const
 {
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(JetSkiDepth), true, this);
-    for (double Along : {-HalfHullCm, 0., HalfHullCm})
+    const double HalfLength=IsExpedition() ? 1830. : bLaunch ? 319. : HalfHullCm;
+    for (double Along : {-HalfLength, 0., HalfLength})
     {
         const FVector2D At = AtM * 100. + Bow * Along;
-        if (GetWorld()->LineTraceTestByChannel(FVector(At, 115.), FVector(At, -MinimumDepthCm), ECC_Visibility, Query))
-            return false;
+        if (IsExpedition())
+        {
+            const FVector2D Beam(-Bow.Y,Bow.X);
+            for (double Offset : {-365.,365.})
+                if (GetWorld()->LineTraceTestByChannel(FVector(At+Beam*Offset,165.),FVector(At+Beam*Offset,-185.),ECC_Visibility,Query)) return false;
+        }
+        else if (GetWorld()->LineTraceTestByChannel(FVector(At,115.),FVector(At,bLaunch ? -75. : -MinimumDepthCm),ECC_Visibility,Query)) return false;
     }
     return true;
 }
@@ -115,11 +152,20 @@ void ASailingJetSki::Advance(const ASailingYachtPawn& Yacht, float Dt)
     {
         Accumulator += FMath::Min(double(Dt), .12);
         const FCollisionQueryParams Query(SCENE_QUERY_STAT(JetSkiHull), true, this);
-        const FCollisionShape Hull = FCollisionShape::MakeBox(FVector(145., 60., 27.));
+        const FCollisionShape Hull = FCollisionShape::MakeBox(IsExpedition() ? FVector(1820.,395.,93.) : bLaunch ? FVector(326.,113.,43.) : FVector(145.,60.,27.));
         while (Accumulator >= StepSeconds)
         {
             Accumulator -= StepSeconds;
-            Motion.Advance(Throttle, Steering, StepSeconds);
+            if (IsExpedition())
+            {
+                Motion.Jet=FMath::FInterpConstantTo(Motion.Jet,Throttle,StepSeconds,.34);
+                const double Demand=Motion.Jet*(Motion.Jet>=0. ? (bDeckLoad ? 9.3 : 10.4) : 2.9);
+                const double Surge=FMath::FInterpConstantTo(Motion.SurgeMps(),Demand,StepSeconds,bDeckLoad ? .62 : .77);
+                Motion.YawRate=FMath::FInterpTo(Motion.YawRate,Steering*(.018+.115*FMath::Clamp(FMath::Abs(Surge)/5.,0.,1.))*(Surge<-.12 ? -1. : 1.),StepSeconds,.65);
+                Motion.YawRad=FMath::UnwindRadians(Motion.YawRad+Motion.YawRate*StepSeconds);
+                Motion.VelocityMps=Motion.Bow()*Surge;
+            }
+            else Motion.Advance(Throttle, Steering, StepSeconds);
             if (!bRidden) Motion.VelocityMps *= FMath::Exp(-3.8 * StepSeconds);
             const FVector2D Next = PositionM + Motion.VelocityMps * StepSeconds;
             if (Next.Equals(PositionM, .0001))
@@ -155,12 +201,13 @@ void ASailingJetSki::StepPose(const ASailingYachtPawn& Yacht, double Dt)
     // in which the renderer advances by two or three simulation steps.
     if (Dt==StepSeconds) Frame.TimeS-=Accumulator;
     const auto Height = [&](FVector2D At) { return Yacht.RenderedSurfaceHeightM(At,Frame); };
-    const double Fore = Height(PositionM + Bow * 1.2), Aft = Height(PositionM - Bow * 1.2);
-    const double Left = Height(PositionM - Beam * .50), Right = Height(PositionM + Beam * .50);
-    const double Plane = Motion.Planing();
-    const double Pitch = FMath::RadiansToDegrees(FMath::Atan2(Fore - Aft, 2.4));
-    const double Roll = FMath::RadiansToDegrees(FMath::Atan2(Left - Right, 1.));
-    const double Trim = FMath::Max(0., Motion.Jet) * FMath::Lerp(7., 2.6, Plane);
+    const double Length=IsExpedition() ? 34. : bLaunch ? 5.84 : 2.4, Width=IsExpedition() ? 8. : bLaunch ? 2.0 : 1.;
+    const double Fore = Height(PositionM + Bow * (Length*.5)), Aft = Height(PositionM - Bow * (Length*.5));
+    const double Left = Height(PositionM - Beam * (Width*.5)), Right = Height(PositionM + Beam * (Width*.5));
+    const double Plane = IsExpedition() ? 0. : Motion.Planing();
+    const double Pitch = FMath::RadiansToDegrees(FMath::Atan2(Fore - Aft, Length));
+    const double Roll = FMath::RadiansToDegrees(FMath::Atan2(Left - Right, Width));
+    const double Trim = IsExpedition() ? (bDeckLoad ? .51 : .16)+.36*Motion.Jet : FMath::Max(0., Motion.Jet) * FMath::Lerp(7., 2.6, Plane);
     const double Rise = 100. * ((Fore + Aft + Left + Right) * .25 + .15 * Plane);
     PreviousPose = CurrentPose;
     FVector Target(Rise, FMath::Clamp(Pitch + Trim, -18., 18.), FMath::Clamp(Roll + Motion.BankDegrees, -32., 32.));
@@ -197,7 +244,7 @@ bool ASailingJetSki::CanArrive(const ASailingYachtPawn& Yacht, FVector2D At) con
     if (!HasWaterClearance(At, Motion.Bow())) return false;
     const FVector Waterline(At*100., Yacht.SurfaceHeightM(At)*100.+20.);
     return !GetWorld()->OverlapBlockingTestByChannel(Waterline, FQuat(FVector::UpVector,Motion.YawRad),
-        ECC_Visibility, FCollisionShape::MakeBox(FVector(153.,66.,55.)),
+        ECC_Visibility, FCollisionShape::MakeBox(IsExpedition() ? FVector(1850.,420.,120.) : bLaunch ? FVector(333.,121.,67.) : FVector(153.,66.,55.)),
         FCollisionQueryParams(SCENE_QUERY_STAT(JetSkiArrival),false,this));
 }
 

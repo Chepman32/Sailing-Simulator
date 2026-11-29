@@ -2,6 +2,8 @@
 #include "SailingDiveBuoy.h"
 #include "SailingCanvasText.h"
 #include "SailingJetSki.h"
+#include "SailingIslandCoast.h"
+#include "SailingMegaIsland.h"
 
 #include "Engine/Canvas.h"
 #include "Engine/StaticMeshActor.h"
@@ -23,6 +25,33 @@ FVector2D FromPaper(FVector2D Paper)
 {
     return {-Paper.Y, Paper.X};
 }
+
+TArray<FIntVector> Triangulate(TConstArrayView<FVector2D> Rim)
+{
+    TArray<int32> Ring;
+    for (int32 I=0; I<Rim.Num(); ++I) Ring.Add(I);
+    TArray<FIntVector> Faces;
+    while (Ring.Num()>=3)
+    {
+        int32 Ear=INDEX_NONE;
+        for (int32 I=0; I<Ring.Num(); ++I)
+        {
+            const int32 A=Ring[(I+Ring.Num()-1)%Ring.Num()], B=Ring[I], C=Ring[(I+1)%Ring.Num()];
+            const auto Side=[&](int32 L,int32 R,int32 P) { return FVector2D::CrossProduct(Rim[R]-Rim[L],Rim[P]-Rim[L]); };
+            if (Side(A,B,C)<=0.) continue;
+            const bool bContains=Ring.ContainsByPredicate([&](int32 P) {
+                return P!=A && P!=B && P!=C && Side(A,B,P)>=0 && Side(B,C,P)>=0 && Side(C,A,P)>=0;
+            });
+            if (bContains) continue;
+            Faces.Emplace(A,B,C);
+            Ear=I;
+            break;
+        }
+        if (Ear==INDEX_NONE) break;
+        Ring.RemoveAt(Ear,1,EAllowShrinking::No);
+    }
+    return Faces;
+}
 } // namespace
 
 void FSailingChart::Open(UWorld& World, const ASailingYachtPawn& Yacht)
@@ -31,7 +60,19 @@ void FSailingChart::Open(UWorld& World, const ASailingYachtPawn& Yacht)
     if (!bSurveyed || bFollowing) Recenter(Yacht);
     if (bSurveyed) return;
     bSurveyed = true;
-    if (Yacht.HasCoralCoast()) Marks.Add({TEXT("Harbour shop"), {461., -154.}});
+    if (Yacht.HasCoralCoast())
+    {
+        using namespace Sailing::Meridian;
+        Marks.Add({TEXT("Harbour shop"), {461., -154.}});
+        auto& Island=Land.AddDefaulted_GetRef();
+        Island.Name=TEXT("Meridian Island");
+        Island.Center=OriginM+Landmarks[0].Position;
+        for (const FVector2D P : Coast) Island.Coast.Add(OriginM+P);
+        for (const FVector2D P : KeelCoast) Island.Shoal.Add(OriginM+P);
+        Island.Faces=Triangulate(Island.Coast);
+        for (int32 I=1; I<UE_ARRAY_COUNT(Landmarks); ++I)
+            Marks.Add({Landmarks[I].Name,OriginM+Landmarks[I].Position});
+    }
     // Sample the placed collision triangles at mean sea level. Editor labels
     // are stripped in Shipping; mesh identity and transforms survive cooking.
     for (TActorIterator<AStaticMeshActor> It(&World); It; ++It)
@@ -58,7 +99,7 @@ void FSailingChart::Open(UWorld& World, const ASailingYachtPawn& Yacht)
         }
         if (!Name.EndsWith(TEXT("Cay")) && Name != TEXT("CloudHead") && Name != TEXT("Volcano")) continue;
         FIsland Island{
-            Name.Replace(TEXT("Cay"), TEXT(" Cay")).Replace(TEXT("CloudHead"), TEXT("Cloud Head")), Origin, {}, {}};
+            Name.Replace(TEXT("Cay"), TEXT(" Cay")).Replace(TEXT("CloudHead"), TEXT("Cloud Head")), Origin, {}, {}, {}};
         constexpr int32 Bearings = 64;
         const double RangeM = Mesh->Bounds.SphereRadius * .012;
         const double TraceTop = Mesh->Bounds.Origin.Z + Mesh->Bounds.BoxExtent.Z + 100;
@@ -192,7 +233,7 @@ void FSailingChart::SetWaypoint(FVector2D PositionM, const ASailingYachtPawn& Ya
     for (const auto& Mark : Buoys)
         if (const auto* Buoy = Mark.Get()) Consider(FVector2D(Buoy->GetActorLocation()) * .01, Buoy->SiteName);
     for (const ASailingJetSki* Ski : Yacht.JetSkis())
-        if (IsValid(Ski)) Consider(FVector2D(Ski->GetActorLocation()) * .01, TEXT("Jet ski"));
+        if (IsValid(Ski)) Consider(FVector2D(Ski->GetActorLocation()) * .01, Ski->VesselName());
     RefreshArrival(Yacht);
 }
 
@@ -247,6 +288,17 @@ void FSailingChart::Draw(AHUD& HUD, UCanvas& Canvas, UFont& Font, FVector2D Size
     TArray<FCanvasUVTri> Faces;
     const auto Fill = [&](const FIsland& Island, const TArray<FVector2D>& Coast, FLinearColor Color)
     {
+        if (!Island.Faces.IsEmpty())
+        {
+            for (const FIntVector& Face : Island.Faces)
+            {
+                FCanvasUVTri Tri{};
+                Tri.V0_Pos=XY(Coast[Face.X]); Tri.V1_Pos=XY(Coast[Face.Y]); Tri.V2_Pos=XY(Coast[Face.Z]);
+                Tri.V0_Color=Tri.V1_Color=Tri.V2_Color=Color;
+                Faces.Add(Tri);
+            }
+            return;
+        }
         const FVector2D Origin = XY(Island.Center);
         for (int32 I = 0; I < Coast.Num(); ++I)
         {
@@ -268,6 +320,23 @@ void FSailingChart::Draw(AHUD& HUD, UCanvas& Canvas, UFont& Font, FVector2D Size
             const int32 Next = (I + 1) % Island.Coast.Num();
             Line(XY(Island.Shoal[I]), XY(Island.Shoal[Next]), Surf);
             Line(XY(Island.Coast[I]), XY(Island.Coast[Next]), FLinearColor(.80, .79, .60), 1.4f);
+        }
+    }
+    if (Yacht.HasCoralCoast())
+    {
+        using namespace Sailing::Meridian;
+        for (const auto& Part : Breakwaters)
+            Line(XY(OriginM+Part.Start),XY(OriginM+Part.End),FLinearColor(.79,.76,.65),2.5f);
+        for (int32 I=1; I<UE_ARRAY_COUNT(Approach); ++I)
+            Line(XY(OriginM+Approach[I-1]),XY(OriginM+Approach[I]),FLinearColor(.34,.67,.68,.7),1.25f);
+        if (MetersPerPixel<2.8)
+        {
+            for (const auto& Road : Roads)
+                for (int32 I=1; I<Road.Count; ++I)
+                    Line(XY(OriginM+FVector2D(Road.Points[I-1])),XY(OriginM+FVector2D(Road.Points[I])),
+                         Road.bWalk ? FLinearColor(.74,.71,.53) : FLinearColor(.17,.29,.25),Road.bWalk ? 1.f : 1.8f);
+            for (double U : BerthU)
+                Line(XY(OriginM+FVector2D(U-10,QuayV-3.85)),XY(OriginM+FVector2D(U+10,QuayV-3.85)),Landmark,2.f);
         }
     }
     for (int32 I = 1; I < Trail.Num(); ++I)
@@ -298,6 +367,24 @@ void FSailingChart::Draw(AHUD& HUD, UCanvas& Canvas, UFont& Font, FVector2D Size
         Diamond(Pos, 4., SkiInk, 1.5f);
     }
     const FVector2D Focus = XY(FVector2D(Yacht.WorldFocus()) * .01);
+    const auto* City=Yacht.Meridian();
+    const auto Delivery=City ? City->ContractLocation() : TOptional<FVector2D>{};
+    const auto Cargo=City ? City->EventLocation() : TOptional<FVector2D>{};
+    const auto Race=City ? City->RaceLocation() : TOptional<FVector2D>{};
+    const auto Survey=City ? City->ResearchLocation() : TOptional<FVector2D>{};
+    if (Delivery && Area.IsInside(XY(*Delivery))) Diamond(XY(*Delivery),8.,RouteInk,2.4f);
+    if (Cargo && Area.IsInside(XY(*Cargo))) Diamond(XY(*Cargo),8.,FLinearColor(.80,.61,1.),2.4f);
+    if (Race && Area.IsInside(XY(*Race))) Diamond(XY(*Race),8.,RouteInk,2.5f);
+    if (Survey && Area.IsInside(XY(*Survey)))
+    {
+        const FLinearColor ResearchInk(.44,.94,.80);
+        Diamond(XY(*Survey),10.,ResearchInk,2.4f);
+        if (MetersPerPixel<7.) Text(TEXT("Survey commission"),XY(*Survey)+FVector2D(13,-8),ResearchInk,12);
+    }
+    if (City && City->HasSonar())
+        for (int32 I=0; I<UE_ARRAY_COUNT(Sailing::Meridian::Outposts); ++I)
+            if (const auto Site=City->SurveyLocation(I); Site && Area.IsInside(XY(FVector2D(*Site)*.01)))
+                Diamond(XY(FVector2D(*Site)*.01),5.,SkiInk,1.9f);
     if (Waypoint.IsSet())
     {
         const FVector2D Pos = XY(Waypoint.GetValue());
@@ -386,13 +473,16 @@ void FSailingChart::Draw(AHUD& HUD, UCanvas& Canvas, UFont& Font, FVector2D Size
         }
     };
     if (Waypoint.IsSet()) Label(Sailing::Localization::String(WaypointName), XY(Waypoint.GetValue()), RouteInk, false);
+    if (Delivery) Label(Sailing::Localization::String(TEXT("Delivery")),XY(*Delivery),RouteInk,false);
+    if (Cargo && City) Label(Sailing::Localization::String(City->EventName()),XY(*Cargo),FLinearColor(.80,.61,1.),false);
+    if (Race) Label(Sailing::Localization::String(TEXT("Race checkpoint")),XY(*Race),RouteInk,false);
     for (const auto& Mark : Buoys)
         if (const auto* Buoy = Mark.Get()) Label(Buoy->SiteName, XY(FVector2D(Buoy->GetActorLocation()) * .01), RouteInk, false);
-    for (const FIsland& Island : Land) Label(Island.Name, XY(Island.Center), Ink, true);
+    for (const FIsland& Island : Land) Label(Sailing::Localization::String(Island.Name), XY(Island.Center), Ink, true);
     for (const FMark& Mark : Marks)
         if (!Waypoint.IsSet() || Mark.Position != Waypoint.GetValue()) Label(Sailing::Localization::String(Mark.Name), XY(Mark.Position), Ink, false);
     if (MetersPerPixel < 1.4)
         for (const ASailingJetSki* Ski : Yacht.JetSkis())
             if (IsValid(Ski) && (!Waypoint.IsSet() || FVector2D(Ski->GetActorLocation()) * .01 != Waypoint.GetValue()))
-                Label(Sailing::Localization::String(TEXT("Jet ski")), XY(FVector2D(Ski->GetActorLocation()) * .01), SkiInk, false);
+                Label(Sailing::Localization::String(Ski->VesselName()), XY(FVector2D(Ski->GetActorLocation()) * .01), SkiInk, false);
 }

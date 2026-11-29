@@ -38,6 +38,12 @@ constexpr const TCHAR* PresetNotes[] = {
 };
 static_assert(UE_ARRAY_COUNT(Presets) == UE_ARRAY_COUNT(PresetNotes));
 
+FText PresetDescription(const ASailingPlayerController& Player,int32 Quality)
+{
+    const bool bScreenSpaceWater=Quality==4 && Player.WorldChoiceSelected(EWorldSetting::Shading,2);
+    return Loc::Text(PresetNotes[bScreenSpaceWater ? 3 : Quality]);
+}
+
 TSharedRef<SWidget> ChoiceGrid(TWeakObjectPtr<ASailingPlayerController> Player, EWorldSetting Setting,
     TConstArrayView<const TCHAR*> Labels, int32 Columns, bool bDetailed = false)
 {
@@ -50,7 +56,9 @@ TSharedRef<SWidget> ChoiceGrid(TWeakObjectPtr<ASailingPlayerController> Player, 
         };
         Grid->AddSlot(Index % Columns, Index / Columns)
         [SNew(SButton).ButtonStyle(&PanelButtonStyle()).HAlign(HAlign_Fill).ContentPadding(FMargin(3, bDetailed ? 10 : 7))
-            .ToolTipText(Setting == EWorldSetting::Graphics ? Localized(PresetNotes[Index]) : TAttribute<FText>())
+            .ToolTipText_Lambda([Player,Setting,Index] {
+                return Setting==EWorldSetting::Graphics && Player.IsValid() ? PresetDescription(*Player,Index) : FText::GetEmpty();
+            })
             .ButtonColorAndOpacity_Lambda([Selected] {
                 return Selected() ? FLinearColor(.024f, .27f, .21f) : FLinearColor(.028f, .054f, .081f); })
             .OnClicked_Lambda([Player, Setting, Index] {
@@ -78,7 +86,7 @@ public:
     void Construct(const FArguments&, ASailingPlayerController* InPlayer, bool bPaused)
     {
         Player = InPlayer;
-        const TCHAR* ShadingModes[] = {TEXT("Target 30 FPS"), TEXT("Native shading")};
+        const TCHAR* ShadingModes[] = {TEXT("Target 30 FPS"), TEXT("Native shading"), TEXT("Target 60 FPS")};
         const auto Selected = RefreshResolutions();
         const auto ResolutionPicker =
             SAssignNew(Combo, SComboBox<TSharedPtr<FIntPoint>>)
@@ -116,7 +124,7 @@ public:
         {
             Rows->AddSlot().AutoHeight().Padding(0, 8, 0, 15)
                 [Type(TAttribute<FText>::CreateLambda([this] {
-                    return Player.IsValid() ? Loc::Text(PresetNotes[Player->QualityIndex()]) : FText::GetEmpty();
+                    return Player.IsValid() ? PresetDescription(*Player,Player->QualityIndex()) : FText::GetEmpty();
                 }), 12, Quiet)];
             Rows->AddSlot().AutoHeight()[Divider()];
         }
@@ -141,11 +149,11 @@ public:
         }
         Shading->AddSlot().AutoHeight()
             [SNew(SBox).IsEnabled_Lambda([this] { return Player.IsValid() && Player->CanChooseShading(); })
-                [ChoiceGrid(Player, EWorldSetting::Shading, MakeArrayView(ShadingModes), 2, bPaused)]];
+                [ChoiceGrid(Player, EWorldSetting::Shading, MakeArrayView(ShadingModes), 3, bPaused)]];
         if (bPaused)
             Shading->AddSlot().AutoHeight().Padding(0,6,0,0)[Type(TAttribute<FText>::CreateLambda([this] {
-                return Loc::Text(Player.IsValid() && Player->CanChooseShading() ? ShadingHint
-                    : TEXT("Choose Ultra and a fixed output of 2560 × 1440 pixels or more to unlock shading."));
+                if (Player.IsValid() && Player->CanChooseShading()) return Loc::Text(ShadingHint);
+                return FText::FromString(Loc::String(TEXT("Quality preset")) + TEXT(" · ") + Loc::String(TEXT("Ultra")));
             }), 12, Quiet)];
         Rows->AddSlot().AutoHeight().Padding(0,3,0,0)
             [SNew(SBox).Visibility_Lambda([this, bPaused] {
@@ -157,7 +165,7 @@ public:
 
 private:
     static constexpr const TCHAR* ResolutionHint = TEXT("The scene scales to fill the display. The selected size limits rendering while preserving the display's aspect ratio.");
-    static constexpr const TCHAR* ShadingHint = TEXT("Target 30 FPS adjusts scene shading and reconstructs the selected output size. Native shading renders every pixel at that size.");
+    static constexpr const TCHAR* ShadingHint = TEXT("Target 30/60 FPS adjusts scene shading and reconstructs the selected output size. Native shading renders every pixel at that size.");
     TSharedPtr<FIntPoint> RefreshResolutions()
     {
         TSharedPtr<FIntPoint> Selected;
@@ -206,7 +214,7 @@ public:
             for (const TCHAR* Label : Labels) Choices.Add(Label);
             Rows->AddSlot().AutoHeight()[ChoiceGrid(Player, Setting, Choices, Columns)];
         };
-        Group(TEXT("Time of day"),EWorldSetting::Lighting,{TEXT("Day"),TEXT("Golden hour"),TEXT("Night"),TEXT("Auto")},4);
+        Group(TEXT("Time of day"),EWorldSetting::Lighting,{TEXT("Day"),TEXT("Golden hour"),TEXT("Night"),TEXT("Auto"),TEXT("Twilight")},5);
         Group(TEXT("Weather"),EWorldSetting::Weather,{},5);
         Group(TEXT("Sound"),EWorldSetting::Audio,{TEXT("Master"),TEXT("Engine"),TEXT("‹ Radio"),TEXT("Radio ›")},4);
         Rows->AddSlot().AutoHeight().Padding(0,2,0,0)

@@ -91,7 +91,62 @@ def material(name, shading=MAT.MSM_DEFAULT_LIT, blend=unreal.BlendMode.BLEND_OPA
     return asset
 
 
+def apply_distance_visibility(asset):
+    name = asset.get_name()
+    foliage_start = {"M_SeaGrass": 4500/8800, "M_ReefCoral": 4500/8800, "M_DuneGrass": 6500/10800,
+                     "M_Fern02_0": 10500/14500, "M_Anthurium_0": 10500/14500}
+    if name not in foliage_start and name not in ("M_CrabRed", "M_CrabBlue") and not name.startswith("M_Find"):
+        return False
+    mask = PROP.MP_OPACITY_MASK
+    original = EDIT.get_material_property_input_node(asset, mask)
+    marker = "Coastal distance coverage"
+    if original and original.get_editor_property("desc") == marker:
+        return False
+    output = EDIT.get_material_property_input_node_output_name(asset, mask) if original else ""
+    eye = expression(asset, unreal.MaterialExpressionCameraPositionWS)
+    position = expression(asset, unreal.MaterialExpressionWorldPosition)
+    if name in foliage_start:
+        # Conventional instances supply their own fade. The Nanite proxy supplies the
+        # scalability-adjusted draw limit, but its material has no per-instance fade interpolator.
+        coverage = shader(asset, """
+            #if IS_NANITE_PASS
+              float endSq = GetPrimitiveData(Parameters).InstanceDrawDistanceMinMaxSquared.y;
+              if (endSq > 0.) {
+                float endCm = sqrt(endSq);
+                return 1. - smoothstep(StartFraction * endCm, .98 * endCm, distance(Eye, P));
+              }
+            #endif
+            return Fade;
+            """, {"Eye": eye, "P": position, "StartFraction": number(asset, foliage_start[name]),
+                  "Fade": expression(asset, unreal.MaterialExpressionPerInstanceFadeAmount)}, OUTPUT.CMOT_FLOAT1)
+    else:
+        limit = expression(asset, unreal.MaterialExpressionScalarParameter, parameter_name="CoastalDetailRange",
+                           use_custom_primitive_data=True, primitive_data_index=12, default_value=0.)
+        coverage = shader(asset, """
+            if (RangeCm <= 0.) return 1.;
+            return 1. - smoothstep(.60 * RangeCm, RangeCm, distance(Eye, P));
+            """, {"Eye": eye, "P": position, "RangeCm": limit}, OUTPUT.CMOT_FLOAT1)
+
+    dither = expression(asset, unreal.MaterialExpressionMaterialFunctionCall)
+    function = unreal.load_asset("/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA.DitherTemporalAA")
+    if not dither.set_material_function(function):
+        raise RuntimeError(f"Could not bind distance dithering on {name}")
+    link(coverage, dither, "Alpha Threshold")
+    final = dither
+    if original:
+        final = expression(asset, unreal.MaterialExpressionMultiply)
+        link(original, final, "A", output)
+        link(dither, final, "B")
+    final.set_editor_property("desc", marker)
+    asset.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    assign(final, mask)
+    return True
+
+
 def save(asset):
+    from world_surfaces import apply
+    apply(asset)
+    apply_distance_visibility(asset)
     EDIT.recompile_material(asset)
     if not ASSETS.save_loaded_asset(asset, only_if_is_dirty=False):
         raise RuntimeError(f"Could not save {asset.get_path_name()}")
@@ -284,7 +339,9 @@ def caustics(asset, world):
 def underwater_optics(name):
     asset = material(name, MAT.MSM_UNLIT)
     asset.set_editor_property("material_domain", unreal.MaterialDomain.MD_POST_PROCESS)
-    asset.set_editor_property("blendable_location", unreal.BlendableLocation.BL_SCENE_COLOR_BEFORE_BLOOM)
+    # Extinction and shafts depend on scene depth. Integrate at that resolution
+    # after DOF, then reconstruct both the scene and its underwater lighting.
+    asset.set_editor_property("blendable_location", unreal.BlendableLocation.BL_SCENE_COLOR_AFTER_DOF)
     scene = expression(asset, unreal.MaterialExpressionSceneTexture,
                        scene_texture_id=unreal.SceneTextureId.PPI_POST_PROCESS_INPUT0)
     depth = expression(asset, unreal.MaterialExpressionSceneTexture,
@@ -763,16 +820,22 @@ def tropical_clouds():
         float broken = sin(weather.x*4.13 - weather.y*1.39)*sin(weather.y*3.2 + weather.x*.54);
         float local = .52 + wide*.22 + broken*.14;
         float shape = Texture3DSampleLevel(Noise,NoiseSampler,frac(float3((p.xy+drift)*.19,p.z*.29)+.31),0).r;
-        float erosion = Texture3DSampleLevel(Noise,NoiseSampler,frac(p*.57+float3(.13,.63,.22)),0).g;
         float2 bankUV = (p.xy - float2(6.1,-1.8)) / float2(4.1,3.7);
         float bank = exp(-dot(bankUV,bankUV)) * lerp(.11,.32,smoothstep(-.1,.12,Coverage));
+        float base = 1.01 + .47*(1-local) + .27*(1-shape);
+        float massBase = local + Coverage*.46 + (shape-.42)*1.27 + bank;
+        // With both remaining noise channels in [0,1], even their extremes
+        // cannot put participating media outside these bounds.
+        [branch] if (massBase+.09<=.39 || p.z<base-.17-.025*2.25 ||
+                     p.z>base+.39+(.80+local*.12)*2.25) return 0;
+        float erosion = Texture3DSampleLevel(Noise,NoiseSampler,frac(p*.57+float3(.13,.63,.22)),0).g;
         // The ragged underside rises between rain cells. Across a long grazing
         // ray the high-resolution local volume dissolves into the distant sky.
         float tuft=Texture3DSampleLevel(Noise,NoiseSampler,frac(float3((p.xy+drift)*1.05,p.z*.81)),0).r;
-        float bottom = 1.01 + .47*(1-local) + .39*erosion + .27*(1-shape)-.17*tuft;
+        float bottom = base + .39*erosion-.17*tuft;
         float h = (p.z - bottom) / 2.25;
         float pillar = smoothstep(-.025,.112,h) * (1-smoothstep(.34+local*.25,.80+local*.12,h));
-        float mass = smoothstep(.39,.78,local + Coverage*.46 + (shape-.42)*1.27 - erosion*.23 + bank + (tuft-.5)*.18);
+        float mass = smoothstep(.39,.78,massBase - erosion*.23 + (tuft-.5)*.18);
         float distant=1-smoothstep(9,28,rangeKm);
         return mass*pillar*Density*.13*distant;
         """, {"Position": position, "T": time, "Noise": noise, "Coverage": coverage,
@@ -850,19 +913,28 @@ def eruption_column():
         float travel = min(exitDistance.x,min(exitDistance.y,exitDistance.z));
         travel = min(travel,(BackgroundZ-SurfaceZ)*length(P-Eye)/max(SurfaceZ,1)*.01);
         if (travel <= 0) return 0;
-        int steps = clamp((int)ceil(travel/5),12,72);
+        // The reflected light varies more slowly than the turbulent outline.
+        // Integrate at the pixel footprint when the vent is distant.
+        float footprint = .01*max(length(ddx(P)),length(ddy(P)));
+        float stride = clamp(1.4*footprint,5.,15.);
+        int steps = clamp((int)ceil(travel/stride),12,72);
         float stepLength = travel/steps;
         float3 relative = P*.01-Summit + ray*stepLength*.5;
         float transmittance = 1;
         float3 radiance = 0;
         float3 skyFill = float3(.25,.35,.49) + Light*float3(.0025,.0036,.0050);
+        float lighting = 1.;
+        int lastLight = -2;
         [loop] for(int i=0;i<steps && transmittance>.012;i++) {
             float d = ash.Density(relative,T,Noise,NoiseSampler);
             if(d>.0001) {
-                float d1 = ash.Density(relative+Sun*16,T,Noise,NoiseSampler);
-                float d2 = ash.Density(relative+Sun*46,T,Noise,NoiseSampler);
-                float d3 = ash.Density(relative+Sun*94,T,Noise,NoiseSampler);
-                float lighting = exp(-(d1*23+d2*36+d3*49));
+                if (footprint<4. || i-lastLight>=2) {
+                    float d1 = ash.Density(relative+Sun*16,T,Noise,NoiseSampler);
+                    float d2 = ash.Density(relative+Sun*46,T,Noise,NoiseSampler);
+                    float d3 = ash.Density(relative+Sun*94,T,Noise,NoiseSampler);
+                    lighting = exp(-(d1*23+d2*36+d3*49));
+                    lastLight = i;
+                }
                 float3 lit = skyFill + Light*float3(.040,.036,.031)*lighting;
                 float hot = exp(-max(0,relative.z)*.049-dot(relative.xy,relative.xy)*.0018);
                 lit += float3(6800,1160,98)*hot;
@@ -883,6 +955,36 @@ def eruption_column():
 WATER_MODEL = (LAYOUT.parent / "SailingWaterMath.inl").read_text().replace(
     '#include "CoralPassLayout.inl"', LAYOUT.read_text()).replace('#include "CoralSurfTiles.inl"',
     (LAYOUT.parent/"CoralSurfTiles.inl").read_text()).replace("Real4", "float4").replace("Real ", "float ").replace("UInt", "uint")
+MERIDIAN_LAYOUT = (LAYOUT.parent / "MegaIslandLayout.inl").read_text().splitlines()
+MERIDIAN_CONST = {line.removeprefix("inline ").split()[2].split("(")[0]:line.removeprefix("inline ")
+                  for line in MERIDIAN_LAYOUT[1:6]}
+MERIDIAN_FIELD = """
+struct MeridianField {
+    float4 Read(Texture2D Field, float2 P, float Enabled, out float3 Shelter) {
+        Shelter=float3(1,0,0);
+        [branch] if (Enabled<.5) return float4(1000,0,0,0);
+        $CONSTANTS
+        float2 cell=(P-OriginM-FieldFirstM)/FieldCellM;
+        [branch] if (any(cell<0) || any(cell>=FieldWidth-1)) return float4(1000,0,0,0);
+        int2 i=(int2)cell;
+        float2 f=frac(cell);
+        float4 a=Field.Load(int3(i,0)), b=Field.Load(int3(i+int2(1,0),0));
+        float4 c=Field.Load(int3(i+int2(0,1),0)), d=Field.Load(int3(i+1,0));
+        float4 s=lerp(lerp(a,b,f.x),lerp(c,d,f.x),f.y);
+        float2 dx=lerp(b.gb-a.gb,d.gb-c.gb,f.y)/FieldCellM;
+        float2 dy=lerp(c.gb-a.gb,d.gb-b.gb,f.x)/FieldCellM;
+        Shelter=float3(s.b,dx.y,dy.y);
+        return float4(s.g,dx.x,dy.x,s.a);
+    }
+    float4 Coast(float4 Existing, float4 Survey) {
+        return Survey.w>0 && Survey.x<Existing.x && Existing.x>=0
+            ? float4(Survey.xyz,$ROW) : Existing;
+    }
+};
+""".replace("$CONSTANTS", "\n".join(MERIDIAN_CONST[name] for name in ("OriginM","FieldWidth","FieldFirstM","FieldCellM"))
+    .replace("const FVector2D OriginM(","const float2 OriginM=float2(")
+    .replace("constexpr int32", "const int").replace("constexpr double", "const float")) \
+    .replace("$ROW",MERIDIAN_CONST["CoastRow"].split("=")[1].strip(" ;"))
 ROCK_MODEL = WATER_MODEL + """
 struct TidalRocks {
     // The staggered-grid bake is 8 surveyed tiles across and 64 phases down.
@@ -1023,15 +1125,22 @@ else {
     sea += storm*transfer.x;
     sea.yz += transfer.yz*storm.x;
 }
+sea.yz=sea.yz*Shelter.x+sea.x*Shelter.yz;
+sea.xw*=Shelter.x;
+foam*=Shelter.x;
 """
 
-SHORT_WAVES = f"float4 chop = {wave_terms(range(LONG_WIND_COUNT, WIND_WAVE_COUNT))};\n" + """
-if (Coast.x <= -8) chop = 0;
-else if (Coast.x < 38) {
+SHORT_WAVES = f"""
+[branch] if (Coast.x<=-8 || Footprint.x>={math.ceil(max(math.pi/math.hypot(k.x,k.y) for k in WAVE_VECTORS[LONG_WIND_COUNT:WIND_WAVE_COUNT]))}) return 0;
+float4 chop = {wave_terms(range(LONG_WIND_COUNT, WIND_WAVE_COUNT))};
+""" + """
+if (Coast.x < 38) {
     float swell = water.Swell(Coast.x);
     chop.yz = chop.yz*swell + Coast.yz*(chop.x*water.SwellSlope(Coast.x));
     chop.xw *= swell;
 }
+chop.yz=chop.yz*Shelter.x+chop.x*Shelter.yz;
+chop.xw*=Shelter.x;
 """
 
 CONTACT_MATH = WATER_MODEL + """
@@ -1042,7 +1151,7 @@ float foam = 0;
 float2 dir = WakePose.zw, right = float2(-dir.y,dir.x);
 float2 relative = p-WakePose.xy;
 float a = -dot(relative,dir), b = dot(relative,right);
-if (WakeSpeed>.35 && a>-10 && a<53 && abs(b)<23) {
+if (Footprint.x<2.5 && WakeSpeed>.35 && a>-10 && a<=24 && abs(b)<=16) {
     float4 h = water.HullWave(a,b,WakeSpeed,WakeBias);
     float lod = 1-smoothstep(.7,2.5,Footprint.x);
     sea.x += h.x*lod;
@@ -1055,9 +1164,11 @@ float4 rings = water.Impact(p.x-Ring0.x,p.y-Ring0.y,T-Ring0.z,Ring0.w)
              + water.Impact(p.x-Ring3.x,p.y-Ring3.y,T-Ring3.z,Ring3.w);
 sea += rings.xyz*(1-smoothstep(.6,1.9,Footprint.x));
 foam = max(foam,smoothstep(.08,.22,rings.x)*.48);
-float4 whaleRings=water.WhaleRing(p.x-NearWhalePrint.x,p.y-NearWhalePrint.y,T-NearWhalePrint.z,NearWhalePrint.w)
-                + water.WhaleRing(p.x-FarWhalePrint.x,p.y-FarWhalePrint.y,T-FarWhalePrint.z,FarWhalePrint.w);
-sea += whaleRings.xyz*(1-smoothstep(1.6,5.,Footprint.x));
+[branch] if (Footprint.x<5 && max(NearWhalePrint.w,FarWhalePrint.w)>0) {
+    float4 whaleRings=water.WhaleRing(p.x-NearWhalePrint.x,p.y-NearWhalePrint.y,T-NearWhalePrint.z,NearWhalePrint.w)
+                    + water.WhaleRing(p.x-FarWhalePrint.x,p.y-FarWhalePrint.y,T-FarWhalePrint.z,FarWhalePrint.w);
+    sea += whaleRings.xyz*(1-smoothstep(1.6,5.,Footprint.x));
+}
 """
 
 
@@ -1169,13 +1280,25 @@ def water_fields(asset, world, grid, pixel, time, scale):
         link(vector,full,"B","A")
         (waves if name in spectrum else contacts)[name] = full
     coast_enabled = parameter(asset,"CoralCoast",0)
+    city_inputs = {"CityField":survey_texture(asset,"MeridianCoast"),
+                   "CityEnabled":parameter(asset,"MeridianEnabled",0)}
     coast_code = """
         if (Enabled<.5) return float4(1000,0,0,-1);
         SailingWaterMath w;
-        return w.Coast(P.x*.01,P.y*.01);
+        MeridianField city;
+        float3 shelter;
+        float2 worldXY=P.xy*.01;
+        float4 surveyed=city.Read(CityField,worldXY,CityEnabled,shelter);
+        return city.Coast(w.Coast(worldXY.x,worldXY.y),surveyed);
         """
-    coast = shader(asset,WATER_MODEL+coast_code,{"P":world,"Enabled":coast_enabled},OUTPUT.CMOT_FLOAT4)
-    vertex_inputs = {**waves,"Footprint":grid,"Coast":coast}
+    coast = shader(asset,WATER_MODEL+MERIDIAN_FIELD+coast_code,{"P":world,"Enabled":coast_enabled,**city_inputs},OUTPUT.CMOT_FLOAT4)
+    shelter = shader(asset,MERIDIAN_FIELD+"""
+        MeridianField city;
+        float3 shelter;
+        city.Read(CityField,P.xy*.01,CityEnabled,shelter);
+        return shelter;
+        """, {"P":world,**city_inputs},OUTPUT.CMOT_FLOAT3)
+    vertex_inputs = {**waves,"Footprint":grid,"Coast":coast,"Shelter":shelter}
 
     # Packet position, direction and speed are fixed when the sterns pass. The
     # expression runs on vertices, including when the fragment shader reads it.
@@ -1190,7 +1313,12 @@ def water_fields(asset, world, grid, pixel, time, scale):
             float4 h = water.ShedWake(dot(d,direction),dot(d,beam),T-mark.z,mark.w,MarkBias{i//4}.{"xyzw"[i%4]});
             trail += float3(h.x,direction*h.y+beam*h.z);
         }}""")
-    local = shader(asset, CONTACT_MATH + "float3 trail = 0;\n" + "".join(packets) + """
+    # Coarse vertices cannot represent a shed packet. The filter is exactly
+    # zero there, including in the previous-frame displacement pass.
+    local = shader(asset, CONTACT_MATH + """
+        [branch] if (Footprint.x>=3.2) return float4(sea,foam);
+        float3 trail = 0;
+        """ + "".join(packets) + """
         sea += trail*(1-smoothstep(.85,3.2,Footprint.x));
         return float4(sea,foam);
         """, contacts, OUTPUT.CMOT_FLOAT4)
@@ -1215,9 +1343,9 @@ def water_fields(asset, world, grid, pixel, time, scale):
                     {"LongHeight":(long_vertex,"Height"),"ShortHeight":short_vertex,"Fleet":fleet,"Local":local,"Step":shift},OUTPUT.CMOT_FLOAT3)
     # Sub-metre vertices already resolve the surveyed shore profile. Farther
     # out, recompute it on coarse triangles that may cross an island's coast.
-    pixel_coast = shader(asset,WATER_MODEL+"""
+    pixel_coast = shader(asset,WATER_MODEL+MERIDIAN_FIELD+"""
         [branch] if (Grid.x<1.4 || Shore.x>100.+4.*Grid.x) return Shore;
-        """+coast_code,{"P":world,"Enabled":coast_enabled,"Grid":grid,"Shore":interpolate_water(asset,coast)},
+        """+coast_code,{"P":world,"Enabled":coast_enabled,"Grid":grid,"Shore":interpolate_water(asset,coast),**city_inputs},
         OUTPUT.CMOT_FLOAT4)
     # A breaking crest advances with phase speed. Its detached surface film
     # rides the much slower horizontal particle orbit. Invert the first-order
@@ -1261,11 +1389,11 @@ def water_fields(asset, world, grid, pixel, time, scale):
         float2 history=0;
         [branch] if (SeaScale>1.6) {{
             orbit+=({orbit_terms(range(WIND_WAVE_COUNT,WAVE_COUNT))}) * swell;
-            {''.join(past)}
+            [branch] if (Grid.x<3.8) {{ {''.join(past)} }}
         }}
         float2 wash=smoothstep(.11,.29,history*swell);
-        return float3(orbit,max(.72*wash.x,.40*wash.y)*(1-smoothstep(.8,3.8,Grid.x)));
-        """,{"Position":world,"Grid":grid,"Coast":coast,"SeaScale":scale,
+        return Shelter.x*float3(orbit,max(.72*wash.x,.40*wash.y)*(1-smoothstep(.8,3.8,Grid.x)));
+        """,{"Position":world,"Grid":grid,"Coast":coast,"SeaScale":scale,"Shelter":shelter,
              **{f"Wave{i}":waves[f"Wave{i}"] for i in long_modes}}, OUTPUT.CMOT_FLOAT3)
     # The local displacement is already consumed in the vertex stage. Its x
     # slot can carry foam into the pixel stage. This keeps the mesh within
@@ -1285,20 +1413,26 @@ def water_fields(asset, world, grid, pixel, time, scale):
     # The mesh already carries the long swell, surf profile and impact gradients.
     # Restore only the fraction of each wind wave removed by the mesh filter.
     # The expensive surveyed breaker and rock solve stays on the vertices.
-    surface = shader(asset,WAVE_MATH+f"""
+    surface = shader(asset,WAVE_MATH+MERIDIAN_FIELD+f"""
         float restore=smoothstep(.65,1.30,Grid.x);
         float4 result=Resolved+float4(0,Local.yz+restore*Fleet.yz,0);
         [branch] if (restore<=0 || Coast.x<=-8) return result;
         float4 wind={wave_terms(range(WIND_WAVE_COUNT), unresolved=True)};
         float swell=water.Swell(Coast.x);
-        result.xyz+=restore*float3(wind.w*swell,wind.yz*swell+wind.x*Coast.yz*water.SwellSlope(Coast.x));
+        float3 unresolved=float3(wind.w*swell,wind.yz*swell+wind.x*Coast.yz*water.SwellSlope(Coast.x));
+        float height=wind.x*swell;
         [branch] if (SeaScale>1.6 && Grid.x>{min(2*math.pi/math.hypot(k.x,k.y) for k in WAVE_VECTORS[WIND_WAVE_COUNT:])*.25:.6g}) {{
             float4 storm={wave_terms(range(WIND_WAVE_COUNT,WAVE_COUNT), unresolved=True)};
             float3 transfer=water.StormTransfer(p.x,p.y,Coast,SeaScale).xyz;
-            result.xyz+=restore*float3(storm.w*transfer.x,storm.yz*transfer.x+storm.x*transfer.yz);
+            unresolved+=float3(storm.w*transfer.x,storm.yz*transfer.x+storm.x*transfer.yz);
+            height+=storm.x*transfer.x;
         }}
+        MeridianField city;
+        float3 shelter;
+        city.Read(CityField,p,CityEnabled,shelter);
+        result.xyz+=restore*(shelter.x*unresolved+float3(0,height*shelter.yz));
         return result;
-        """,{**waves,"Coast":pixel_coast,"Footprint":pixel,"Grid":grid,"Resolved":resolved,"Local":local_film,"Fleet":distant_fleet},OUTPUT.CMOT_FLOAT4)
+        """,{**waves,**city_inputs,"Coast":pixel_coast,"Footprint":pixel,"Grid":grid,"Resolved":resolved,"Local":local_film,"Fleet":distant_fleet},OUTPUT.CMOT_FLOAT4)
     return surface, pixel_coast, offset, film, distant_fleet, {name:contacts[name] for name in ("NearWhalePrint","FarWhalePrint")}
 
 
@@ -1879,7 +2013,7 @@ def transparent_effect(name, alpha_code, luminosity, blend=unreal.BlendMode.BLEN
         # Each drop keeps one seed and a fall rate in the static vertex buffer.
         # Reconstruct its camera-relative streak without streaming a mesh per frame.
         rain_vectors = {key:expression(asset,unreal.MaterialExpressionVectorParameter,parameter_name="Rain"+key)
-                        for key in ("Eye","Travel","Drift","Right")}
+                        for key in ("Eye","Travel","Drift","Right","Roof","RoofSize")}
         rest = expression(asset,unreal.MaterialExpressionWorldPosition,
                           world_position_shader_offset=unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
         flight = expression(asset,unreal.MaterialExpressionTextureCoordinate,coordinate_index=1)
@@ -1894,6 +2028,7 @@ def transparent_effect(name, alpha_code, luminosity, blend=unreal.BlendMode.BLEN
             float shutter=min(.016+.024*Rain+.016*squall,(.065+.034*squall)*distanceCm/(length(Drift)*rate+.001));
             float3 corner=Right*((2*UV.x-1)*r*(.00060+.00017*squall)*rate) - Drift*(1-UV.y)*shutter*rate;
             float visibility=Rain*smoothstep(40,210,distanceCm)*(1-smoothstep(.58*r,r,distanceCm));
+            if (all(abs(Eye+local-Roof)<RoofSize)) visibility=0;
             return float4(local+corner-Seed,visibility);
             """,{**rain_vectors,"P":rest,"Flight":flight,"UV":uv,"Rain":(rain_vectors["Right"],"A")},
                        OUTPUT.CMOT_FLOAT4)
@@ -1959,6 +2094,7 @@ def display_smoke(name):
 
 def crab_material(kind, source):
     asset=material(f"M_Crab{kind}")
+    asset.set_editor_property("dithered_lod_transition", True)
     coat=expression(asset,unreal.MaterialExpressionTextureSample,
                     texture=import_texture(source,f"T_Crab{kind}Color","color"))
     paint=expression(asset,unreal.MaterialExpressionVertexColor)
@@ -2547,47 +2683,41 @@ def blue_whale_skin(source):
     return save(asset)
 
 
-def dolphin_skin(name, source, tint=None):
+def dolphin_skin(name, source):
     asset = material(name)
-    uv = expression(asset, unreal.MaterialExpressionTextureCoordinate)
+    uv = expression(asset, unreal.MaterialExpressionTextureCoordinate, coordinate_index=1)
     time = expression(asset, unreal.MaterialExpressionTime)
     phase = expression(asset, unreal.MaterialExpressionScalarParameter, parameter_name="SwimPhase",
                        use_custom_primitive_data=True, primitive_data_index=0)
-    if tint is None:
-        folder = source / "model_maps"
-        skin = texture_nodes(asset, {"color": import_texture(folder, "dolphin_skin_4k", "color"),
-                                    "roughness": import_texture(folder, "dolphin_rough_4k", "linear")})
-        world = expression(asset, unreal.MaterialExpressionWorldPosition)
-        space = unreal.MaterialPositionTransformSource
-        local = expression(asset,unreal.MaterialExpressionTransformPosition,
-                           transform_source_type=space.TRANSFORMPOSSOURCE_WORLD, transform_type=space.TRANSFORMPOSSOURCE_LOCAL)
-        link(world, local, "")
-        normal = expression(asset,unreal.MaterialExpressionPixelNormalWS)
-        pigment = shader(asset, """
-            // The flippers meet the pale belly but carry the dorsal pigment on top.
-            float fin = max(smoothstep(19.,39.,abs(P.y)),1.-smoothstep(-110.,-88.,P.x));
-            float dorsal = smoothstep(-.28,.72,N.z);
-            float3 cape = Skin*lerp(float3(.78,.81,.86),float3(.42,.49,.57),dorsal);
-            return lerp(cape,min(cape,float3(.024,.034,.046)),dorsal*fin);
-            """, {"Skin":skin["color"], "P":local, "N":normal}, OUTPUT.CMOT_FLOAT3)
-        assign(pigment, PROP.MP_BASE_COLOR)
-        # The opaque water pass shadows submerged geometry. Restore the diffuse
-        # irradiance filtered by depth; scale it by the skin's actual reflectance.
-        fill = shader(asset, """
-            float depth = max(0., -P.z);
-            float hemi = .30 + .70*saturate(.5+.5*N.z);
-            float3 transmission = exp(-Extinction*depth);
-            return Albedo * Sun * transmission * hemi * (.14+.085*Focus)
-                   * (1.-smoothstep(-18.,24.,P.z));
-            """, {"Albedo": pigment, "Sun": expression(asset,unreal.MaterialExpressionSkyAtmosphereLightIlluminanceOnGround),
-                  "P": world, "Focus": caustics(asset,world), "Extinction":number(asset,WATER_EXTINCTION_CM),
-                  "N": normal}, OUTPUT.CMOT_FLOAT3)
-        assign(fill, PROP.MP_EMISSIVE_COLOR)
-        assign(skin["roughness"], PROP.MP_ROUGHNESS, "R")
-    else:
-        assign(number(asset, tint), PROP.MP_BASE_COLOR)
-        assign(number(asset, .30), PROP.MP_ROUGHNESS)
-    assign(number(asset, .27), PROP.MP_SPECULAR)
+    skin = texture_nodes(asset, baked_maps(source, "BottlenoseDolphin"))
+    assign(skin["normal"], PROP.MP_NORMAL)
+    roughness = shader(asset, "return lerp(.44,.72,Map);", {"Map": (skin["roughness"], "G")}, OUTPUT.CMOT_FLOAT1)
+    assign(roughness, PROP.MP_ROUGHNESS)
+    world = expression(asset, unreal.MaterialExpressionWorldPosition)
+    normal = expression(asset, unreal.MaterialExpressionPixelNormalWS)
+    space = unreal.MaterialPositionTransformSource
+    local = expression(asset, unreal.MaterialExpressionTransformPosition,
+                       transform_source_type=space.TRANSFORMPOSSOURCE_WORLD,
+                       transform_type=space.TRANSFORMPOSSOURCE_LOCAL)
+    link(world, local, "")
+    pigment = shader(asset, """
+        float cape = smoothstep(-16.,31.,P.z);
+        return Albedo * lerp(float3(.84,.85,.86),float3(.40,.47,.55),cape);
+        """, {"Albedo": skin["color"], "P": local}, OUTPUT.CMOT_FLOAT3)
+    assign(pigment, PROP.MP_BASE_COLOR)
+    specular = shader(asset, "return lerp(.19,.035,smoothstep(0.,60.,max(0.,-P.z)));",
+                      {"P": world}, OUTPUT.CMOT_FLOAT1)
+    assign(specular, PROP.MP_SPECULAR)
+    # Restore diffuse light lost to the water surface using the same skin albedo.
+    fill = shader(asset, """
+        float depth = max(0., -P.z);
+        float hemi = .40 + .60*saturate(.5+.5*N.z);
+        return Albedo * Sun * exp(-Extinction*depth) * hemi * (.10+.065*Focus)
+               * (1.-smoothstep(-18.,24.,P.z));
+        """, {"Albedo": pigment, "Sun": expression(asset, unreal.MaterialExpressionSkyAtmosphereLightIlluminanceOnGround),
+              "P": world, "Focus": caustics(asset, world), "Extinction": number(asset, WATER_EXTINCTION_CM),
+              "N": normal}, OUTPUT.CMOT_FLOAT3)
+    assign(fill, PROP.MP_EMISSIVE_COLOR)
     bend = shader(asset, """
         float stroke = sin(T*7.65 + Phase - UV.x*4.0);
         return float3(0,0,stroke * 36 * pow(saturate(UV.x),2.6));
@@ -2693,9 +2823,6 @@ def create_materials(source):
         "warm": ("M_PierLamp", lambda name: simple(name, (.76,.38,.16), .24, emissive=(7,2.8,.54))),
         "foam": ("M_CoralWakeFoam", lambda _: wake_foam()),
         "dolphin_body": ("M_DolphinSkin", lambda name: dolphin_skin(name, source)),
-        "dolphin_white": ("M_DolphinBelly", lambda name: dolphin_skin(name, source)),
-        "dolphin_material": ("M_DolphinEye", lambda name: dolphin_skin(name, source, (.004,.006,.008))),
-        "dolphin_mouth": ("M_DolphinMouth", lambda name: dolphin_skin(name, source, (.024,.013,.016))),
         "rain": ("M_SquallRain", lambda name: transparent_effect(name, """
             float x=2*UV.x-1;
             return Contact*Strength*exp(-3*x*x)*sin(UV.y*3.14159)*lerp(.48,.81,1-UV.y);
@@ -2720,7 +2847,7 @@ def create_materials(source):
     instances = unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES
     for role in ("ground", "leaves", "bark", "canopy", "rock", "boulder", "volcano", "dune_grass", "sea_grass", "reef_coral"):
         asset = result[role]
-        required = (nanite, instances) if role in ("leaves", "bark", "canopy", "dune_grass", "sea_grass", "reef_coral") else (nanite,)
+        required = (nanite, instances) if role in ("ground", "boulder", "leaves", "bark", "canopy", "dune_grass", "sea_grass", "reef_coral") else (nanite,)
         missing = [usage for usage in required if not EDIT.has_material_usage(asset, usage)]
         if missing:
             for usage in missing:

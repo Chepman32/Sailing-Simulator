@@ -1,7 +1,10 @@
 #include "SailingTrial.h"
+#include "SailingIslandCoast.h"
+#include "SailingMegaIsland.h"
 #include "SailingMarineTraffic.h"
 #include "SailingCrabs.h"
 #include "SailingFinds.h"
+#include "SailingSeabed.h"
 #include "SailingEncounter.h"
 #include "SailingExplorer.h"
 #include "SailingJetSki.h"
@@ -60,6 +63,8 @@ constexpr double ChasePitch = -4.4;
 constexpr double ChaseYawOffset = -46.0;
 constexpr float CloseChaseCm = 3730;
 constexpr float WideChaseCm = 5040;
+constexpr float MaxLookPitch = 84.f;
+constexpr float MaxArmPitch = -2.f;
 
 UMaterialInterface* FindTrialMaterial(const TCHAR* Path)
 {
@@ -141,6 +146,7 @@ ASailingYachtPawn::ASailingYachtPawn()
 {
     MarineTraffic=CreateDefaultSubobject<USailingMarineTraffic>(TEXT("Marine traffic"));
     CoastalFinds = CreateDefaultSubobject<USailingFinds>(TEXT("Beach and seabed finds"));
+    Seabed = CreateDefaultSubobject<USailingSeabed>(TEXT("Seabed terrain"));
     ShoreCrabs=CreateDefaultSubobject<USailingCrabs>(TEXT("Littoral crabs"));
     PrimaryActorTick.bCanEverTick = true;
     PrimaryActorTick.TickGroup = TG_PostPhysics;
@@ -246,6 +252,11 @@ void ASailingYachtPawn::BeginPlay()
 {
     Super::BeginPlay();
     bCoralPass = GetWorld()->GetMapName().EndsWith(TEXT("CoralPass"));
+    if (bCoralPass && !Sailing::Meridian::CoastTexels().IsEmpty())
+    {
+        City=GetWorld()->SpawnActor<ASailingMegaIsland>(Sailing::Meridian::At(FVector2D::ZeroVector),FRotator::ZeroRotator);
+        if (City) City->Build();
+    }
     if (TActorIterator<ASailingSea> Sea{GetWorld()}; Sea) SurfaceForSampling=*Sea;
     auto Coast=MakeShared<Sailing::FShoreMap,ESPMode::ThreadSafe>(*GetWorld());
     {
@@ -281,6 +292,7 @@ void ASailingYachtPawn::BeginPlay()
     {
         ASailingJetSki::SpawnFleet(*this, JetSkiFleet);
         MarineTraffic->Launch(*this);
+        Seabed->Populate();
         ShoreCrabs->Populate();
     }
 }
@@ -288,8 +300,11 @@ void ASailingYachtPawn::BeginPlay()
 void ASailingYachtPawn::EndPlay(const EEndPlayReason::Type Reason)
 {
     if (Reason == EEndPlayReason::Destroyed)
+    {
         for (ASailingJetSki* Ski : JetSkiFleet)
             if (IsValid(Ski)) Ski->Destroy();
+        if (IsValid(City)) City->Destroy();
+    }
     JetSkiFleet.Reset();
     Super::EndPlay(Reason);
 }
@@ -317,6 +332,7 @@ void ASailingYachtPawn::SetRudder(double Value)
 
 void ASailingYachtPawn::SetEngineRunning(bool bRunning)
 {
+    if (bRunning && Helm.Mooring.Active()) return;
     if (bRunning && !Helm.bEngineOn && FMath::Abs(Helm.Throttle) <= 0.08)
     {
         SetThrottle(0.12);
@@ -326,6 +342,7 @@ void ASailingYachtPawn::SetEngineRunning(bool bRunning)
 
 void ASailingYachtPawn::DriveHelm(float DeltaSeconds, int32 Steering, int32 Throttle, int32 Ease)
 {
+    if (Helm.Mooring.Active()) return;
     constexpr double RudderRate = 6.5;
     constexpr double RudderCenteringRate = 8.0;
     if (Steering != 0)
@@ -377,6 +394,7 @@ void ASailingYachtPawn::ActivateView()
 TOptional<FVector> ASailingYachtPawn::FindTravelSpot(FVector2D PinM) const
 {
     const auto Mode = SkipperView->Mode();
+    if (Mode==ESkipperMode::RoadCar || Mode==ESkipperMode::SurveyCraft || Mode==ESkipperMode::Gangway || Mode==ESkipperMode::PierLadder) return {};
     const bool bWalking = Mode == ESkipperMode::Deck || Mode == ESkipperMode::Shore;
     const auto* Ski = SkipperView->MountedJetSki();
     const FVector2D Bow(GetActorForwardVector().GetSafeNormal2D());
@@ -436,6 +454,7 @@ bool ASailingYachtPawn::TravelTo(FVector ApprovedSpot)
     {
         const FRotator Heading(0,GetActorRotation().Yaw,0);
         if (!SetActorLocationAndRotation(*Spot+FVector(0,0,12),Heading,false,nullptr,ETeleportType::TeleportPhysics)) return false;
+        Helm.Mooring={};
         SetRudder(0);
         SetThrottle(0);
         Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
@@ -459,7 +478,11 @@ bool ASailingYachtPawn::TravelTo(FVector ApprovedSpot)
 
 void ASailingYachtPawn::ToggleExplorer()
 {
-    if (SkipperView->Away()) SkipperView->Return();
+    if (SkipperView->Away())
+    {
+        if (City) { City->RecallSurvey(*this); City->StopDriving(); }
+        SkipperView->Return();
+    }
     else
     {
         bCinematic = false;
@@ -469,8 +492,10 @@ void ASailingYachtPawn::ToggleExplorer()
         Helm.AnchorM = FVector2D(GetActorLocation()) * .01;
         Catamaran->SetCollisionResponseToAllChannels(ECR_Ignore);
         Catamaran->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+        Catamaran->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
         Catamaran->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-        SkipperView->Leave(*this);
+        if (Helm.Mooring.Active() && !Helm.Mooring.bReleasing) SkipperView->BoardAtHelm(*this);
+        else SkipperView->Leave(*this);
     }
     Helm.bHoveTo = SkipperView->Away();
     if (!Helm.bHoveTo) Catamaran->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -478,9 +503,38 @@ void ASailingYachtPawn::ToggleExplorer()
     ActivateView();
 }
 
+void ASailingYachtPawn::SecureMooring(int32 Berth)
+{
+    if (Helm.Mooring.Active()) return;
+    SetEngineRunning(false);
+    SetThrottle(0);
+    SetRudder(0);
+    Helm.Mooring.Berth=Berth;
+    Helm.Mooring.CenterM=Sailing::Meridian::BerthCenter(Berth);
+    Helm.Mooring.Bow=FVector2D(GetActorForwardVector().X>=0. ? 1. : -1.,0.);
+}
+
+void ASailingYachtPawn::ReleaseMooring()
+{
+    if (Helm.Mooring.Active() && !SkipperView->Away()) Helm.Mooring.bReleasing=true;
+}
+
 FVector ASailingYachtPawn::WorldFocus() const
 {
     return SkipperView->Away() ? SkipperView->GetComponentLocation() : GetActorLocation();
+}
+
+FVector ASailingYachtPawn::CoastalViewLocation() const
+{
+    const auto* Player = Cast<APlayerController>(GetController());
+    if (Player && Player->PlayerCameraManager && (!SkipperView->Away() || Player->GetViewTarget() != this))
+        return Player->PlayerCameraManager->GetCameraLocation();
+    return WorldFocus();
+}
+
+bool ASailingYachtPawn::HasDetailedHull() const
+{
+    return Catamaran->GetStaticMesh()!=nullptr;
 }
 
 double ASailingYachtPawn::DeckFloor(FVector Feet, double Top) const
@@ -503,11 +557,12 @@ bool ASailingYachtPawn::DeckWall(FVector From, FVector To) const
 {
     if (From.Equals(To, .01)) return false;
     const FTransform Pose = GetActorTransform();
-    const FVector Chest(0,0,85);
+    const FVector Chest(0,0,106.);
     FHitResult Hit;
-    return Catamaran->LineTraceComponent(Hit, Pose.TransformPosition(From + Chest),
-        Pose.TransformPosition(To + Chest + (To-From).GetSafeNormal2D()*19), FCollisionQueryParams(SCENE_QUERY_STAT(SailingCabin),true))
-        && FVector::DotProduct(Hit.ImpactNormal, Pose.GetUnitAxis(EAxis::Z)) < .65;
+    return Catamaran->SweepComponent(Hit,Pose.TransformPosition(From+Chest),Pose.TransformPosition(To+Chest),
+        Pose.GetRotation(),FCollisionShape::MakeCapsule(23.,63.),true) &&
+        FVector::DotProduct(Hit.ImpactNormal,Pose.GetUnitAxis(EAxis::Z))<.65 &&
+        FVector::DotProduct(Hit.Normal,Pose.TransformVectorNoScale(To-From))<0.;
 }
 
 void ASailingYachtPawn::CycleView()
@@ -549,7 +604,7 @@ void ASailingYachtPawn::OrbitView(FVector2D Pixels)
     float& Pitch = bCinematic ? CinematicPitch : ViewPitch;
     const float NewYaw = Yaw + FMath::RadiansToDegrees(Pixels.X * 0.0047);
     Yaw = bAtHelm ? FMath::Clamp(NewYaw, -83.f, 83.f) : FRotator::NormalizeAxis(NewYaw);
-    Pitch = FMath::Clamp<float>(Pitch - FMath::RadiansToDegrees(Pixels.Y * 0.0038), -62.f, bAtHelm ? 18.f : -2.f);
+    Pitch = FMath::Clamp<float>(Pitch - FMath::RadiansToDegrees(Pixels.Y * 0.0038), -62.f, MaxLookPitch);
 }
 
 void ASailingYachtPawn::ZoomView(double WheelDelta)
@@ -585,7 +640,8 @@ void ASailingYachtPawn::UpdateView(float DeltaSeconds)
     const float Wide = FMath::Clamp((ChaseArm->TargetArmLength - CloseChaseCm) / (WideChaseCm - CloseChaseCm), 0.f, 1.f);
     ChaseArm->TargetOffset.Z = FMath::Lerp(150.f, -28.f, Wide);
     ChaseCamera->SetFieldOfView(FMath::Lerp(61.f, 68.f, Wide));
-    const float Pitch = bCinematic ? CinematicPitch : ViewPitch - 1.6f * Wide;
+    const float Pitch = bCinematic ? FMath::Min(CinematicPitch, MaxArmPitch)
+                                  : FMath::Min(ViewPitch, MaxArmPitch) - 1.6f * Wide;
     const float Yaw = GetActorRotation().Yaw + (bCinematic ? CinematicYaw : ViewYaw);
     ChaseArm->SetWorldRotation(FRotator(Pitch, Yaw, 0));
 }
@@ -602,6 +658,9 @@ void ASailingYachtPawn::CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutView
         OutView.Location.Z = FloorCm;
         OutView.Rotation = (Aim-OutView.Location).Rotation();
     }
+    // Above the orbit limit, tilt the lens in place to keep the boom above the water.
+    const float LookPitch = bCinematic ? CinematicPitch : ViewPitch;
+    OutView.Rotation.Pitch += FMath::Max(0.f, LookPitch - MaxArmPitch);
     if (bCinematic)
     {
         const FVector Subject = GetActorLocation() + FVector(0, 0, 350);
@@ -618,6 +677,7 @@ void ASailingYachtPawn::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     if (!Controller) Helm = {};
+    Helm.Mooring.Advance(DeltaSeconds);
     if (bRefloatRequested.exchange(false)) RefloatIfGrounded();
     MarineTraffic->Advance(*this,SeaFrame().TimeS);
     ShoreCrabs->Advance(*this,DeltaSeconds);
@@ -651,7 +711,11 @@ void ASailingYachtPawn::Tick(float DeltaSeconds)
     Jib->SetRelativeScale3D(FVector(SailSpan,-LeewardSide*SailSpan,SailSpan));
     for (ASailingJetSki* Ski : JetSkiFleet)
         if (IsValid(Ski)) Ski->Advance(*this, DeltaSeconds);
-    if (SkipperView->Away()) SkipperView->Advance(*this, DeltaSeconds);
+    if (City) City->Advance(*this,DeltaSeconds);
+    if (SkipperView->Away())
+    {
+        if (!City || (!City->Driving() && !City->Surveying())) SkipperView->Advance(*this, DeltaSeconds);
+    }
     else UpdateView(DeltaSeconds);
 }
 
@@ -931,6 +995,22 @@ void ASailingSea::UpdateChannelBuoys(const ASailingYachtPawn& Yacht, float Delta
 void ASailingSea::BindSurfProfile()
 {
     if (!Water) return;
+    if (!CityCoastField && GetWorld() && GetWorld()->GetMapName().EndsWith(TEXT("CoralPass")))
+    {
+        const auto Field=Sailing::Meridian::CoastTexels();
+        if (!Field.IsEmpty())
+        {
+            constexpr int32 Width=Sailing::Meridian::FieldWidth;
+            const TConstArrayView64<uint8> Bytes(reinterpret_cast<const uint8*>(Field.GetData()),Field.Num()*sizeof(FFloat16Color));
+            CityCoastField=UTexture2D::CreateTransient(Width,Width,PF_FloatRGBA,NAME_None,Bytes);
+            CityCoastField->SRGB=false;
+            CityCoastField->NeverStream=true;
+            CityCoastField->Filter=TF_Bilinear;
+            CityCoastField->UpdateResource();
+        }
+    }
+    if (CityCoastField) Water->SetTextureParameterValue(TEXT("MeridianCoast"),CityCoastField);
+    Water->SetScalarParameterValue(TEXT("MeridianEnabled"),CityCoastField ? 1.f : 0.f);
     if (!SurfProfile)
     {
         const auto Table=Sailing::SurfProfileTexels();
@@ -1248,6 +1328,20 @@ void ASailingDolphinPod::Tick(float DeltaSeconds)
         Dolphin->SetWorldLocationAndRotation(Position, FRotator(-6.8 * FMath::Cos(Phase), Yaw, 4 * FMath::Sin(Phase * 1.9)));
     }
     bSwimming = true;
+}
+
+ASailingJetSki* ASailingYachtPawn::RegisterHarbourLaunch(UStaticMesh* Model,FVector2D BerthM)
+{
+    auto* Launch=ASailingJetSki::SpawnHarbourLaunch(*this,Model,BerthM);
+    if (Launch) JetSkiFleet.Add(Launch);
+    return Launch;
+}
+
+ASailingJetSki* ASailingYachtPawn::RegisterExpedition(FVector2D Position,double Heading)
+{
+    auto* Ship=ASailingJetSki::SpawnExpedition(*this,Position,Heading);
+    if (Ship) JetSkiFleet.Add(Ship);
+    return Ship;
 }
 
 ASailingTrialMode::ASailingTrialMode()

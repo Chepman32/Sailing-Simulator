@@ -20,6 +20,7 @@
 #include "Misc/Parse.h"
 #include "ProceduralMeshComponent.h"
 #include "SailingExplorer.h"
+#include "SailingMegaIsland.h"
 #include "SailingTrial.h"
 #include "UnrealClient.h"
 #include "UObject/ConstructorHelpers.h"
@@ -49,6 +50,7 @@ constexpr FWeather Conditions[] = {
     { TEXT("Golden hour"), 11, 3, 65000, 0, 1.04f, 0.0027f, 2.75f, -0.15f, 0.012f, 1.05f, 0 },
     { TEXT("Squall"), 19, -28, 3800, 0, 0.60f, 0.0135f, 2.4f, 0.13f, 0.030f, 2.43f, 1 },
     { TEXT("Moonlight"), -13, 25, 0, .65f, 0.38f, 0.0031f, 1.8f, -0.28f, 0.010f, 0.70f, 0 },
+    { TEXT("Twilight"), -4.6f, 27, 15500, .38f, .88f, .0025f, 1.35f, -.31f, .006f, .82f, 0 },
 };
 
 struct FClimate
@@ -107,6 +109,19 @@ ASailingWeather::ASailingWeather()
     static ConstructorHelpers::FObjectFinder<UStaticMesh> StuntModel(TEXT("/Game/Coastal/Meshes/SM_StuntPlane.SM_StuntPlane"));
     StuntPlane=Aircraft(TEXT("Aerobatic plane"),StuntModel.Object);
     StuntPlane->SetVisibility(false);
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Lens(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Red(TEXT("/Game/MegaIsland/Materials/M_LightRed"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Green(TEXT("/Game/MegaIsland/Materials/M_LightGreen"));
+    PortWingLight=Aircraft(TEXT("Port wingtip"),Lens.Object);
+    StarboardWingLight=Aircraft(TEXT("Starboard wingtip"),Lens.Object);
+    PortWingLight->SetMaterial(0,Red.Object);
+    StarboardWingLight->SetMaterial(0,Green.Object);
+    for (auto* Tip : {PortWingLight.Get(),StarboardWingLight.Get()})
+    {
+        Tip->SetRelativeScale3D({.19,.13,.11});
+        Tip->SetVisibility(false);
+        Tip->SetCastShadow(false);
+    }
     TowBanner=Effect(TEXT("Tow banner"));
     DisplaySmoke=Effect(TEXT("Aerobatic smoke"));
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Cloth(TEXT("/Game/Coastal/Materials/M_FlightBanner.M_FlightBanner"));
@@ -183,6 +198,7 @@ void ASailingWeather::BeginPlay()
         if (StartingWeather.Equals(TEXT("golden"), ESearchCase::IgnoreCase)) SelectCondition(1);
         if (StartingWeather.Equals(TEXT("squall"), ESearchCase::IgnoreCase)) SelectCondition(2);
         if (StartingWeather.Equals(TEXT("night"), ESearchCase::IgnoreCase)) SelectCondition(3);
+        if (StartingWeather.Equals(TEXT("twilight"), ESearchCase::IgnoreCase)) SelectCondition(4);
         for (int32 I=0; I<UE_ARRAY_COUNT(Climates); ++I)
             if (StartingWeather.Equals(Climates[I].Name, ESearchCase::IgnoreCase))
                 SelectWeather(I == 7 ? CalmChoice : I);
@@ -242,13 +258,13 @@ const TCHAR* ASailingWeather::ClimateName() const { return Climates[Climate].Nam
 void ASailingWeather::SelectCondition(int32 Index)
 {
     if (Index<0 || Index>=UE_ARRAY_COUNT(Conditions)) return;
-    SelectLighting(Index==3 ? 2 : (Index==1 ? 1 : 0));
+    SelectLighting(Index==4 ? 4 : Index==3 ? 2 : Index==1 ? 1 : 0);
     SelectWeather(Index==2 ? 5 : 0);
 }
 
 void ASailingWeather::SelectLighting(int32 Choice)
 {
-    if (Choice<0 || Choice>3) return;
+    if (Choice<0 || Choice>4) return;
     bAutoTime = Choice==3;
     if (!bAutoTime) Condition = Choice==2 ? 3 : Choice;
     NextLighting = GetWorld()->GetTimeSeconds()+90;
@@ -273,7 +289,7 @@ void ASailingWeather::Tick(float DeltaSeconds)
     const float Time = GetWorld()->GetTimeSeconds();
     if (bAutoTime && Time>=NextLighting)
     {
-        Condition = Condition==0 ? 1 : (Condition==1 ? 3 : 0);
+        Condition = Condition==0 ? 1 : Condition==1 ? 4 : Condition==4 ? 3 : 0;
         NextLighting=Time+90;
         bAtmosphereDirty=true;
     }
@@ -285,17 +301,35 @@ void ASailingWeather::Tick(float DeltaSeconds)
         bAtmosphereDirty=true;
     }
     const FVector Eye = Player->PlayerCameraManager->GetCameraLocation();
+    ASailingYachtPawn* Yacht = Cast<ASailingYachtPawn>(Player->GetPawn());
+    bool bUrban = false;
+    if (Yacht && Yacht->Meridian() && GraphicsQuality>0 && OriginalCascades!=INDEX_NONE)
+    {
+        const FVector2D City = Sailing::Meridian::LocalXY(Eye);
+        if (FMath::Abs(City.X)<625. && City.Y>-460. && City.Y<390.)
+        {
+            const double Ground = Sailing::Meridian::SampleCoast(FVector2D(Eye)*.01).GroundM;
+            const double Height = Eye.Z*.01-Ground;
+            bUrban = Ground>(bUrbanShadows ? 1.15 : 1.65) && Height>-.3 && Height<(bUrbanShadows ? 30. : 25.);
+        }
+    }
+    if (bUrban!=bUrbanShadows)
+    {
+        bUrbanShadows=bUrban;
+        UpdateSunShadows();
+    }
     UpdateAircraft(Time,Eye);
     const FRotator View = Player->PlayerCameraManager->GetCameraRotation();
     const FVector Forward = View.Vector().GetSafeNormal2D();
     const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
     const float BlendRate = 1.0f - FMath::Exp(-DeltaSeconds * 0.72f);
+    const float LightBlend = bAutoTime ? 1.f-FMath::Exp(-DeltaSeconds*.14f) : BlendRate;
     if (bAtmosphereDirty)
     {
         for (int32 I = 0; I < UE_ARRAY_COUNT(Conditions); ++I)
         {
             const float Target = I == Condition ? 1.0f : 0.0f;
-            Strengths[I] = FMath::Lerp(Strengths[I], Target, BlendRate);
+            Strengths[I] = FMath::Lerp(Strengths[I], Target, LightBlend);
             if (FMath::IsNearlyEqual(Strengths[I], Target, 0.0005f)) Strengths[I] = Target;
         }
         for (int32 I = 0; I < UE_ARRAY_COUNT(Climates); ++I)
@@ -319,6 +353,7 @@ void ASailingWeather::Tick(float DeltaSeconds)
         return Sum;
     };
     const float RainStrength = ClimateValue(&FClimate::Rain);
+    RainRate=RainStrength;
     const float StormSky = ClimateValue(&FClimate::StormSky);
     const float SunLux = Value(&FWeather::SunLux)*ClimateValue(&FClimate::Sun);
     const float MoonLux = Value(&FWeather::MoonLux)*ClimateValue(&FClimate::Sky);
@@ -384,7 +419,7 @@ void ASailingWeather::Tick(float DeltaSeconds)
         if (Optics)
         {
             const float Noon = Strengths[0] * FMath::SmoothStep(32000.f, 82500.f, SunLux);
-            Optics->Settings.AutoExposureBias = .13f - 1.35f*Strengths[3] - .16f*Noon - .24f*Strengths[1] - .37f*StormSky;
+            Optics->Settings.AutoExposureBias = .13f - 1.35f*Strengths[3] - .32f*Strengths[4] - .16f*Noon - .24f*Strengths[1] - .37f*StormSky;
             Optics->Settings.bOverride_ColorGainHighlights = true;
             // The pale foam and reflected overcast take their colour from the
             // cool skylight once the warm solar disc disappears behind rain.
@@ -406,7 +441,7 @@ void ASailingWeather::Tick(float DeltaSeconds)
         if (DistantSky)
         {
             DistantSky->SetVectorParameterValue(TEXT("TimeOfDayWeights"), FLinearColor(Strengths[0]*(1-StormSky),
-                Strengths[1]*(1-StormSky), (Strengths[0]+Strengths[1])*StormSky));
+                (Strengths[1]+.005f*Strengths[4])*(1-StormSky), (Strengths[0]+Strengths[1])*StormSky));
         }
     }
     if (Sky && (bAtmosphereDirty || Flash != PreviousFlash))
@@ -415,7 +450,6 @@ void ASailingWeather::Tick(float DeltaSeconds)
         Sky->GetLightComponent()->SetIntensity(Value(&FWeather::SkyIntensity)*ClimateValue(&FClimate::Sky)*(SkyFill + Flash * 2.45f));
     }
     PreviousFlash = Flash;
-    ASailingYachtPawn* Yacht = Cast<ASailingYachtPawn>(Player->GetPawn());
     // Dive optics follow the active camera, including the fixed water replays.
     const float Depth = !Yacht ? 0.f : Player->GetViewTarget() == Yacht ? Yacht->Explorer().DepthM()
         : Eye.Z < 350. ? Yacht->SurfaceHeightM(FVector2D(Eye)*.01) - Eye.Z*.01 : 0.f;
@@ -475,7 +509,7 @@ void ASailingWeather::Tick(float DeltaSeconds)
         const float TargetScale = ClimateValue(&FClimate::Waves) + ClimateMix[0]*(Value(&FWeather::SeaScale)-1.f);
         SeaScale = Sailing::AdvanceSeaScale(SeaScale,TargetScale,DeltaSeconds);
         Yacht->SetSeaScale(SeaScale);
-        Yacht->SetDeckLights(Strengths[3]+StormSky*.15f);
+        Yacht->SetDeckLights(NightWeight()+StormSky*.15f);
         const float DryingTime = RainStrength > SurfaceWetness ? 4.f : 38.f;
         SurfaceWetness = FMath::Lerp(SurfaceWetness,RainStrength,1.f-FMath::Exp(-DeltaSeconds/DryingTime));
         const float Film = FMath::RoundToFloat(SurfaceWetness*100.f)*.01f;
@@ -494,6 +528,18 @@ void ASailingWeather::Tick(float DeltaSeconds)
             const FVector FeetM = Explorer.ShoreFooting()*.01;
             Parameters->SetVectorParameterValue(TEXT("Walker"),bWalking
                 ? FLinearColor(FeetM.X,FeetM.Y,FeetM.Z,1.f) : FLinearColor(0,0,0,0));
+        }
+        if (RainStrength>.02f && RainInstance && Yacht->Meridian())
+        {
+            const FBox Shelter=Yacht->Meridian()->NearestRainShelter(Eye);
+            if (Shelter!=LastRainShelter)
+            {
+                const FVector Center=Shelter.IsValid ? Shelter.GetCenter() : FVector::ZeroVector;
+                const FVector Half=Shelter.IsValid ? Shelter.GetExtent() : FVector(-1.);
+                RainInstance->SetVectorParameterValue(TEXT("RainRoof"),FLinearColor(Center.X,Center.Y,Center.Z));
+                RainInstance->SetVectorParameterValue(TEXT("RainRoofSize"),FLinearColor(Half.X,Half.Y,Half.Z));
+                LastRainShelter=Shelter;
+            }
         }
         UpdateRain(RainStrength*(1-Immersion),DeltaSeconds,Eye,Right,Wind);
     }
@@ -514,9 +560,36 @@ void ASailingWeather::Tick(float DeltaSeconds)
     }
 }
 
-void ASailingWeather::SetGraphicsQuality(int32 Level)
+void ASailingWeather::UpdateSunShadows()
+{
+    if (!Sun) return;
+    auto* Light = Sun->FindComponentByClass<UDirectionalLightComponent>();
+    const bool bUltra = GraphicsQuality==3;
+    const bool bUrban = bUrbanShadows && GraphicsQuality>0;
+    const bool bCityDetail = bUrban && GraphicsQuality>=2;
+    const int32 Cascades = bFastShadows ? 2 : bUltra ? 4 : OriginalCascades;
+    const float Distance = bFastShadows ? 21000.f : bUltra ? 65000.f : OriginalCascadeDistance;
+    Light->SetDynamicShadowCascades(bCityDetail && !bFastShadows ? FMath::Max(Cascades,3) : Cascades);
+    Light->SetDynamicShadowDistanceMovableLight(bCityDetail && bUltra && !bFastShadows ? 42000.f : Distance);
+    Light->SetCascadeDistributionExponent(bCityDetail ? FMath::Max(OriginalDistribution,3.35f) : OriginalDistribution);
+    Light->SetCascadeTransitionFraction(bCityDetail ? .20f : OriginalTransition);
+    Light->SetUseRayTracedDistanceFieldShadows(bUltra || bCityDetail || bOriginalFieldShadows);
+    Light->DistanceFieldShadowDistance=bUltra ? 210000.f : bCityDetail ? 140000.f : OriginalFieldDistance;
+    Light->SetShadowBias(bUrban ? .30f : OriginalShadowBias);
+    Light->SetShadowSlopeBias(bUrban ? .46f : OriginalShadowSlopeBias);
+    // Short traces fill the gap under feet, kerbs and railings on dry streets.
+    // Water and underwater views use the projected shadow maps.
+    Light->ContactShadowLengthInWS=true;
+    Light->ContactShadowLength=bUrban ? (bCityDetail ? 28.f : 15.f) : 0.f;
+    Light->ContactShadowCastingIntensity=.72f;
+    Light->ContactShadowNonCastingIntensity=.08f;
+    Light->MarkRenderStateDirty();
+}
+
+void ASailingWeather::SetGraphicsQuality(int32 Level, bool bTarget60)
 {
     GraphicsQuality = Level;
+    bFastShadows = bTarget60;
     if (Level < 2)
         for (int32 I=0; I<ShorePuffCount; ++I) SprayPuffs[FirstShorePuff+I].Born=-10.f;
     const bool bDetailed = Level >= 2;
@@ -525,6 +598,18 @@ void ASailingWeather::SetGraphicsQuality(int32 Level)
     {
         auto* Light = Sun->FindComponentByClass<UDirectionalLightComponent>();
         Light->SetCastVolumetricShadow(bDetailed);
+        if (OriginalCascades == INDEX_NONE)
+        {
+            OriginalCascades = Light->DynamicShadowCascades;
+            OriginalCascadeDistance = Light->DynamicShadowDistanceMovableLight;
+            OriginalFieldDistance = Light->DistanceFieldShadowDistance;
+            bOriginalFieldShadows = Light->bUseRayTracedDistanceFieldShadows;
+            OriginalDistribution = Light->CascadeDistributionExponent;
+            OriginalTransition = Light->CascadeTransitionFraction;
+            OriginalShadowBias = Light->ShadowBias;
+            OriginalShadowSlopeBias = Light->ShadowSlopeBias;
+        }
+        UpdateSunShadows();
         Light->SetOcclusionDepthRange(bUltra ? 62000.f : 42000.f);
         Light->SetOcclusionMaskDarkness(bUltra ? .24f : .42f);
         Light->SetBloomScale(bUltra ? .29f : .18f);
@@ -532,12 +617,6 @@ void ASailingWeather::SetGraphicsQuality(int32 Level)
         Light->CloudShadowStrength = bUltra ? .94f : bDetailed ? .87f : .78f;
         Light->CloudShadowOnSurfaceStrength = bDetailed ? .88f : .78f;
         Light->CloudShadowExtent = bDetailed ? 5.f : 10.f;
-        Light->ContactShadowLengthInWS = true;
-        // Screen-space contact rays hit the water prepass above the refracted bed.
-        // The directional shadow map already resolves rocks, boats and foliage.
-        Light->ContactShadowLength = 0.f;
-        Light->ContactShadowCastingIntensity = .72f;
-        Light->ContactShadowNonCastingIntensity = .18f;
         Light->MarkRenderStateDirty();
     }
     if (Sky) Sky->GetLightComponent()->SetVolumetricScatteringIntensity(bUltra ? .56f : bDetailed ? .68f : 1.f);
@@ -549,23 +628,29 @@ void ASailingWeather::SetGraphicsQuality(int32 Level)
         Settings.bOverride_LensFlareThreshold = true;
         Settings.LensFlareThreshold = 3.5f;
         Settings.bOverride_SceneFringeIntensity = true;
-        Settings.SceneFringeIntensity = bUltra ? .35f : bDetailed ? .18f : 0.f;
+        Settings.SceneFringeIntensity = bUltra ? 0.f : bDetailed ? .18f : 0.f;
         Settings.bOverride_ChromaticAberrationStartOffset = true;
         Settings.ChromaticAberrationStartOffset = .68f;
         Settings.bOverride_MotionBlurAmount = true;
-        Settings.MotionBlurAmount = bUltra ? .23f : bDetailed ? .16f : Level == 1 ? .07f : 0.f;
+        Settings.MotionBlurAmount = bUltra ? 0.f : bDetailed ? .16f : Level == 1 ? .07f : 0.f;
         Settings.bOverride_MotionBlurMax = true;
         Settings.MotionBlurMax = 2.5f;
         Settings.bOverride_DepthOfFieldFstop = true;
         Settings.DepthOfFieldFstop = bUltra ? 2.2f : bDetailed ? 3.2f : 5.6f;
         Settings.bOverride_AmbientOcclusionIntensity = true;
         Settings.AmbientOcclusionIntensity = bDetailed ? .65f : Level == 1 ? .45f : 0.f;
+        Settings.bOverride_LumenSceneViewDistance = bUltra;
+        Settings.LumenSceneViewDistance = 150000.f;
+        Settings.bOverride_LumenMaxTraceDistance = bUltra;
+        Settings.LumenMaxTraceDistance = 150000.f;
+        Settings.bOverride_LumenSceneDetail = bUltra;
+        Settings.LumenSceneDetail = bTarget60 ? 1.f : 1.75f;
         Settings.bOverride_LumenSceneLightingQuality = true;
         Settings.LumenSceneLightingQuality = bUltra ? 1.10f : 1.f;
         Settings.bOverride_LumenFinalGatherQuality = true;
-        Settings.LumenFinalGatherQuality = 1.f;
+        Settings.LumenFinalGatherQuality = bUltra && !bTarget60 ? 1.5f : 1.f;
         Settings.bOverride_LumenReflectionQuality = true;
-        Settings.LumenReflectionQuality = bUltra ? 1.10f : 1.f;
+        Settings.LumenReflectionQuality = bUltra && !bTarget60 ? 2.f : 1.f;
         Settings.bOverride_ScreenSpaceReflectionQuality = bDetailed;
         Settings.ScreenSpaceReflectionQuality = bUltra ? 85.f : 68.f;
         Settings.bOverride_LocalExposureHighlightContrastScale = bDetailed;

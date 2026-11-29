@@ -16,6 +16,8 @@ ASailingDiveBuoy::ASailingDiveBuoy()
     Float->SetStaticMesh(Model.Object);
     if (Model.Object) Float->SetRelativeScale3D(FVector(115. / FMath::Max(1., Model.Object->GetBoundingBox().GetSize().Z)));
 }
+const FBoxSphereBounds& ASailingDiveBuoy::MarkerBounds() const { return Float->Bounds; }
+
 void ASailingDiveBuoy::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);

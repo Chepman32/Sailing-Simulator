@@ -37,7 +37,7 @@ struct FSailingChart
     bool bFollowing = true;
 
 private:
-    struct FIsland { FString Name; FVector2D Center; TArray<FVector2D> Coast, Shoal; };
+    struct FIsland { FString Name; FVector2D Center; TArray<FVector2D> Coast, Shoal; TArray<FIntVector> Faces; };
     struct FMark { FString Name; FVector2D Position; };
     bool bSurveyed = false;
     void RefreshArrivalAt(FVector2D Pin, const ASailingYachtPawn& Yacht);

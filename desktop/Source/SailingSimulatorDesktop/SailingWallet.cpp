@@ -9,13 +9,40 @@ USailingWallet::USailingWallet()
 void USailingWallet::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
-    GConfig->GetInt(TEXT("Sailing.Testing"), TEXT("StartingCoins"), Coins, GGameIni);
-    Coins = FMath::Max(0, Coins);
+    int32 Starting=0;
+    GConfig->GetInt(TEXT("Sailing.Testing"), TEXT("StartingCoins"), Starting, GGameIni);
+    Coins = FMath::Max(0, Starting);
 }
 bool USailingWallet::Spend(int32 Price)
 {
     if (Price <= 0 || Coins < Price) return false;
     Coins -= Price;
+    return true;
+}
+bool USailingWallet::Credit(int64 Amount)
+{
+    if (Amount<=0 || Coins>MAX_int64-Amount) return false;
+    Coins+=Amount;
+    return true;
+}
+
+void USailingWallet::ReadSnapshot(TArray<int32>& Cargo) const
+{
+    Cargo.Reset(2*(SlotCount-GearCount));
+    for (int32 I=GearCount; I<SlotCount; ++I) Cargo.Append({int32(Hold[I].Item),Hold[I].Count});
+}
+
+bool USailingWallet::RestoreSnapshot(int64 Balance,TConstArrayView<int32> Cargo)
+{
+    if (Balance<0 || Cargo.Num()!=2*(SlotCount-GearCount)) return false;
+    for (int32 I=0; I<Cargo.Num(); I+=2)
+    {
+        const int32 Count=Cargo[I+1], Item=Cargo[I];
+        if (Count<0 || Count>StackLimit || (Count>0 && (Item<GearCount || Item>=int32(EItem::None)))) return false;
+    }
+    for (int32 I=0; I<Cargo.Num(); I+=2)
+        Hold[GearCount+I/2]=Cargo[I+1]>0 ? FStack{EItem(Cargo[I]),Cargo[I+1]} : FStack{};
+    Coins=Balance;
     return true;
 }
 int32 USailingWallet::Occupied() const
@@ -88,10 +115,9 @@ int32 USailingWallet::Sell(int32 I, bool bWholeStack)
     if (I < GearCount || I >= SlotCount || Hold[I].Count == 0) return 0;
     const int32 Units = bWholeStack ? Hold[I].Count : 1;
     const int32 Value = Units * Get(Hold[I].Item).Sell;
-    if (Value <= 0 || Coins > MAX_int32 - Value) return 0;
+    if (!Credit(Value)) return 0;
     Hold[I].Count -= Units;
     if (Hold[I].Count == 0) Hold[I] = {};
-    Coins += Value;
     return Value;
 }
 bool USailingWallet::CanTravel() const { return Coins >= TravelFare || Find(EItem::Ticket) != INDEX_NONE; }

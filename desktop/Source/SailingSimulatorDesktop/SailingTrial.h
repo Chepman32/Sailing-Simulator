@@ -19,6 +19,7 @@ class UMaterialInstanceDynamic;
 class UPointLightComponent;
 class UProceduralMeshComponent;
 class USpringArmComponent;
+class UStaticMesh;
 class UStaticMeshComponent;
 class AStaticMeshActor;
 class ASailingWeather;
@@ -29,7 +30,9 @@ class USailingEntryBubbles;
 class USailingMarineTraffic;
 class USailingCrabs;
 class USailingFinds;
+class USailingSeabed;
 class ASailingSea;
+class ASailingMegaIsland;
 
 enum class EYachtView : uint8 { Chase, Helm, Orbit, Drone };
 
@@ -58,6 +61,9 @@ public:
     USailingCrabs& Crabs() const { return *ShoreCrabs; }
     USailingFinds& Finds() const { return *CoastalFinds; }
     bool HasCoralCoast() const { return bCoralPass; }
+    ASailingMegaIsland* Meridian() const { return City.Get(); }
+    void SecureMooring(int32 Berth);
+    void ReleaseMooring();
     const Sailing::FShoreMap* ShoreGeometry() const { return ShoreMap.Get(); }
     double SurfaceHeightM(FVector2D XYm) const;
     double RenderedSurfaceHeightM(FVector2D XYm) const { return RenderedSurfaceHeightM(XYm,SeaFrame()); }
@@ -74,7 +80,7 @@ public:
     Sailing::FSail ReadSail() const;
     void DriveHelm(float DeltaSeconds, int32 Steering, int32 Throttle, int32 Ease);
     void SetRudder(double Value);
-    void SetThrottle(double Value) { Helm.Throttle = FMath::Clamp(Value, -1.0, 1.0); }
+    void SetThrottle(double Value) { Helm.Throttle = Helm.Mooring.Active() ? 0. : FMath::Clamp(Value, -1.0, 1.0); }
     void SetEngineRunning(bool bRunning);
     void ResumeAutoTrim() { Helm.bAutoTrim = true; }
     void CycleView();
@@ -88,13 +94,17 @@ public:
     const TCHAR* ViewName() const;
     USailingExplorer& Explorer() const { return *SkipperView; }
     TConstArrayView<TObjectPtr<ASailingJetSki>> JetSkis() const { return JetSkiFleet; }
+    ASailingJetSki* RegisterHarbourLaunch(UStaticMesh* Model,FVector2D BerthM);
+    ASailingJetSki* RegisterExpedition(FVector2D Position,double Heading);
     USailingEntryBubbles& EntryBubbles() const { return *Bubbles; }
     void ToggleExplorer();
     TOptional<FVector> FindTravelSpot(FVector2D PinM) const;
     bool TravelTo(FVector ApprovedSpot);
     uint32 TravelSequence() const { return TravelSerial; }
     FVector WorldFocus() const;
+    FVector CoastalViewLocation() const;
     double DeckFloor(FVector LocalFeet, double Top) const;
+    bool HasDetailedHull() const;
     bool DeckWall(FVector From, FVector To) const;
 
 private:
@@ -119,6 +129,8 @@ private:
     UPROPERTY() TObjectPtr<USailingMarineTraffic> MarineTraffic;
     UPROPERTY() TObjectPtr<USailingCrabs> ShoreCrabs;
     UPROPERTY() TObjectPtr<USailingFinds> CoastalFinds;
+    UPROPERTY() TObjectPtr<USailingSeabed> Seabed;
+    UPROPERTY() TObjectPtr<ASailingMegaIsland> City;
     Sailing::FTrafficWater PhysicsTraffic;
     Sailing::FHelm Helm;
     FCriticalSection HelmMutex;
@@ -185,6 +197,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Shore;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> TidalStone;
     UPROPERTY(Transient) TObjectPtr<UTexture2D> SurfProfile;
+    UPROPERTY(Transient) TObjectPtr<UTexture2D> CityCoastField;
     UPROPERTY(Transient) TObjectPtr<UTexture2D> RockFlow;
     UPROPERTY(Transient) TObjectPtr<UTexture2D> RockWash;
     uint32 SentWakeRevision = MAX_uint32;

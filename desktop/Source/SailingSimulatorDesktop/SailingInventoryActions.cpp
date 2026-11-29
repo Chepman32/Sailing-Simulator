@@ -1,10 +1,13 @@
 #include "SailingPlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "SailingDiveBuoy.h"
 #include "SailingExplorer.h"
+#include "SailingMegaIsland.h"
 #include "SailingLocalization.h"
+#include "SailingPickup.h"
 #include "SailingTrial.h"
 #include "SailingWallet.h"
 #include "Widgets/Input/SButton.h"
@@ -30,7 +33,8 @@ void ASailingPlayerController::SelectInventorySlot(int32 I)
 }
 bool ASailingPlayerController::AtHarbour(const ASailingYachtPawn& Yacht) const
 {
-    return Yacht.HasCoralCoast() && AtQuay(Yacht.WorldFocus());
+    return Yacht.HasCoralCoast() && (AtQuay(Yacht.WorldFocus()) ||
+        (Yacht.Meridian() && Yacht.Meridian()->AtService(Yacht.WorldFocus())));
 }
 bool ASailingPlayerController::CanActivateInventory(const ASailingYachtPawn& Yacht) const
 {
@@ -82,11 +86,24 @@ void ASailingPlayerController::SellSelection(bool bStack)
     const int32 Paid = GetGameInstance()->GetSubsystem<USailingWallet>()->Sell(HoldSelection, bStack);
     if (Paid) Notice(InventoryLoc::Format(TEXT("Sale +{0}"), {Paid}));
 }
+ASailingDiveBuoy* ASailingPlayerController::AimedMarker(const ASailingYachtPawn& Yacht) const
+{
+    const auto& Explorer = Yacht.Explorer();
+    if (Explorer.DepthM() > 2.f || !PlayerCameraManager) return nullptr;
+    auto* Marker = Chart.NearbyBuoy(Yacht);
+    if (!Marker) return nullptr;
+    FVector Eye;
+    FRotator Rotation;
+    PlayerCameraManager->GetCameraViewPoint(Eye, Rotation);
+    const Sailing::FPickupAim Aim{Eye, Rotation.Vector(), Yacht.WorldFocus()};
+    const FBoxSphereBounds& Bounds = Marker->MarkerBounds();
+    return Aim.AlignmentTo(*GetWorld(), Bounds.Origin, Bounds.SphereRadius, 650.) > 0. ? Marker : nullptr;
+}
+
 void ASailingPlayerController::RecoverMarker(ASailingYachtPawn& Yacht)
 {
-    if (IsPaused() || Yacht.Explorer().DepthM() > 2.f) return;
-    auto* Marker = Chart.NearbyBuoy(Yacht);
-    if (Marker && GetGameInstance()->GetSubsystem<USailingWallet>()->Add(EItem::Buoy))
+    if (IsPaused()) return;
+    if (auto* Marker = AimedMarker(Yacht); Marker && GetGameInstance()->GetSubsystem<USailingWallet>()->Add(EItem::Buoy))
     {
         Chart.RecoverBuoy(*Marker);
         Notice(InventoryLoc::String(TEXT("Buoy recovered")));

@@ -7,7 +7,7 @@ repository="$(cd "$desktop/.." && pwd -P)"
 project_name=SailingSimulatorDesktop
 project="$desktop/$project_name.uproject"
 builds="$desktop/Saved/Builds"
-dmg="$builds/Sailing-Simulator-Pro-macOS-arm64.dmg"
+dmg="${SAILING_DMG_PATH:-$builds/Sailing-Simulator-Pro-macOS-arm64.dmg}"
 bundle="Sailing Simulator Pro.app"
 destination="/Applications/$bundle"
 
@@ -52,13 +52,13 @@ build_dmg() (
   payload="$work/image"
 
   compile_editor
-  "$ue/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun -project="$project" -platform=Mac \
+  "$ue/Engine/Build/BatchFiles/RunUAT.sh" -WaitForUATMutex BuildCookRun -project="$project" -platform=Mac \
     -clientconfig=Shipping -build -cook -iterativecooking -stage -pak -iostore -package -archive \
     -archivedirectory="$archive" -NoP4 -unattended -utf8output -nodebuginfo -nocompileeditor | tee "$work/cook.log"
   # A successful cook can still substitute a flat default material in the game.
-  if grep -Fi 'Failed to compile Material' "$work/cook.log" |
-    grep -Ei '/M_(CoralWater|CoralSailcloth|BreakerLip|Boulder|TidalRock|TradeWindSky|FlightBanner|DisplaySmoke|CoastalGround|VolcanicRock|UnderwaterOptics|DuneGrass|SeaGrass|ReefCoral|SquallRain|StormSpindrift|(CoconutPalm|IslandTree02|JacarandaTree|OceanBuoy|GreenBuoy|Fern02|Anthurium)_[0-9]+)\.' > /dev/null; then
-    echo 'A required ocean, weather, or coastal shader failed to compile.' >&2
+  if grep -Ei 'Failed to compile Material|missing usage flag .*Default Material' "$work/cook.log" |
+    grep -Ei '/(Coastal|MegaIsland)/Materials/|/Game/(WorldSurfaces|Materials)/|/Coastal/Meshes/JetSkis/' > /dev/null; then
+    echo 'A required world or wildlife shader failed to compile.' >&2
     exit 1
   fi
 
@@ -67,11 +67,21 @@ build_dmg() (
     app="$archive/Mac/$project_name-Mac-Shipping.app"
   fi
   /usr/bin/codesign --verify --deep --strict "$app"
+  "$ue/Engine/Binaries/Mac/UnrealPak" \
+    "-ListContainer=$app/Contents/UE/$project_name/Content/Paks/$project_name-Mac.utoc" \
+    "-csv=$work/meridian-packages.csv"
+  python3 "$script_dir/verify_meridian_package.py" "$desktop/Content" "$work/meridian-packages.csv"
   mkdir "$payload"
-  /usr/bin/ditto "$app" "$payload/$bundle"
+  /usr/bin/ditto --clone "$app" "$payload/$bundle"
   ln -s /Applications "$payload/Applications"
-  awk '/^## Unreal Engine desktop assets/ { desktop_assets=1 } desktop_assets' \
+  awk '/^## Unreal Engine desktop assets/ { desktop_assets=1 }
+       desktop_assets { gsub("../../assets/world-surfaces/README.md","World%20Surface%20Credits.md"); print }' \
     "$repository/public/models/README.md" > "$payload/Asset Credits.md"
+  /usr/bin/ditto "$desktop/Content/Audio/MegaIsland/Credits/Meridian Audio Credits.md" "$payload/Meridian Audio Credits.md"
+  /usr/bin/ditto "$desktop/Content/MegaIsland/Credits/Meridian Motion Credits.md" "$payload/Meridian Motion Credits.md"
+  /usr/bin/ditto "$desktop/Content/MegaIsland/Credits/Meridian Skyline Credits.md" "$payload/Meridian Skyline Credits.md"
+  /usr/bin/ditto "$repository/assets/world-surfaces/README.md" "$payload/World Surface Credits.md"
+  /usr/bin/ditto "$repository/assets/world-surfaces/catalog.json" "$payload/catalog.json"
   /usr/bin/hdiutil create -quiet -fs HFS+ -format UDZO -volname 'Sailing Simulator Pro' \
     -srcfolder "$payload" "$work/install.dmg"
   /usr/bin/hdiutil verify -quiet "$work/install.dmg"

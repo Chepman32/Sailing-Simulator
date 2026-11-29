@@ -63,6 +63,14 @@ bool FSailingShadingBudgetTest::RunTest(const FString&)
     TestEqual(TEXT("A fast GPU can return to one sample per output pixel"), Budget.Update(0), 1.f);
     Budget.Reset({2560,1440});
     TestEqual(TEXT("Moving the window resets timing history and pixel budget"), Budget.Update(0), .5f);
+    Budget.Reset(UHD,Sailing::EShadingMode::Target60);
+    TestEqual(TEXT("The 60 Hz controller starts with full display reconstruction"),Budget.TemporalFraction(),1.f);
+    for (int32 I=0; I<48; ++I) Budget.Update(19.f);
+    TestTrue(TEXT("The 60 Hz controller responds before a 30 Hz frame is late"),Budget.Update(0)<Initial);
+    for (int32 I=0; I<72; ++I) Budget.Update(26.f);
+    TestEqual(TEXT("Sustained load bounds post-processing independently"),Budget.TemporalFraction(),.5f);
+    for (int32 I=0; I<3600; ++I) Budget.Update(7.f);
+    TestEqual(TEXT("Cheaper scenes recover full display reconstruction"),Budget.TemporalFraction(),1.f);
     return true;
 }
 
@@ -97,6 +105,9 @@ bool FSailingWorldTest::RunTest(const FString&)
     View->SetMouse(FMath::RoundToInt(WorldX-12*Scale),FMath::RoundToInt(ActionY));
     Tap(EKeys::LeftMouseButton);
     if (!TestTrue(TEXT("The on-screen World button opens the settings"),Player->GetPanel()==ESailingPanel::World)) return false;
+    Player->SetWorldChoice(EWorldSetting::Lighting,4);
+    TestTrue(TEXT("Twilight can be selected on the normal world panel"),
+        Player->WorldChoiceSelected(EWorldSetting::Lighting,4));
     Player->SetWorldChoice(EWorldSetting::Lighting,2);
     Player->SetWorldChoice(EWorldSetting::Weather,5);
     TestTrue(TEXT("Storm can be selected independently at night"),Player->WorldChoiceSelected(EWorldSetting::Weather,5) &&
@@ -140,29 +151,39 @@ bool FSailingWorldTest::RunTest(const FString&)
     TestEqual(TEXT("High uses screen-space water reflections"),ReadCVar(TEXT("r.Water.SingleLayer.Reflection")),3);
     TestEqual(TEXT("High uses higher quality screen-space rays"),ReadCVar(TEXT("r.SSR.Quality")),3);
     Player->SetWorldChoice(EWorldSetting::Graphics,4);
+    int32 SavedMode=0;
+    const bool bHadMode=GConfig->GetInt(TEXT("Sailing.World"),TEXT("ShadingMode"),SavedMode,GGameUserSettingsIni);
+    const int32 OriginalShading=Player->WorldChoiceSelected(EWorldSetting::Shading,2) ? 2 :
+        Player->WorldChoiceSelected(EWorldSetting::Shading,1) ? 1 : 0;
+    if (Player->CanChooseShading()) Player->SetWorldChoice(EWorldSetting::Shading,1);
     TestEqual(TEXT("Ultra increases VSM sampling and resolution"),ReadCVar(TEXT("sg.ShadowQuality")),3);
     TestEqual(TEXT("Ultra takes six samples per sun shadow ray"),ReadCVar(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional")),6);
     TestEqual(TEXT("Ultra uses Lumen reflections for water"),ReadCVar(TEXT("r.Water.SingleLayer.Reflection")),1);
     TestEqual(TEXT("Ultra leaves time for compositing a 60 Hz frame"),
         CVars.FindConsoleVariable(TEXT("r.DynamicRes.FrameTimeBudget"))->GetFloat(),12.f);
-    TestEqual(TEXT("Ultra selects the platform's TSR history quality"),
-        ReadCVar(TEXT("r.TSR.History.UpdateQuality")),PLATFORM_MAC ? 1 : 3);
+    TestEqual(TEXT("Ultra retains fine silhouettes in TSR history"),ReadCVar(TEXT("r.TSR.History.UpdateQuality")),3);
+    TestEqual(TEXT("Ultra traces reflections at full shading resolution"),ReadCVar(TEXT("r.Lumen.Reflections.DownsampleFactor")),1);
 #if PLATFORM_MAC
-    TestEqual(TEXT("Sail silhouettes use current-frame antialiasing on Metal"),
-        ReadCVar(TEXT("r.AntiAliasingMethod")), int32(AAM_SMAA));
+    TestEqual(TEXT("Sail silhouettes use temporal supersampling on Metal"),
+        ReadCVar(TEXT("r.AntiAliasingMethod")), int32(AAM_TSR));
     if (Player->CanChooseShading())
     {
-        bool bOriginalNative = false;
-        const bool bHadShading = GConfig->GetBool(TEXT("Sailing.World"), TEXT("NativeShading"), bOriginalNative, GGameUserSettingsIni);
         const FIntPoint SelectedOutput = Player->WorldResolution();
-        for (int32 Mode : {1, 0})
+        const int32 NativeFrameLimit = ReadCVar(TEXT("t.MaxFPS"));
+        const int32 NativeSync = ReadCVar(TEXT("r.GTSyncType"));
+        for (int32 Mode : {2,0,1})
         {
             Player->SetWorldChoice(EWorldSetting::Shading, Mode);
-            TestTrue(TEXT("Both shading modes are selectable"), Player->WorldChoiceSelected(EWorldSetting::Shading, Mode));
+            TestTrue(TEXT("Every shading mode is selectable"), Player->WorldChoiceSelected(EWorldSetting::Shading, Mode));
             TestEqual(TEXT("Shading changes preserve the selected output"), Player->WorldResolution(), SelectedOutput);
+            TestEqual(TEXT("The 60 Hz profile paces the game thread"),ReadCVar(TEXT("t.MaxFPS")),Mode==2 ? 60 : NativeFrameLimit);
+            TestEqual(TEXT("Metal queue pacing follows the selected profile"),ReadCVar(TEXT("r.GTSyncType")),Mode==2 ? 1 : NativeSync);
+            TestEqual(TEXT("Temporal reconstruction follows the selected frame budget"),ReadCVar(TEXT("r.AntiAliasingMethod")),
+                Mode==2 ? int32(AAM_TemporalAA) : int32(AAM_TSR));
+            TestEqual(TEXT("Native and 30 Hz restore full reflection sampling"),ReadCVar(TEXT("r.Lumen.Reflections.DownsampleFactor")),Mode==2 ? 2 : 1);
         }
-        Player->SetWorldChoice(EWorldSetting::Shading, int32(bOriginalNative));
-        if (!bHadShading) GConfig->RemoveKey(TEXT("Sailing.World"), TEXT("NativeShading"), GGameUserSettingsIni);
+        Player->SetWorldChoice(EWorldSetting::Shading,OriginalShading);
+        if (!bHadMode) GConfig->RemoveKey(TEXT("Sailing.World"),TEXT("ShadingMode"),GGameUserSettingsIni);
     }
 #endif
     Player->SetWorldChoice(EWorldSetting::Graphics,1);

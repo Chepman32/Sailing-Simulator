@@ -72,7 +72,7 @@ public:
         const auto Folder = Action(Localized(TEXT("Add folder…")), [this] { Import(true); });
         ChildSlot[SNew(SVerticalBox)
             + SVerticalBox::Slot().AutoHeight()
-            [SNew(SBorder).BorderImage(Solid()).BorderBackgroundColor(Field).Padding(16)
+            [SNew(SBorder).BorderImage(Solid()).BorderBackgroundColor(PanelFieldColor).Padding(16)
                 [SNew(SVerticalBox)
                     + SVerticalBox::Slot().AutoHeight()
                     [SNew(SHorizontalBox)
@@ -196,6 +196,11 @@ TSharedRef<SWidget> MakeSailingSoundPage(ASailingPlayerController& Owner, TShare
         Rows->AddSlot().AutoHeight().Padding(0,9,0,9)[Divider()];
         Rows->AddSlot().AutoHeight()[VolumeRow(Player, Bus, Title, Detail)];
     };
+    AddBus(ESailingAudioBus::Master,TEXT("Master"),Examples(TEXT("World"),TEXT("Music")));
+    AddBus(ESailingAudioBus::Ambience,TEXT("Ambience"),Examples(TEXT("City"),TEXT("Weather")));
+    AddBus(ESailingAudioBus::Effects,TEXT("Effects"),Examples(TEXT("Footsteps"),TEXT("Tools")));
+    AddBus(ESailingAudioBus::People,TEXT("People"),Examples(TEXT("Passengers"),TEXT("Crowds")));
+    AddBus(ESailingAudioBus::Interface,TEXT("Interface"),Examples(TEXT("Controls"),TEXT("Purchases")));
     AddBus(ESailingAudioBus::Music, TEXT("Music"), Examples(TEXT("Radio"), TEXT("Onboard shanty band")));
     AddBus(ESailingAudioBus::World, TEXT("World"), Examples(TEXT("Horn"), TEXT("Bell")));
     AddBus(ESailingAudioBus::Engine, TEXT("Engine"), Examples(TEXT("Yacht"), TEXT("Jet ski")));

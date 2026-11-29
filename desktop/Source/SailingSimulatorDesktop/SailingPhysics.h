@@ -2,10 +2,13 @@
 
 #include "CoreMinimal.h"
 #include "Math/Float16Color.h"
+#include "SailingMooringComponent.h"
 
 namespace Sailing
 {
-inline constexpr double CruisingSpeedScale = 1.5;
+inline constexpr double PassageSpeedMultiplier = 1.5;
+inline constexpr double HullSpeedScale = 1.5;
+inline constexpr double CruisingSpeedScale = HullSpeedScale * PassageSpeedMultiplier;
 inline constexpr double MassKg = 9800.0;
 inline constexpr double KnotsPerMps = 1.94384449;
 inline constexpr double MaxRudderDegrees = 32.0;
@@ -110,6 +113,7 @@ struct FHelm
     bool bAutoTrim = true;
     bool bHoveTo = false;
     FVector2D AnchorM = FVector2D::ZeroVector;
+    FMooring Mooring;
 };
 
 struct FSail
@@ -157,5 +161,5 @@ FVector TrueWind(double TimeS, double SeaScale = 1.0);
 FSail SolveSail(const FVector& Forward, const FVector& RelativeAir, const FHelm& Helm);
 FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS, double SeaScale = 1.0,
                       bool bCoralPass = false, const FWaterImpacts* Impacts = nullptr, const FWakeHistory* Wake = nullptr,
-                      const FTrafficWater* Traffic = nullptr);
+                      const FTrafficWater* Traffic = nullptr, double PassageScale = PassageSpeedMultiplier);
 }

@@ -291,7 +291,7 @@ void DrawGear(const FDeckPainter& P, const ASailingPlayerController& Player, con
     }
     const double DetailX = Left + Grid + 24.;
     DrawDetail(P, Player, Yacht, DetailX, Top, Right - DetailX, Bottom - Top);
-    if (Player.ChartView().NearbyBuoy(Yacht) && Yacht.Explorer().DepthM() <= 2.f)
+    if (Player.AimedMarker(Yacht))
         P.Button(TEXT("RecoverMarker"), TEXT("Recover buoy · B"), DetailX + 24, Bottom - 57, Right - DetailX - 48, 40,
             !Player.IsPaused() && Player.Wallet().RoomFor(EItem::Buoy) != INDEX_NONE);
     P.Text(Browse ? TEXT("Arrows   Select     Enter   Buy     1   Back to hold") :
@@ -349,10 +349,11 @@ void DrawChart(const FDeckPainter& Paint, const ASailingPlayerController& Player
     {
         Paint.Text(Chart.WaypointLabel(), X + 16, Y + 261, 18, Amber, true, W - 32);
         Paint.Text(Chart.WaypointReadout(Yacht), X + 16, Y + 292, 18, Ink);
-        const FString Fare = Player.Wallet().Find(EItem::Ticket) != INDEX_NONE ? Loc::String(TEXT("Fast travel · 1 ticket")) :
+        const bool bFree=Player.IsFreeArrival(Yacht);
+        const FString Fare = bFree ? Loc::String(TEXT("Fast travel · Free")) : Player.Wallet().Find(EItem::Ticket) != INDEX_NONE ? Loc::String(TEXT("Fast travel · 1 ticket")) :
             Loc::Format(TEXT("Fast travel  ·  {0} coins"), {TravelFare});
         Paint.Button(TEXT("FastTravel"), Fare, X + 16, Y + 322, W - 32, 39,
-            Chart.Arrival().IsSet() && Player.Wallet().CanTravel(), true);
+            Chart.Arrival().IsSet() && (bFree || Player.Wallet().CanTravel()), true);
         Paint.Button(TEXT("ClearWaypoint"), TEXT("Clear waypoint  ·  Delete"), X + 16, Y + 369, W - 32, 33);
         Paint.Text(Chart.Arrival().IsSet() ? TEXT("Green ring marks arrival") : TEXT("No safe arrival nearby"), X + 16, Y + 410, 14, Muted, false, W - 32);
     }

@@ -4,9 +4,13 @@
 #include "Components/PrimitiveComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/Texture.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
+#include "Materials/MaterialInterface.h"
+#include "StaticMeshResources.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
@@ -17,6 +21,44 @@
 #include "SailingEncounter.h"
 #include "SailingWeather.h"
 #include "UnrealClient.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingDolphinSkin, "Sailing.Coast.DolphinSkin",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+bool FSailingDolphinSkin::RunTest(const FString&)
+{
+    auto* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    if (!TestNotNull(TEXT("A playable coast is loaded"), World)) return false;
+    TActorIterator<ASailingDolphinPod> Pod(World);
+    if (!TestTrue(TEXT("The playable coast has a dolphin pod"), bool(Pod))) return false;
+    TInlineComponentArray<UStaticMeshComponent*> Dolphins(*Pod);
+    TestEqual(TEXT("Three dolphins use the new mesh in the actual level"), Dolphins.Num(), 3);
+    for (const auto* Dolphin : Dolphins)
+    {
+        const UStaticMesh* Mesh = Dolphin->GetStaticMesh();
+        if (!TestNotNull(TEXT("Dolphin has a visible mesh"), Mesh)) continue;
+        if (TestTrue(TEXT("Skin mapping and swim motion use separate UVs"), Mesh->GetNumTexCoords(0) >= 2))
+        {
+            const auto& Vertices = Mesh->GetRenderData()->LODResources[0].VertexBuffers;
+            bool bStrokeRunsAlongBody = true;
+            for (uint32 Vertex = 0; Vertex < Vertices.PositionVertexBuffer.GetNumVertices(); Vertex += 31)
+            {
+                const float Along = (136.f - Vertices.PositionVertexBuffer.VertexPosition(Vertex).X) / 272.f;
+                bStrokeRunsAlongBody &= FMath::IsNearlyEqual(Vertices.StaticMeshVertexBuffer.GetVertexUV(Vertex, 1).X, Along, .012f);
+            }
+            TestTrue(TEXT("UV1 runs from rostrum to flukes"), bStrokeRunsAlongBody);
+        }
+        for (int32 Slot = 0; Slot < Mesh->GetStaticMaterials().Num(); ++Slot)
+        {
+            const auto* Skin = Dolphin->GetMaterial(Slot);
+            if (!TestNotNull(TEXT("Every dolphin slot is shaded"), Skin)) continue;
+            TArray<UTexture*> Textures;
+            Skin->GetUsedTextures(Textures);
+            for (const TCHAR* Name : {TEXT("BottlenoseDolphin_diff"), TEXT("BottlenoseDolphin_normal"), TEXT("BottlenoseDolphin_arm")})
+                TestTrue(Name, Textures.ContainsByPredicate([Name](const UTexture* Texture) { return Texture && Texture->GetFName() == Name; }));
+        }
+    }
+    return true;
+}
 
 namespace
 {

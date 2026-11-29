@@ -35,7 +35,9 @@ Sound starts on. **M** and the sound button toggle it. The diesel, bell and horn
 
 In **Graphics**, each preset describes its effect. Press **P** or choose **Preview scene** to compare presets on the same paused view. **P** or **Esc** returns to Graphics. Output resolution and shading use the current display. **Sound** has a master switch and independent levels for music, environmental sounds and the motors. In **Sound → My music**, add files or a folder on your Mac. The library remembers the selected sources and plays MP3, AAC, M4A, WAV, FLAC and AIFF in place. Click a track to play it or select one with the arrows and press **Enter**. **Language** lists all thirty languages by their own names and can follow the system language.
 
-Inventory holds equipment, both crab species and twenty goods in the same 100 cells. Cargo stacks contain up to 100 units. Shore crabs sell for 10 coins and seabed crabs for 30. Hover over an item for its name, rarity, use and unit prices. The tank still shows depth, remaining air and dive time. Beach and reef finds appear on the ground. Copper wire and lost cylinders lie underwater, while silver tokens, lost pendants and black pearls turn up from 12 m. Each site can be collected once per voyage.
+Inventory holds equipment, both crab species and twenty goods in the same 100 cells. Cargo stacks contain up to 100 units. Shore crabs sell for 10 coins and seabed crabs for 30. Hover over a rendered thumbnail for the item's name, rarity, use and unit prices. The tank shows depth, remaining air and dive time. Look down at a textured find or crab within reach and press **E** when the collect prompt appears. Rocks and hulls can block the view. To recover a personal buoy, aim at it before opening the inventory.
+
+Off the reef shelf, scattered plains carry occasional ordinary supplies. The hollows reach about 33 m and hold two salvage pieces each. The less common trenches reach about 42 m and hold one or two valuable finds. Four caves each hold a black pearl and a silver token. The first hollow is south of the starting reef, with a trench to the southwest and a cave farther south of the lighthouse. Moving out of range and back never refills a site during the voyage.
 
 Browse the catalogue anywhere. At the Coral Pass quay, buy the selected good or refill an empty reserve cylinder for 70 coins. A full cylinder restores up to 35 percentage points underwater and leaves an empty in the hold. Crab rations grant 25% extra swim speed for 60 seconds spent swimming. Deploy a marker buoy from the water, helm or jet ski, give the site a name and return alongside to recover it with B in the inventory. Recipes are described in the item hints. The map shows the sailed track, shallow water, landmarks, ships and jet skis. A waypoint shows distance and bearing in the sailing HUD.
 
@@ -69,9 +71,37 @@ The standalone preview and packaged game open in borderless fullscreen. **Output
 
 **High** adds filtered sun shadows (cascaded on macOS and virtual on other platforms), Lumen bounce lighting and ambient occlusion, and detailed screen-space water reflections. A shallow bank of sea mist catches the low sun and takes shadows from clouds and foliage. Local exposure retains detail in shaded leaves and bright water. **Ultra** increases shadow and reflection detail, uses Lumen reflections on the water, and enables hardware Lumen ray tracing on supported non-Metal platforms. High and Ultra also use Nanite displacement on the volcanic island, parallax occlusion on harbor masonry, and subsurface scattering on leaves and the skipper’s skin. Press **P** for cinematic depth of field focused on the yacht. Low and Medium use simpler shadows and reflections from the captured sky. Adaptive resolution gives Ultra a 12 ms GPU budget. On Retina displays it adjusts shading and reconstruction independently to leave time for display compositing. An explicit frame limit takes priority. Boat physics runs at 60 Hz.
 
-**Tab** opens the inventory at the helm, while exploring, and over the map or a paused settings page. Close it with **Tab** or **Esc** to return. In **Map**, place a pin to preview a safe arrival and choose **Fast travel** for 100 coins. A 90-coin harbour ticket covers one successful crossing. The test wallet starts each application session with 1000 coins. Travel takes the occupied vessel or, on foot and in the water, the skipper. Leaving the yacht cuts its engine. **Exit** in the pause menu quits the game.
+**Tab** opens the inventory at the helm, while exploring, and over the map or a paused settings page. Close it with **Tab** or **Esc** to return. In **Map**, place a pin to preview a safe arrival. Fast travel costs 100 coins, and a 90-coin harbour ticket covers one paid crossing. Returning to the discovered marina or a cay where you completed a delivery is free. A new wallet starts with 1000 coins. Meridian saves the wallet after the port is discovered. Travel takes the occupied vessel or, on foot and in the water, the skipper. Leaving the yacht cuts its engine. **Exit** in the pause menu quits the game.
 
-In daylight, low aircraft pass every 27 seconds. The floatplane can tow a cloth advertising banner and the aerobatic plane makes a rolling climb with smoke. Each plays a recorded flyby on the World sound channel. The sound follows the aircraft, with the recorded peak at closest approach and quieter playback on wider passes. At cruising altitude, the two contrails bend as the wind carries them sideways, then broaden and fade along their length.
+Low aircraft pass every 36 seconds. A banner tow, an aerobatic display and a sightseeing flight take turns. The aerobatic pilot draws a vertical loop in smoke and rolls on departure. Wingtip lights mark the aircraft after dark. Each plays a recorded flyby on the World sound channel. The sound follows the aircraft, with the recorded peak at closest approach and quieter playback on wider passes. At cruising altitude, the two contrails bend as the wind carries them sideways, then broaden and fade along their length.
+
+## Visiting Meridian Island
+
+Open the Coral Pass chart with **Q** and use **F** to fit the archipelago. Meridian Island is north of the starting yacht. Follow the entrance buoys between the breakwaters, then turn in the marina to reach the eight numbered berths along the quay. M07 and M08 sit below Quay Arcade. The separate deep-water pier serves the cargo terminal.
+
+Approach **M01–M08** parallel to the quay, below **1.3 knots**. Press **E** to secure the lines, then **T** to stand on deck. At the aft edge beside the floating pontoon, **E** crosses the gangway. Follow the ramp to Quayside Arcade and Marina Walk. To depart, cross back or return to the helm with **T**, then cast off with **E**.
+
+To swim ashore, press **T** at the unmoored helm. Swim up to the curved steel rails with yellow bands on the water side of a pier and press **E**. The skipper climbs onto the deck and you regain walking control at the top.
+
+Use **E** at doors, lifts, residents and service counters. At the harbour office, accept a delivery, sail to the marked cay, slow down and press **E** to transfer the cargo. Return to the marina and visit the counter to claim it. The boatyard fits sonar to reveal underwater caches. The gallery exhibits your finds, the lounge recruits a captain, the garage lends a car for the ring road, and Meridian Tower offers waterfront projects and an observation deck. The port automatically saves earned coins, cargo, discoveries, contracts and route income locally.
+
+Register a workboat at the boatyard to pilot the launch from the west pier. A licensed route with a hired captain runs on game time. Investment in the waterfront opens a survey terrace, a covered laboratory and a maritime gallery that you can visit on foot.
+
+The yard also outfits a survey drone and a research submersible. Launch from the yard counter or walk to the sides of the yacht’s foredeck. Steer with **WASD**, change altitude or depth with **Space** and **C**, and use **E** at the survey diamond to record observations. **E** recalls the craft to the operator. The tower commissions four field reports across the harbour, ridge and outer reef. The garage also sells a dune buggy and a four-wheel-drive vehicle for unpaved terrain.
+
+The lounge can staff four independent trade lines. Shares bought at Meridian Tower increase their receipts and put your company's emblem on the harbour office. The tower also offers East Beach Resort and a furnished penthouse overlooking the water.
+
+The lounge offers a sealed salvage lot for 180 game coins every ten minutes of simulation time. Each lot contains a full reserve cylinder (60%), a silver trade token (30%) or a black pearl (10%). Recent openings stay in the auction ledger. Collecting three duplicate stamps earns a shell pendant at the same counter.
+
+Watch the chart for floating cargo, temporary triple demand on a delivery route and a six-buoy night sprint. The sprint awards a purse and fits racing colours to the yacht.
+
+Commission the expedition ship at the yard to use its bridge, working deck and slewing davit. Send your registered 4×4 to the cargo quay from the garage or drive it alongside. Press **E** at the davit to lift the car, steer the expedition ship from its bridge and use the davit again alongside a level quay to unload. The megayacht refit adds a forward hangar and a flight deck from which to launch the equipped survey drone.
+
+The island layout is in `Tools/data/MegaIslandLayout.json`. To regenerate it, run Blender in background mode with `Tools/bake_mega_island.py` and `Tools/prepare_mega_models.py`, then run `Tools/build_mega_island.py` using the Unreal Editor’s `-ExecutePythonScript` option. The terrain, chart, marina wave attenuation and shore guard use the same baked survey. Run `Sailing.Meridian` in Unreal Automation with `-SailingMeridianVolatile` for the playable visit with an isolated wallet.
+
+Smoke rises from the cargo warehouses, waves throw spray against the breakwaters and the boatyard welding bench casts flickering light. Braziers burn by the lounge and civic square. The freight van raises dust on the dry apron. Rain darkens paving, forms expanding rings and changes the spray behind tyres. For repeatable game captures combine `-SailingWaterFrames` with `-SailingWaterView=meridian-approach`, `meridian-marina`, `meridian-street`, `meridian-office`, `meridian-fire`, `meridian-yard`, `meridian-dust` or `meridian-rain`. Select the downpour with `-SailingWeather=Downpour`.
+
+For native-resolution offscreen footage, add `-SailingCaptureNative -ResX=1440 -ResY=900` to the capture command. Gameplay benchmarks use the player's selected shading and reconstruction settings.
 
 ## Build and run on macOS
 
@@ -97,6 +127,15 @@ On macOS, use `open -nW "/path/to/Sailing Simulator Pro.app" --args …` to give
 
 On November 27, 2026 the macOS Shipping build averaged 47.4–52.3 FPS across ten Ultra scenarios on a 10-core M5 GPU with 24 GB of unified memory. Each scenario used a fixed 3840 × 2160 offscreen output, Target 30 FPS and 1,200 measured frames. Mean shading resolution ranged from approximately 832 × 468 to 1280 × 720 across the scenes. Of 12,000 frame intervals, 11,999 stayed within 33.33 ms. A further 3,600-frame sunset sail orbit averaged 47.1 FPS. Its slowest sequence of 30 frames ran at 35.2 FPS, and its longest individual frame took 61.1 ms.
 
+On November 28, 2026 the Meridian Island Shipping build rendered each of the following scenes three times on the same M5, with 1,200 measured frames per run and adaptive shading at 3840 × 2160 offscreen output. Each timing column gives the median of the three runs. Eleven of the 14,400 frame intervals exceeded 33.33 ms.
+
+| Scene | Average FPS | p95 frame time | p99 frame time | Approximate internal shading size |
+| --- | ---: | ---: | ---: | ---: |
+| Sailing into Meridian | 92.66 | 25.50 ms | 25.95 ms | 844 × 474 |
+| City boulevard | 86.87 | 25.23 ms | 26.02 ms | 844 × 474 |
+| Crossing in a downpour | 68.25 | 23.43 ms | 25.45 ms | 710 × 400 |
+| Harbour office | 93.01 | 21.50 ms | 25.74 ms | 1219 × 685 |
+
 Add `-SailingBenchmarkDive` to measure the same 600 frames underwater, or `-SailingBenchmarkAlongside` to start a few metres off the moored merchant ship and sail along its hull. The dive uses the normal overboard and dive inputs before the warm-up. For repeatable water views, use `-SailingWaterView=beach`, `sail`, `turn`, `entry`, or `shark` to watch the shoreline, a sailing wake, a powered turn, an overboard jump, or a surfaced dorsal fin. Use `waterline` for a close stern-quarter view of foam and spray with the engine off. The `dolphin`, `whale` and `distant-whale` views follow a visiting animal and begin recording when it reaches the surface. Use `-SailingWaterView=sail-orbit` to sweep the camera past both sails and hold it at each end. To record consecutive rendered frames, supply a writable directory with `-SailingWaterFrames` and a count with `-SailingWaterFrameCount`. Add `-SailingWaterJpeg` for faster high-resolution sequence recording.
 
 Use `-SailingWaterView=sand` to stand on the sand with the first-person camera pitched down 45 degrees towards the incoming swash. `sand-rock` places the same standing observer beside a tidal rock. `sand-horizon` looks up from the first spot. Use `-SailingWaterView=strand` for a standing-height view across the wash on Long Cay. At High and Ultra, sections of the incoming crest roll forward, throw spray, and leave broken strands of foam. Ultra can draw six simultaneous curling sections and High can draw three. Suspended sand changes the colour of the breaker, and a draining film leaves a reflection on the damp beach. When wading, the skipper feels the horizontal water velocity at leg depth.
@@ -121,7 +160,6 @@ The included Unreal packages open directly. Run the following from the repositor
 python3 desktop/Tools/fetch_coastal_sources.py
 yarn node desktop/Tools/unpack_mesh.mjs desktop/Saved/CoastalSources/HarborLighthouse.glb desktop/Saved/CoastalSources/LightStation.glb
 yarn node desktop/Tools/unpack_mesh.mjs public/models/yacht-sailboat-pbr.glb desktop/Saved/CoastalSources/Yacht.glb
-yarn node desktop/Tools/unpack_mesh.mjs public/models/dolphin-animated.glb desktop/Saved/CoastalSources/Dolphin.glb
 yarn node desktop/Tools/unpack_mesh.mjs public/models/trader-man.glb desktop/Saved/CoastalSources/Skipper.glb
 /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python desktop/Tools/coastal_geometry.py
 node -r ./.pnp.cjs desktop/Tools/bake_aircraft.mjs
@@ -133,8 +171,18 @@ EDITOR="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEdito
 
 The level script replaces actors tagged `CoralPassGenerated` and reuses existing textures, materials, and meshes. Set `SAILING_REIMPORT_MESHES` to a comma-separated list such as `Catamaran,CatamaranRig` after rebaking those meshes, or to `1` to reimport every mesh. To rebuild selected material graphs in place, compile the editor target and set `SAILING_REBUILD_MATERIALS` to their roles, for example `water,foam,ash`.
 
+To rebuild just the beach and reef finds and the bottlenose dolphin, run Blender in background mode with `--python desktop/Tools/bake_coastal_finds.py`. Then run Unreal Editor with `-ExecutePythonScript="$PWD/desktop/Tools/import_coastal_finds.py" -RenderOffscreen -unattended`. The mesh and material packages are updated in place. The downloaded source models are in `assets/coastal-finds`.
+
+Run `bake_seabed.py` with Blender and `import_seabed.py` with Unreal Editor to rebuild the offshore terrain, caves, reef and island shelves. Changes to their shared depth profile in `seabed_relief.py` also require the Meridian terrain bake and import described above. The `reef-slope` and `trench-slope` replay cameras look down the slopes at the starting reef and South Cay. After baking the finds, crabs and channel buoy, `bake_inventory_icons.py` renders the equipment and cargo thumbnails. Run `import_inventory_media.py` with `SAILING_ICONS_ONLY=1` to refresh both inventory textures.
+
 To prepare the coastal meshes again, run `desktop/Tools/prepare_coastal_models.py` in Blender with `--background --factory-startup --disable-autoexec --python-exit-code 1`. It reads the source archives from Downloads or `SAILING_DOWNLOADS`. Put `fern_02_alpha_4k.png` and `anthurium_botany_01_alpha_4k.png` beside the archives or in `SAILING_FOLIAGE_TEXTURES`. The leaf-litter normal map requires ffmpeg. Run `replace_coastal_models.py` with Unreal's `-ExecutePythonScript` to apply the models and ground finish to existing maps. Set `SAILING_REFRESH_COASTAL_MATERIALS=1` to rebuild the model materials.
 
 To prepare the channel buoys from `ocean_buoy.glb` and `buoy.glb`, pass `-- OceanBuoy GreenBuoy` after the Blender script. This uses ffmpeg to resize their textures. Run `replace_coastal_models.py` with `SAILING_BUOYS_ONLY=1` to apply them at the existing moorings in Coral Pass and Sea Trial.
 
 To rebake the advected shore foam, run `desktop/Tools/surf_transport.py` with Blender’s Python and rebuild the `water` material with `SAILING_REIMPORT_TEXTURES=VT_SurfTransport`. To rebake just the wind waves, run `desktop/Tools/ocean_spectrum.py` with Blender’s Python. Rebuild the `water` material with `SAILING_REIMPORT_TEXTURES=VT_WindChop,VT_Capillary` to import both updated sequences. To rebake the foam and spray textures, run `desktop/Tools/breaker_foam.py` with the same Python, then rebuild the `water,spindrift` materials with `SAILING_REIMPORT_TEXTURES=T_BreakerFoam,T_BreakerSpray`.
+
+### World surface maps
+
+The desktop maps use a streamed 4K surface library. Source images, artist credits, physical assignments and licenses are in the [surface catalogue](../assets/world-surfaces/README.md). The packaged game reads the local Unreal assets from `Content/WorldSurfaces`.
+
+To regenerate the library, run `Tools/import_world_surfaces.py` with the Unreal Editor Python commandlet. `SAILING_WORLD_SURFACES=textures` imports the source files and checks their SHA-256 hashes. `materials` wires the maps into existing scenes and models. `verify` validates saved texture sizes, colour space, streaming, material inputs and mesh assignments. The default `all` runs all three stages. After a fresh procedural world rebuild, run the material stage against the regenerated models.

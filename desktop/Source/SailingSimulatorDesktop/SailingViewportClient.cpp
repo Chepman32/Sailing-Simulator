@@ -1,6 +1,10 @@
 #include "SailingViewportClient.h"
+#include "SailingIslandCoast.h"
+#include "Algo/Find.h"
 
 #include "DynamicRHI.h"
+#include "RenderUtils.h"
+#include "RenderResource.h"
 #include "DynamicResolutionState.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -15,6 +19,13 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "SceneView.h"
+#include "ContentStreaming.h"
+#include "PipelineStateCache.h"
+#include "SailingMegaIsland.h"
+#include "SailingMeridianAudio.h"
+#include "SailingVoyageSound.h"
+#include "AudioDevice.h"
+#include "Sound/SoundWave.h"
 #include "InputKeyEventArgs.h"
 #include "HAL/IConsoleManager.h"
 #include "SailingExplorer.h"
@@ -58,21 +69,28 @@ AStaticMeshActor* NearestTaggedMesh(UWorld* World, FName Tag)
 void USailingViewportClient::Init(FWorldContext& WorldContext, UGameInstance* Instance, bool bCreateAudioDevice)
 {
     Super::Init(WorldContext, Instance, bCreateAudioDevice);
+    FParse::Value(FCommandLine::Get(), TEXT("SailingWaterFrames="), WaterFrames);
     if (WorldContext.WorldType == EWorldType::Game)
     {
         InitializeDisplay();
 #if PLATFORM_MAC
+        RegisterDisplayUpscaler();
         bArmBackgroundIdle=FSlateApplication::IsInitialized() &&
             !FSlateApplication::Get().IsRenderingOffScreen() && !FApp::IsUnattended();
 #endif
     }
-    if (Sailing::CanShowLoadingScreen())
+    if (WorldContext.WorldType==EWorldType::Game && FApp::CanEverRender() && FSlateApplication::IsInitialized())
         OnViewportCreated().AddUObject(this, &USailingViewportClient::ShowStartupOverlay);
 #if PLATFORM_MAC
     bActivatePreview = FParse::Param(FCommandLine::Get(), TEXT("SailingInteractivePreview")) &&
         !FApp::IsUnattended() && !FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"));
 #endif
     FParse::Value(FCommandLine::Get(), TEXT("SailingBenchmark="), BenchmarkPath);
+    if (FParse::Value(FCommandLine::Get(),TEXT("SailingHarbourRoute="),HarbourRoutePath))
+    {
+        HarbourFrames.Reserve(10000);
+        bHarbourRouteCapture=FParse::Param(FCommandLine::Get(),TEXT("SailingHarbourRouteCapture"));
+    }
     if (!BenchmarkPath.IsEmpty())
     {
         FParse::Value(FCommandLine::Get(), TEXT("SailingBenchmarkFrames="), MeasuredFrameCount);
@@ -81,7 +99,6 @@ void USailingViewportClient::Init(FWorldContext& WorldContext, UGameInstance* In
         if (FParse::Param(FCommandLine::Get(),TEXT("SailingFrameTrace"))) ThreadTimesMs.Reserve(MeasuredFrameCount);
     }
     FParse::Value(FCommandLine::Get(), TEXT("SailingWaterView="), WaterView);
-    FParse::Value(FCommandLine::Get(), TEXT("SailingWaterFrames="), WaterFrames);
     if (!WaterFrames.IsEmpty())
     {
         bCaptureJpeg=FParse::Param(FCommandLine::Get(),TEXT("SailingWaterJpeg"));
@@ -109,7 +126,13 @@ void USailingViewportClient::InitializeDisplay()
 {
     auto* Settings = GEngine->GetGameUserSettings();
     const auto PreviousMode = Settings->GetFullscreenMode();
-    GConfig->GetBool(TEXT("Sailing.World"), TEXT("NativeShading"), bNativeShading, GGameUserSettingsIni);
+    int32 SavedMode;
+    bool OldNative;
+    if (GConfig->GetInt(TEXT("Sailing.World"),TEXT("ShadingMode"),SavedMode,GGameUserSettingsIni) &&
+        SavedMode>=0 && SavedMode<=int32(Sailing::EShadingMode::Target60))
+        ShadingMode=static_cast<Sailing::EShadingMode>(SavedMode);
+    else if (GConfig->GetBool(TEXT("Sailing.World"),TEXT("NativeShading"),OldNative,GGameUserSettingsIni))
+        ShadingMode=OldNative ? Sailing::EShadingMode::Native : Sailing::EShadingMode::Target30;
     FString Saved;
     if (GConfig->GetString(TEXT("Sailing.World"), TEXT("RenderResolution"), Saved, GGameUserSettingsIni))
     {
@@ -121,6 +144,16 @@ void USailingViewportClient::InitializeDisplay()
         // Old releases kept the chosen render size in the window's video mode.
         const FIntPoint Legacy = Settings->GetLastConfirmedScreenResolution();
         if (Legacy.GetMin() >= 720) RequestedResolution = Legacy;
+    }
+    if (!WaterFrames.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SailingCaptureNative")))
+    {
+        FIntPoint CaptureSize;
+        if (FParse::Value(FCommandLine::Get(),TEXT("ResX="),CaptureSize.X) &&
+            FParse::Value(FCommandLine::Get(),TEXT("ResY="),CaptureSize.Y) && CaptureSize.GetMin()>0)
+        {
+            RequestedResolution=CaptureSize;
+            ShadingMode=Sailing::EShadingMode::Native;
+        }
     }
     ApplyRenderResolution();
 
@@ -154,7 +187,7 @@ void USailingViewportClient::SetRenderResolution(FIntPoint Size)
 void USailingViewportClient::ApplyRenderResolution()
 {
     auto* DynamicResolution = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.OperationMode"));
-    if (DynamicResolution) DynamicResolution->Set(RequestedResolution.GetMin() > 0 ? 0 : 2, ECVF_SetByGameOverride);
+    if (DynamicResolution) DynamicResolution->Set(RequestedResolution.GetMin() > 0 || (bUltra && ShadingMode!=Sailing::EShadingMode::Target30) ? 0 : 2, ECVF_SetByGameOverride);
     ReconstructionScale = 1;
     BudgetOutput = FIntPoint::ZeroValue;
     FixedShadingFraction = 1.f;
@@ -165,23 +198,22 @@ void USailingViewportClient::ApplyRenderResolution()
 
 bool USailingViewportClient::OffersShadingBudget() const
 {
-    if (!PLATFORM_MAC || !bUltra || RequestedResolution.GetMin() <= 0 || !Viewport) return false;
-    const FIntPoint Size = Viewport->GetSizeXY();
-    return Sailing::FShadingBudget::AppliesTo(ScaledSize(Size, Sailing::RenderResolutionFraction(RequestedResolution, Size)));
+    return PLATFORM_MAC && bUltra && Viewport;
 }
 
 void USailingViewportClient::SetUltra(bool bEnabled)
 {
-    if (bUltra != bEnabled) BudgetOutput = FIntPoint::ZeroValue;
+    if (bUltra == bEnabled) return;
     bUltra = bEnabled;
+    ApplyRenderResolution();
 }
 
-void USailingViewportClient::SetNativeShading(bool bNative)
+void USailingViewportClient::SetShadingMode(Sailing::EShadingMode Mode)
 {
-    if (bNativeShading == bNative) return;
-    bNativeShading = bNative;
-    BudgetOutput = FIntPoint::ZeroValue;
-    GConfig->SetBool(TEXT("Sailing.World"), TEXT("NativeShading"), bNative, GGameUserSettingsIni);
+    if (ShadingMode == Mode) return;
+    ShadingMode = Mode;
+    ApplyRenderResolution();
+    GConfig->SetInt(TEXT("Sailing.World"), TEXT("ShadingMode"), int32(Mode), GGameUserSettingsIni);
     GEngine->GetGameUserSettings()->SaveSettings();
 }
 
@@ -201,6 +233,9 @@ void USailingViewportClient::RemoveStartupOverlay()
 
 void USailingViewportClient::DetachViewportClient()
 {
+#if PLATFORM_MAC
+    DisplayExtension.Reset();
+#endif
     OnViewportCreated().RemoveAll(this);
     RemoveStartupOverlay();
     Super::DetachViewportClient();
@@ -212,9 +247,45 @@ void USailingViewportClient::FinalizeViews(FSceneViewFamily* Family, const TMap<
     if (PlayerViews.IsEmpty() || !Family->RenderTarget) return;
     if (StartupOverlay && !bDisableWorldRendering && GetWorld() && GetWorld()->HasBegunPlay())
     {
-        // FinalizeViews runs before scene submission. Keep the card on that first draw.
-        if (bSubmittedStartupFrame) RemoveStartupOverlay();
-        bSubmittedStartupFrame = true;
+        const double Time=FPlatformTime::Seconds();
+        const auto* Player=GetWorld()->GetFirstPlayerController();
+        const auto* Yacht=Player ? Cast<ASailingYachtPawn>(Player->GetPawn()) : nullptr;
+        if (Player && Player->GetPawn())
+        {
+            if (FirstStartupView<0.) FirstStartupView=Time;
+            ++StartupViews;
+            const double Age=Time-FirstStartupView;
+            const auto* City=Yacht ? Yacht->Meridian() : nullptr;
+            const bool SceneReady=(!City || City->ArrivalSceneryReady()) && !GetWorld()->IsVisibilityRequestPending();
+            // A texture pool may keep requesting finer mips than will fit.
+            // Wait unconditionally for visible district meshes and level visibility.
+            auto& Streaming=IStreamingManager::Get();
+            const bool bTextureStreaming=Streaming.IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::Texture);
+            const int32 Wanted=bTextureStreaming ? Streaming.GetRenderAssetStreamingManager().GetNumWantingResources() : 0;
+            if (PreviousMipRequests!=Wanted) { PreviousMipRequests=Wanted;MipRequestChangedAt=Time; }
+            const bool bPoolLimited=Wanted>0 && Age>=12. && Time-MipRequestChangedAt>=2. &&
+                Streaming.GetRenderAssetStreamingManager().GetMemoryOverBudget()>0;
+            const uint32 PSOs=PipelineStateCache::NumActivePrecacheRequests();
+            if (!SceneReady || IsAsyncLoading() || PSOs || (Wanted>0 && !bPoolLimited))
+                SceneryReadySince=-1.;
+            else if (SceneryReadySince<0.) SceneryReadySince=Time;
+            if (Age>=4. && StartupViews>=12 && SceneryReadySince>=0. && Time-SceneryReadySince>=.55)
+            {
+                if (!bStartupFencePending)
+                {
+                    StartupFence.BeginFence();
+                    bStartupFencePending=true;
+                }
+                else if (StartupFence.IsFenceComplete())
+                {
+                    UE_LOG(LogTemp,Display,TEXT("Sailing first playable view: %.2f s, %d rendered views, %d streaming requests, %u PSOs"),Age,StartupViews,Wanted,PSOs);
+                    if (!WaterFrames.IsEmpty())
+                        FFileHelper::SaveStringToFile(FString::Printf(TEXT("warmup_s,views,wanted_mips,active_psos,pool_limited\n%.3f,%d,%d,%u,%d\n"),
+                            Age,StartupViews,Wanted,PSOs,bPoolLimited),*FPaths::Combine(WaterFrames,TEXT("first-view.csv")));
+                    RemoveStartupOverlay();
+                }
+            }
+        }
     }
 #if PLATFORM_MAC
     if (bActivatePreview)
@@ -249,26 +320,32 @@ void USailingViewportClient::FinalizeViews(FSceneViewFamily* Family, const TMap<
     }
     if (!WaterView.IsEmpty()) UpdateWaterView();
     if (!BenchmarkPath.IsEmpty()) RecordBenchmark(Size, Now);
+    if (!HarbourRoutePath.IsEmpty()) UpdateHarbourRoute(Size,Now);
     if (GIsHighResScreenshot || !Family->SupportsScreenPercentage()) return;
-    if (RequestedResolution.GetMin() > 0)
+    if (RequestedResolution.GetMin() > 0 || (bUltra && ShadingMode!=Sailing::EShadingMode::Target30))
     {
+        // Retina output stays at the selected pixel dimensions for native Ultra.
+        const float Fraction = Sailing::RenderResolutionFraction(RequestedResolution, Size);
+        Family->SecondaryViewFraction = Fraction;
         if (!Family->GetScreenPercentageInterface())
         {
             Family->EngineShowFlags.ScreenPercentage = true;
-            const float Fraction = Sailing::RenderResolutionFraction(RequestedResolution, Size);
-            Family->SecondaryViewFraction = Fraction;
             FixedShadingFraction = 1.f;
             float UpperBound = 1.f;
             const FIntPoint Output = ScaledSize(Size, Fraction);
-            if (PLATFORM_MAC && bUltra && !bNativeShading && Sailing::FShadingBudget::AppliesTo(Output))
+            if (PLATFORM_MAC && bUltra && (ShadingMode==Sailing::EShadingMode::Target60 ||
+                (ShadingMode==Sailing::EShadingMode::Target30 && Sailing::FShadingBudget::AppliesTo(Output))))
             {
                 if (Output != BudgetOutput)
                 {
                     BudgetOutput = Output;
-                    ShadingBudget.Reset(Output);
+                    ShadingBudget.Reset(Output,ShadingMode);
                 }
-                FixedShadingFraction = ShadingBudget.Update(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
-                UpperBound = ShadingBudget.AllocationFraction();
+                const float Primary = ShadingBudget.Update(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
+                const float Temporal = ShadingBudget.TemporalFraction();
+                Family->SecondaryViewFraction = Fraction * Temporal;
+                FixedShadingFraction = FMath::Min(1.f,Primary/Temporal);
+                UpperBound = FMath::Min(1.f,ShadingBudget.AllocationFraction()/Temporal);
             }
             Family->SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(*Family, FixedShadingFraction, UpperBound));
         }
@@ -282,7 +359,7 @@ void USailingViewportClient::FinalizeViews(FSceneViewFamily* Family, const TMap<
         GpuSamples = 0;
     }
     // Bound the reconstruction output separately from the primary shading size.
-    const auto* Budget=IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.DynamicRes.FrameTimeBudget"));
+    static const auto* Budget=IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.DynamicRes.FrameTimeBudget"));
     const double TargetMs=Budget ? FMath::Max(8.f,Budget->GetValueOnGameThread()) : 33.33;
     const double ReferencePixels=TargetMs<15. ? 1088.*680. : 1280.*800.;
     const double Pixels = double(Size.X) * Size.Y;
@@ -327,18 +404,33 @@ void USailingViewportClient::UpdateWaterView()
     const bool RockWash=WaterView==TEXT("rockwash");
     const bool SeabedCrab=WaterView==TEXT("seabed-crabs");
     const bool CrabView=SeabedCrab || WaterView==TEXT("shore-crabs");
+    const bool ReefSlope=WaterView==TEXT("reef-slope"), TrenchSlope=WaterView==TEXT("trench-slope");
     const bool MerchantWake=WaterView==TEXT("merchant-wake");
     const bool Contrail=WaterView==TEXT("contrail");
     const bool AircraftView=WaterView==TEXT("aircraft") || WaterView==TEXT("banner")
         || WaterView==TEXT("stunt") || Contrail;
     const bool Canopy=WaterView==TEXT("canopy");
     const bool ShoreWalk=WaterView==TEXT("shore-walk");
+    const bool PierClimb=WaterView==TEXT("meridian-ladder");
+    const bool FirstPlayable=WaterView==TEXT("first-playable");
+    const bool MeridianApproach=WaterView==TEXT("meridian-approach"), MeridianMarina=WaterView==TEXT("meridian-marina");
+    const bool MeridianHorizon=WaterView==TEXT("meridian-horizon");
+    const bool MeridianGlass=WaterView==TEXT("meridian-glass");
+    const bool MeridianBay=WaterView==TEXT("meridian-bay"), MeridianQuays=WaterView==TEXT("meridian-quays");
+    const bool MeridianBoardwalk=WaterView==TEXT("meridian-boardwalk");
+    const bool MeridianSea=MeridianApproach || MeridianMarina || MeridianHorizon || MeridianGlass || MeridianBay || MeridianQuays || MeridianBoardwalk;
+    struct FStreetView { const TCHAR* Name; FVector2D Local; float Yaw, Pitch; };
+    static const FStreetView Streets[]={
+        {TEXT("meridian-street"),{119,-181},79.f,2.5f}, {TEXT("meridian-office"),{-318,-269.8},120.f,0.f},
+        {TEXT("meridian-yard"),{-342.6,-221.1},53.f,-6.f}, {TEXT("meridian-fire"),{-271.8,-90.35},28.f,-10.f},
+        {TEXT("meridian-rain"),{114,-98},61.f,-5.f}, {TEXT("meridian-dust"),{-8,-328},138.f,-4.f}
+    };
     const bool SandRock=WaterView==TEXT("sand-rock");
     const bool Sand=SandRock || WaterView==TEXT("sand") || WaterView==TEXT("sand-horizon");
     const bool Reef=WaterView==TEXT("reef");
     const bool Underwater=WaterView==TEXT("underwater");
     const bool ShallowDive=WaterView==TEXT("shallow-dive"), SurfaceReef=WaterView==TEXT("surface-reef");
-    const bool CoastView=Beach || Strand || RockWash || Canopy || Underwater || Reef || MerchantWake || CrabView;
+    const bool CoastView=Beach || Strand || RockWash || Canopy || Underwater || Reef || MerchantWake || CrabView || ReefSlope || TrenchSlope;
     const bool ShoreApproach=WaterView==TEXT("shore-approach");
     const bool Waterline = WaterView == TEXT("waterline");
     const bool SailOrbit = WaterView == TEXT("sail-orbit");
@@ -362,6 +454,29 @@ void USailingViewportClient::UpdateWaterView()
         }
         WaterViewStart=Now;
         if (WorldMenu) Player->ToggleWorld();
+        else if (PierClimb)
+        {
+            using namespace Sailing::Meridian;
+            Yacht->ToggleExplorer();
+            auto& Explorer=Yacht->Explorer();
+            const FVector2D XY(BerthU[6]+5.5,QuayV-FloatSetbackM-3.05);
+            Explorer.Arrive(*Yacht,At(XY,Yacht->SurfaceHeightM(OriginM+XY)),false);
+            Explorer.Yaw=90.;Explorer.Pitch=4.;
+            Explorer.SetWorldRotation(FRotator(4.,90.,0.));
+            Player->Sound().SetEnabled(true);
+        }
+        else if (const auto* View=Algo::FindByPredicate(Streets,[&](const FStreetView& V){return WaterView==V.Name;}))
+        {
+            using namespace Sailing::Meridian;
+            Yacht->ToggleExplorer();
+            auto& Explorer=Yacht->Explorer();
+            FVector Feet=At(View->Local,SampleCoast(OriginM+View->Local).GroundM+.2);
+            Feet.Z=Explorer.GroundAt(Feet,Feet.Z+100.);
+            Explorer.Yaw=View->Yaw;
+            Explorer.Pitch=View->Pitch;
+            Explorer.Arrive(*Yacht,Feet,true);
+            Explorer.SetWorldRotation(FRotator(Explorer.Pitch,Explorer.Yaw,0));
+        }
         else if (ShoreWalk || Sand)
         {
             Yacht->ToggleExplorer();
@@ -375,7 +490,7 @@ void USailingViewportClient::UpdateWaterView()
             Explorer.StandAt(Footing, FVector::ZeroVector);
             Explorer.SetWorldLocationAndRotation(Footing+FVector(0,0,162),FRotator(Explorer.Pitch,Explorer.Yaw,0));
         }
-        else if (!Entry && !Flare && WaterView!=TEXT("chase"))
+        else if (!Entry && !Flare && !FirstPlayable && WaterView!=TEXT("chase"))
         {
             WaterCamera=GetWorld()->SpawnActor<ACameraActor>();
             WaterCamera->GetCameraComponent()->bConstrainAspectRatio=false;
@@ -384,6 +499,18 @@ void USailingViewportClient::UpdateWaterView()
             FRotator Heading=FRotator::ZeroRotator;
             double SurgeCmS=(CoastView || AircraftView || Shark || Dolphin || Whale) ? 0 : 450;
             double Throttle=.9;
+            if (ReefSlope || TrenchSlope)
+                Start=ReefSlope ? FVector(1300,5400,35) : FVector(-54100,23500,35);
+            if (MeridianSea)
+            {
+                const FVector2D BerthView=MeridianApproach ? FVector2D(-303,-584) : FVector2D(-260,-414);
+                Start=Sailing::Meridian::At(MeridianHorizon ? FVector2D(1040,-1350) : MeridianGlass ? FVector2D(580,-650) :
+                    MeridianBay ? FVector2D(430,-716) : MeridianQuays ? FVector2D(-484,-512) :
+                    MeridianBoardwalk ? FVector2D(245,-604) : BerthView,.15);
+                if (MeridianHorizon) WaterCamera->GetCameraComponent()->SetFieldOfView(43.f);
+                Heading=FRotator(0.,90.,0.);
+                SurgeCmS=0;
+            }
             if (ShoreApproach)
             {
                 Start={19600,-12200,12};
@@ -419,12 +546,27 @@ void USailingViewportClient::UpdateWaterView()
             Yacht->SetActorLocationAndRotation(Start,Heading,false,nullptr,ETeleportType::TeleportPhysics);
             auto* Body=CastChecked<UPrimitiveComponent>(Yacht->GetRootComponent());
             Body->SetPhysicsLinearVelocity(FVector(SurgeCmS,0,0));
-            Yacht->SetEngineRunning(!CoastView && !AircraftView && !MooredView && !Shark && !Dolphin && !Whale && !Waterline && !SailOrbit && WaterView!=TEXT("sail"));
+            Yacht->SetEngineRunning(!CoastView && !AircraftView && !MooredView && !Shark && !Dolphin && !Whale && !Waterline && !SailOrbit &&
+                !MeridianSea && WaterView!=TEXT("sail"));
             Yacht->SetThrottle(Yacht->ReadHelm().bEngineOn ? Throttle : 0);
             Player->SetViewTarget(WaterCamera.Get());
         }
     }
     const float Age=Now-WaterViewStart;
+    if (FirstPlayable && StartupOverlay) return;
+    if (PierClimb)
+    {
+        if (StartupOverlay || !Yacht->Meridian() || !Yacht->Meridian()->ArrivalSceneryReady()) return;
+        if (GetWorld()->AllowAudioPlayback() && !Yacht->Meridian()->IslandAudio()->Ready()) return;
+        if (EntryTime<0.) EntryTime=Now;
+        if (Now-EntryTime>=.9f && !bPierReplayStarted)
+        {
+            bPierReplayStarted=true;
+            Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E,IE_Pressed,1.f));
+            Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E,IE_Released,0.f));
+            UE_LOG(LogTemp,Display,TEXT("Pier replay engaged real ladder: %d"),Yacht->Explorer().Mode()==ESkipperMode::PierLadder);
+        }
+    }
     if (Flare && !bReplayFlareFired && Age>=8.f)
     {
         bReplayFlareFired = true;
@@ -548,6 +690,11 @@ void USailingViewportClient::UpdateWaterView()
             Eye={-16,3,Yacht->SurfaceHeightM({-16,3})+(ShallowDive ? -.5 : 2.7)};
             Aim={13,19,-5};
         }
+        if (ReefSlope || TrenchSlope)
+        {
+            Eye=ReefSlope ? FVector(13.,54.,-7.) : FVector(-541.,235.,-17.5);
+            Aim=ReefSlope ? FVector(25.,73.,-20.5) : FVector(-561.,251.,-28.5);
+        }
         if (WaterView==TEXT("volcano"))
         {
             Eye={490,-1000,4};
@@ -624,12 +771,40 @@ void USailingViewportClient::UpdateWaterView()
             Eye={194,-151,9};
             Aim=FMath::Lerp(Center,FVector(224,-122,1.4),.18)+FVector(0,0,1.2);
         }
+        if (MeridianSea)
+        {
+            using namespace Sailing::Meridian;
+            Eye=At(MeridianApproach ? FVector2D(-429,-673) : FVector2D(-280,-490),MeridianApproach ? 12. : 8.)*.01;
+            Aim=At(MeridianApproach ? FVector2D(38,-102) : FVector2D(-180,-257),MeridianApproach ? 56. : 22.)*.01;
+            if (MeridianHorizon || MeridianGlass)
+            {
+                const FVector2D Start=MeridianHorizon ? FVector2D(1040,-1350) : FVector2D(580,-650);
+                // Track broadside over water so the reflected sun travels across the curved crowns.
+                const double Track=FMath::Clamp(double(Age)-1.,0.,18.);
+                Eye=At(Start+FVector2D(Track*2.2,Track*.45),MeridianHorizon ? 5.2 : 7.4)*.01;
+                Aim=At(FVector2D(125.,-95.),MeridianHorizon ? 53. : 67.)*.01;
+            }
+            else if (MeridianBoardwalk)
+            {
+                const double Drift=FMath::Sin(Age*.12)*1.6;
+                Eye=At({265.+Drift,-592.},7.4)*.01;
+                Aim=At({171.,-174.},32.)*.01;
+            }
+            else if (MeridianBay || MeridianQuays)
+            {
+                const double Track=FMath::Clamp(double(Age)-1.,0.,20.)*1.6;
+                Eye=At((MeridianBay ? FVector2D(430,-716) : FVector2D(-484,-512))+FVector2D(Track,0.),MeridianBay ? 45. : 34.)*.01;
+                Aim=At(MeridianBay ? FVector2D(135,-132) : FVector2D(5.,-137),MeridianBay ? 33. : 38.)*.01;
+            }
+        }
         WaterCamera->SetActorLocationAndRotation(Eye*100,(Aim-Eye).Rotation());
         if (WaterView==TEXT("turn")) Yacht->SetRudder(Age>6 && Age<12 ? .73 : 0);
     }
-    if ((!Entry && Age<(ShoreApproach ? 1. : 8.)) || WaterFrames.IsEmpty() || (!SubjectReady && !CapturedFrames)) return;
+    if ((!FirstPlayable && !PierClimb && !Entry && Age<(ShoreApproach ? 1. : 8.)) || WaterFrames.IsEmpty() || (!SubjectReady && !CapturedFrames)) return;
     if (CapturedFrames<WaterFrameCount)
     {
+        if (PierClimb && CapturedFrames==0)
+            if (auto Device=GetWorld()->GetAudioDevice()) Device->StartRecording(nullptr,10.f);
         if (Sand && CapturedFrames==0)
         {
             FHitResult Ground;
@@ -646,6 +821,20 @@ void USailingViewportClient::UpdateWaterView()
     }
     if (++CapturedFrames==WaterFrameCount+4)
     {
+        if (PierClimb)
+            if (auto Device=GetWorld()->GetAudioDevice())
+            {
+                float Channels=0,Rate=0;
+                const auto& Mix=Device->StopRecording(nullptr,Channels,Rate);
+                if (Mix.Num() && Channels>0)
+                {
+                    TArray<int16> PCM;PCM.Reserve(Mix.Num());
+                    for (float Value : Mix) PCM.Add(int16(FMath::Clamp(Value,-1.f,1.f)*32767.f));
+                    TArray<uint8> Wave;
+                    SerializeWaveFile(Wave,reinterpret_cast<const uint8*>(PCM.GetData()),PCM.Num()*sizeof(int16),int32(Channels),int32(Rate));
+                    FFileHelper::SaveArrayToFile(Wave,*FPaths::Combine(WaterFrames,TEXT("pier-mix.wav")));
+                }
+            }
         FFileHelper::SaveStringToFile(CaptureTimes,*FPaths::Combine(WaterFrames,TEXT("clock.csv")));
         FPlatformMisc::RequestExit(false,TEXT("Water capture complete"));
     }
@@ -665,8 +854,9 @@ void USailingViewportClient::RecordBenchmark(FIntPoint Size, double Now)
     const double Primary = Dynamic.Status==EDynamicResolutionStatus::Enabled || Dynamic.Status==EDynamicResolutionStatus::DebugForceEnabled
         ? Dynamic.ResolutionFractionApproximations[GDynamicPrimaryResolutionFraction] : FixedShadingFraction;
     const float Output=RequestedResolution.GetMin()>0 ? Sailing::RenderResolutionFraction(RequestedResolution,Size) : ReconstructionScale;
-    ShadingFractionSum+=Primary*Output;
-    OutputFractionSum+=Output;
+    const float Temporal=PLATFORM_MAC && bUltra && ShadingMode==Sailing::EShadingMode::Target60 ? ShadingBudget.TemporalFraction() : 1.f;
+    ShadingFractionSum+=Primary*Output*Temporal;
+    OutputFractionSum+=Output*Temporal;
     if (ThreadTimesMs.Max() > 0)
         ThreadTimesMs.Emplace(FPlatformTime::ToMilliseconds(GGameThreadTime),FPlatformTime::ToMilliseconds(GRenderThreadTime),
             FPlatformTime::ToMilliseconds(GRHIThreadTime),FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
@@ -698,6 +888,17 @@ void USailingViewportClient::RecordBenchmark(FIntPoint Size, double Now)
         TEXT("width,height,frames,average_fps,p95_frame_ms,frames_over_33_33_ms,p50_frame_ms,p99_frame_ms,max_frame_ms,frames_over_66_67_ms,frames_over_100_ms,mean_shading_percent,mean_reconstruction_percent,frames_over_16_67_ms\n%d,%d,%d,%.2f,%.2f,%d,%.2f,%.2f,%.2f,%d,%d,%.1f,%.1f,%d\n"),
         Size.X, Size.Y, Count, 1000.0 * Count / TotalMs, FrameTimesMs[FMath::CeilToInt(.95 * Count) - 1], SlowFrames,
         FrameTimesMs[(Count-1)/2], FrameTimesMs[FMath::CeilToInt(.99 * Count)-1], FrameTimesMs.Last(), MissedTwo, Hitches, 100.*ShadingFractionSum/Count,100.*OutputFractionSum/Count,Over60);
+    const auto Setting=[](const TCHAR* Key)
+    {
+        const auto* Var=IConsoleManager::Get().FindConsoleVariable(Key);
+        return Var ? Var->GetInt() : -1;
+    };
+    const FString Features=FString::Printf(TEXT("RHI=%s\nAA=%d\nNativeShading=%d\nRayTracing=%d\nLumenHardwareRayTracing=%d\nVirtualShadowMaps=%d\nReflectionDownsample=%d\nShadingMode=%d\nPinnedRayTracingLODs=%d\nRayTracingPoolMiB=%d\nFrameLimit=%d\nQueueSync=%d\n"),
+        GDynamicRHI ? GDynamicRHI->GetName() : TEXT("None"),Setting(TEXT("r.AntiAliasingMethod")),int32(ShadingMode==Sailing::EShadingMode::Native),
+        int32(IsRayTracingEnabled()),Setting(TEXT("r.Lumen.HardwareRayTracing")),Setting(TEXT("r.Shadow.Virtual.Enable")),
+        Setting(TEXT("r.Lumen.Reflections.DownsampleFactor")),int32(ShadingMode),Setting(TEXT("r.RayTracing.NumAlwaysResidentLODs")),
+        Setting(TEXT("r.RayTracing.ResidentGeometryMemoryPoolSizeInMB")),Setting(TEXT("t.MaxFPS")),Setting(TEXT("r.GTSyncType")));
+    FFileHelper::SaveStringToFile(Features,*(BenchmarkPath+TEXT(".features.txt")));
     const bool bSaved = FFileHelper::SaveStringToFile(Result, *BenchmarkPath);
     BenchmarkPath.Reset();
     FPlatformMisc::RequestExitWithStatus(false, bSaved ? 0 : 1, TEXT("SailingBenchmark"));

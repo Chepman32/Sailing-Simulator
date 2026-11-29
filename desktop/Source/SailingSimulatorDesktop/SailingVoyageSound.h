@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Engine/TimerHandle.h"
+#include "SailingCitySound.h"
 #include "SailingVoyageSound.generated.h"
 
 class ASailingYachtPawn;
@@ -18,7 +19,7 @@ class FSailingMusicLibrary;
 #endif
 
 enum class ESailingCue : uint8 { Horn, Bell, Flare, Splash };
-enum class ESailingAudioBus : uint8 { Music, World, Engine, Count };
+enum class ESailingAudioBus : uint8 { Music, World, Engine, Master, Ambience, Effects, People, Interface, Count };
 
 UCLASS()
 class USailingVoyageSound : public UActorComponent
@@ -70,7 +71,8 @@ private:
 
     void StartSpeaker();
     void Update(const ASailingPlayerController& Player, const ASailingYachtPawn& Yacht, float DeltaTime);
-    void UpdateUnderwater(float Depth, float DeltaTime);
+    void UpdateUnderwater(const ASailingYachtPawn& Yacht, float Depth, float DeltaTime);
+    float WhaleImpactVolume() const;
     void UpdateJetSki(const ASailingJetSki* Ski);
     void UpdateAircraft(const ASailingPlayerController& Player, float Depth);
     void UpdateFootsteps(const ASailingYachtPawn& Yacht, float DeltaTime);
@@ -114,8 +116,10 @@ private:
     double ConnectingSince = 0;
     double NextSpeakerStart = 0;
     float LowNoise = 0, SeaNoise = 0;
-    float ImmersionGain = 0, NextCallIn = 0;
-    float Levels[int32(ESailingAudioBus::Count)] = {1.f, 1.f, 1.f};
+    FMeridianSoundLevels CityAudio;
+    float Crackle=0,VoiceBand=0;
+    float ImmersionGain = 0, OffshoreWhaleGain = 0, NextCallIn = 0;
+    float Levels[int32(ESailingAudioBus::Count)] = {1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f};
     float DieselGain = 0, JetSkiGain = 0, WhaleGain = 0;
     float AircraftGain = 0;
     int32 PlayedAircraftPass = INDEX_NONE;

@@ -1,11 +1,14 @@
 #pragma once
 
 #include "Engine/GameViewportClient.h"
+#include "RenderCommandFence.h"
 #include "SailingDisplay.h"
 #include "SailingViewportClient.generated.h"
 
 class ACameraActor;
+class ASailingWeather;
 class SWidget;
+class ISceneViewExtension;
 UCLASS()
 class USailingViewportClient : public UGameViewportClient
 {
@@ -19,9 +22,12 @@ public:
     FIntPoint RenderResolution() const { return RequestedResolution; }
     void SetRenderResolution(FIntPoint Size);
     bool OffersShadingBudget() const;
-    bool UsesNativeShading() const { return bNativeShading; }
-    void SetNativeShading(bool bNative);
+    Sailing::EShadingMode GetShadingMode() const { return ShadingMode; }
+    void SetShadingMode(Sailing::EShadingMode Mode);
     void SetUltra(bool bEnabled);
+#if PLATFORM_MAC
+    bool ShouldUpscaleDisplay(const FSceneViewFamily& Family) const;
+#endif
 
 private:
     void InitializeDisplay();
@@ -30,11 +36,17 @@ private:
     Sailing::FShadingBudget ShadingBudget;
     FIntPoint BudgetOutput = FIntPoint::ZeroValue;
     float FixedShadingFraction = 1.f;
-    bool bUltra = false, bNativeShading = false;
+    bool bUltra = false;
+    Sailing::EShadingMode ShadingMode = PLATFORM_MAC ? Sailing::EShadingMode::Target60 : Sailing::EShadingMode::Native;
     void ShowStartupOverlay();
     void RemoveStartupOverlay();
     TSharedPtr<SWidget> StartupOverlay;
-    bool bSubmittedStartupFrame = false;
+    double FirstStartupView=-1., SceneryReadySince=-1.;
+    double MipRequestChangedAt=0.;
+    int32 PreviousMipRequests=INDEX_NONE;
+    int32 StartupViews=0;
+    FRenderCommandFence StartupFence;
+    bool bStartupFencePending=false;
 
     void RecordBenchmark(FIntPoint Size, double Now);
     bool PrepareDiveBenchmark();
@@ -43,11 +55,33 @@ private:
     FString WaterView, WaterFrames, CaptureTimes;
     TWeakObjectPtr<ACameraActor> WaterCamera;
     float WaterViewStart = -1, EntryTime = -1;
+    bool bPierReplayStarted=false;
     int32 CapturedFrames = 0, WaterFrameCount = 150;
     bool bCaptureJpeg = false;
     bool bReplayFlareFired = false;
     bool bStartAlongside = false;
+
+    // Optional Shipping replay on the regular player camera, physics and controls.
+    void UpdateHarbourRoute(FIntPoint Size, double Now);
+    enum class EHarbourLeg : uint8 { Approach, Harbour, Landing, Leap, Swim, Ladder, Pier, Street };
+    struct FHarbourFrame
+    {
+        float Seconds, WallMs, GameMs, RenderMs, RHIMs, GPUMs;
+        float X, Y, Speed, Depth, Primary, Reconstructed;
+        int32 WantedMips, PendingDistricts, Image;
+        uint32 PSOs;
+        EHarbourLeg Leg;
+    };
+    FString HarbourRoutePath;
+    TArray<FHarbourFrame> HarbourFrames;
+    TWeakObjectPtr<ASailingWeather> HarbourWeather;
+    EHarbourLeg HarbourLeg=EHarbourLeg::Approach;
+    double HarbourStart=-1., HarbourPreviousFrame=0., HarbourLegStart=0., HarbourNextSample=0., HarbourNextImage=0.;
+    int32 HarbourWaypoint=0, HarbourImages=0, HarbourPendingDistricts=0, HarbourWantedMips=0;
+    bool bHarbourRoutePrepared=false, bHarbourRouteCapture=false;
 #if PLATFORM_MAC
+    TSharedPtr<ISceneViewExtension,ESPMode::ThreadSafe> DisplayExtension;
+    void RegisterDisplayUpscaler();
     bool bActivatePreview = false;
     bool bArmBackgroundIdle = false;
 #endif

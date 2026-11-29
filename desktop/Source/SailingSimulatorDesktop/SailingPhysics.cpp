@@ -1,4 +1,5 @@
 #include "SailingPhysics.h"
+#include "SailingIslandCoast.h"
 
 #include "Containers/StaticArray.h"
 #include "Math/Float16Color.h"
@@ -36,6 +37,13 @@ Real max(Real a, Real b) { return FMath::Max(a,b); }
 Real saturate(Real x) { return FMath::Clamp(x,0.,1.); }
 Real smoothstep(Real a, Real b, Real x) { return FMath::SmoothStep(a,b,x); }
 #include "SailingWaterMath.inl"
+
+Real4 SurveyedCoast(SailingWaterMath& Water, FVector2D P, const Meridian::FCoastSample& City)
+{
+    const Real4 Existing=Water.Coast(P.X,P.Y);
+    return City.Coverage>0 && (City.DistanceM<0 || City.DistanceM<Existing.x) && Existing.x>=0
+        ? Real4{City.DistanceM,City.CoastSlope.X,City.CoastSlope.Y,Meridian::CoastRow} : Existing;
+}
 
 struct FWave
 {
@@ -89,14 +97,16 @@ const auto WaveModes = []
 
 // Integrate the finite-depth dispersion relation along the same shelf profiles
 // that build the island meshes. Both Chaos and the Metal material read these samples.
-struct FShelf { double Reach; bool bVolcanic; };
+struct FShelf { double Reach; bool bVolcanic; bool bMeridian = false; };
 constexpr FShelf Shelves[] = {
 #define CORAL_CAY(name,cx,cy,rx,ry,h,ridge,phase) {rx < ry ? rx : ry, false},
 #define CORAL_VOLCANO(cx,cy,r,h) {r, true},
 #include "CoralPassLayout.inl"
 #undef CORAL_CAY
 #undef CORAL_VOLCANO
+    {120., false, true},
 };
+static_assert(Meridian::CoastRow+1 == UE_ARRAY_COUNT(Shelves));
 
 FLinearColor ShoalingAt(const FShelf& Shelf, double D)
 {
@@ -106,7 +116,8 @@ FLinearColor ShoalingAt(const FShelf& Shelf, double D)
     // smoothly, allowing the bore to spend its energy over several metres.
     const double Width=FMath::Clamp(.11*Shelf.Reach,2.,12.);
     const double Reef=.1+23.*FMath::Pow(R,1.55)+4.8*FMath::Sqrt(R);
-    const double Bed=Shelf.bVolcanic ? .6+93.*Offshore/Shelf.Reach
+    const double Beach=Offshore/12. + (25.-Offshore/12.)*FMath::SmoothStep(18.,122.,Offshore);
+    const double Bed=Shelf.bMeridian ? Beach : Shelf.bVolcanic ? .6+93.*Offshore/Shelf.Reach
         : FMath::Lerp(.1+.075*Offshore,Reef,FMath::SmoothStep(.2*Width,Width,Offshore));
     const double H=FMath::Max(.46,Bed);
     const double Omega=SailingWaterMath().BreakerFrequency(), K0=Omega*Omega/Gravity;
@@ -259,7 +270,8 @@ bool FindShoreLip(FVector2D ProbeM, FSeaFrame Frame, FShoreLip& Out)
     // random troughs. Reject dry land, deep water and non-breaking waves.
     for (int32 Step=0; Step<2; ++Step)
     {
-        const Real4 Coast=Water.Coast(ProbeM.X,ProbeM.Y);
+        const auto City=Meridian::SampleCoast(ProbeM);
+        const Real4 Coast=SurveyedCoast(Water,ProbeM,City);
         if (Coast.x<.65 || Coast.x>22.) return false;
         Real4 Flow{};
         FVector2D ContactSlope=FVector2D::ZeroVector;
@@ -288,7 +300,7 @@ bool FindShoreLip(FVector2D ProbeM, FSeaFrame Frame, FShoreLip& Out)
         if (Surf.w<.22) return false;
         const double WaveNumber=Gradient.Size();
         if (WaveNumber<.08) return false;
-        Out={FVector(ProbeM,SeaHeight(ProbeM,Frame,true)),-Gradient/WaveNumber,float(Surf.w),float(Frequency/WaveNumber)};
+        Out={FVector(ProbeM,SeaHeight(ProbeM,Frame,true)),-Gradient/WaveNumber,float(Surf.w*City.Transmission),float(Frequency/WaveNumber)};
         return true;
     }
     return false;
@@ -308,6 +320,7 @@ static FSeaSample EvaluateSea(FVector2D XYm, double TimeS, double DepthM, double
                               FVector2D TravelMps = FVector2D::ZeroVector)
 {
     FSeaSample Result, Storm;
+    Meridian::FCoastSample City;
     double DepthHeight = 0., StormDepthHeight = 0.;
     FVector2D DepthSlope = FVector2D::ZeroVector, StormDepthSlope = FVector2D::ZeroVector;
     for (int32 Index = 0; Index < SeaWaveCount; ++Index)
@@ -351,7 +364,8 @@ static FSeaSample EvaluateSea(FVector2D XYm, double TimeS, double DepthM, double
     if (bCoralPass)
     {
         SailingWaterMath Water;
-        const Real4 Coast = Water.Coast(XYm.X, XYm.Y);
+        City=Meridian::SampleCoast(XYm);
+        const Real4 Coast=SurveyedCoast(Water,XYm,City);
         if (Coast.x <= -8.0) return {};
         const Real4 Transmission = Water.StormTransfer(XYm.X, XYm.Y, Coast, Scale);
         const double StormSwell = Transmission.x;
@@ -442,7 +456,21 @@ static FSeaSample EvaluateSea(FVector2D XYm, double TimeS, double DepthM, double
             Result.SwellRiseMps += Storm.SwellRiseMps;
             Result.SwellAccelerationMps2 += Storm.SwellAccelerationMps2;
         }
+        if (City.Transmission < 1.)
+        {
+            Result.Gradient=Result.Gradient*City.Transmission+City.TransmissionSlope*Result.HeightM;
+            Result.VelocityMps*=City.Transmission;
+            Result.SurfaceRiseMps*=City.Transmission;
+            Result.Compression*=City.Transmission;
+            if constexpr (Hull)
+            {
+                Result.SwellRiseMps=Result.SwellRiseMps*City.Transmission+
+                    Result.HeightM*FVector2D::DotProduct(TravelMps,City.TransmissionSlope);
+                Result.SwellAccelerationMps2*=City.Transmission;
+            }
+        }
     }
+    Result.HeightM *= City.Transmission;
     return Result;
 }
 
@@ -725,9 +753,12 @@ FSail SolveSail(const FVector& Forward, const FVector& RelativeAir, const FHelm&
 }
 
 FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS, double SeaScale,
-                      bool bCoralPass, const FWaterImpacts* Impacts, const FWakeHistory* Wake, const FTrafficWater* Traffic)
+                      bool bCoralPass, const FWaterImpacts* Impacts, const FWakeHistory* Wake, const FTrafficWater* Traffic,
+                      double PassageScale)
 {
     FLoads Loads;
+    PassageScale=FMath::Max(.1,PassageScale);
+    const double CruiseScale=HullSpeedScale*PassageScale;
     const auto Point = [&State](const FVector& LocalM) { return State.OriginM + State.Rotation.RotateVector(LocalM); };
     const auto VelocityAt = [&State](const FVector& WorldM)
     {
@@ -803,7 +834,11 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
         + 1.85*HeaveFrequency*(Rise/StationCount-State.VelocityMps.Z);
     Loads.ForceN.Z += Contact * MassKg * FMath::Clamp(Gravity+Heave,-(.30+1.45*WaveCoupling)*Gravity,(2.15+1.1*WaveCoupling)*Gravity);
     const FVector CenterOfEffort = Point({ 0.25, 0.0, 4.4 });
-    if (Helm.bHoveTo)
+    if (Helm.Mooring.Active())
+    {
+        Helm.Mooring.Apply(State,Loads);
+    }
+    else if (Helm.bHoveTo)
     {
         const FVector2D Offset = Helm.AnchorM - FVector2D(State.OriginM);
         const FVector2D Holding = (Offset * 780.0 - FVector2D(State.VelocityMps) * 6100.0).GetClampedToMaxSize(21000.0);
@@ -811,9 +846,20 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
     }
     else
     {
-        const FSail Sail = SolveSail(Forward,TrueWind(TimeS,SeaScale)-VelocityAt(CenterOfEffort),Helm);
+        const FVector RelativeAir=TrueWind(TimeS,SeaScale)-VelocityAt(CenterOfEffort);
+        const FSail Sail=SolveSail(Forward,RelativeAir,Helm);
+        FVector Force=Sail.ForceN;
+        if (!Helm.bEngineOn)
+        {
+            // Match longitudinal sail drive to the faster hull's resistance curve.
+            // Heel, leeway, sheet angle and the apparent-wind instruments use real airflow.
+            const double Headway=FVector::DotProduct(State.VelocityMps,Forward);
+            const FVector PolarAir=RelativeAir+Forward*(Headway*(1.-1./PassageScale));
+            const FSail Drive=SolveSail(Forward,PolarAir,Helm);
+            Force+=Forward*FVector::DotProduct(Drive.ForceN-Force,Forward);
+        }
         const double EffortHeight = 2.6 + 1.8*FMath::Sqrt(Sail.WorkingAreaFraction);
-        Apply(Sail.ForceN,Point({.25,0.,EffortHeight}));
+        Apply(Force,Point({.25,0.,EffortHeight}));
     }
 
     const FVector Keel = Point({ 0.0, 0.0, -0.78 });
@@ -831,12 +877,12 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
     const double KeelLimit = 750.0 * (U * U + V * V);
     const double KeelLift = FMath::Clamp(-1550.0 * FMath::Abs(U) * V, -KeelLimit, KeelLimit);
     // Evaluate the resistance curve at the equivalent original cruising speed.
-    // At equal engine thrust both the linear and quadratic terms balance at 1.5x speed.
-    const double ResistanceSpeed = U / CruisingSpeedScale;
+    // Use the same through-water scale for viscous drag and the hull-speed knee.
+    const double ResistanceSpeed = U / CruiseScale;
     const double CruiseDrag = (65.0 + 165.0*FMath::Abs(ResistanceSpeed))*ResistanceSpeed;
     // Above the full-power cruising point the two displacement hulls make
     // steep bow waves. Each bow also loses headway as it meets a rising face.
-    const double AboveCruise = FMath::Max(0.,FMath::Abs(U)-8.);
+    const double AboveCruise = FMath::Max(0.,FMath::Abs(U)/PassageScale-8.);
     const double WaveMaking = .95*WaterDensity*AboveCruise*AboveCruise;
     const double BowDrag = .5*WaterDensity*1.7*(BowEntrySq/UE_ARRAY_COUNT(StationsY))
         * FMath::SmoothStep(0.,4.,U);
@@ -901,7 +947,7 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
         + HeadSea*PitchInertia*FMath::Clamp(PitchAccel,-1.8,1.8);
     Loads.TorqueNm += Contact * (Forward*RightingMoment(Forward,4.1,155000.) + Right*PitchMoment);
     Loads.TorqueNm.Z -= HullWet*5600.*State.AngularVelocityRad.Z;
-    if (!Helm.bHoveTo)
+    if (!Helm.bHoveTo && !Helm.Mooring.Active())
     {
         // Close the loop on yaw in the world frame. A passing crest can lift
         // the rudder or reverse local flow without reversing the helm command.
@@ -932,7 +978,7 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
         }
         if (Drive != 0.)
         {
-            const double SpeedDemand = Drive * (Drive > 0. ? 7.92 : 3.9);
+            const double SpeedDemand = Drive * CruiseScale * (Drive > 0. ? 5.28 : 2.6);
             const double Accel = FMath::Clamp((SpeedDemand-GroundSurge)*1.45,-2.8,3.0);
             const double ForceAlong = FVector::DotProduct(Loads.ForceN,Heading);
             Loads.ForceN += Heading*((MassKg*Accel-ForceAlong)*FMath::SmoothStep(0.,.06,FMath::Abs(Drive)));

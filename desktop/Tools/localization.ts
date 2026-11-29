@@ -1,4 +1,5 @@
 import { inventoryRussian } from "./inventoryRussian";
+import { meridianRussian } from "./meridianRussian";
 import { readFileSync, writeFileSync } from "node:fs";
 import { LANGUAGE_ALIASES, LANGUAGE_OPTIONS, getMessages, isRtlLanguage, type LanguageCode } from "../../app/components/i18n";
 import { getDiverMessages } from "../../app/components/diverMessages";
@@ -180,8 +181,9 @@ const desktopRussian: Record<string, string> = {
   " · Display": " · Экран",
   "The scene scales to fill the display. The selected size limits rendering while preserving the display's aspect ratio.": "Изображение заполняет экран. Выбранное разрешение ограничивает размер рендера и сохраняет пропорции экрана.",
   "Target 30 FPS": "Целевые 30 FPS",
+  "Target 60 FPS": "Целевые 60 FPS",
   "Native shading": "Нативный рендер",
-  "Target 30 FPS adjusts scene shading and reconstructs the selected output size. Native shading renders every pixel at that size.": "Режим 30 FPS меняет детализацию и восстанавливает выбранное разрешение. Нативный режим отрисовывает каждый пиксель.",
+  "Target 30/60 FPS adjusts scene shading and reconstructs the selected output size. Native shading renders every pixel at that size.": "Режимы 30 и 60 FPS меняют разрешение рендера и восстанавливают выбранное разрешение. Нативный режим отрисовывает каждый пиксель.",
   Master: "Общий",
   Music: "Музыка",
   "My music": "Моя музыка",
@@ -204,6 +206,7 @@ const desktopRussian: Record<string, string> = {
   " · M for sound": " · M — включить звук",
   "Trade winds": "Пассаты",
   "Golden hour": "Золотой час",
+  "Twilight": "Сумерки",
   Squall: "Шквал",
   Moonlight: "Лунный свет",
   Calm: "Штиль",
@@ -340,7 +343,7 @@ const requiredDesktopKeys = new Set([
 ]);
 
 function desktopTranslations(code: LanguageCode): Record<string, string> {
-  if (code === "ru") return russian;
+  if (code === "ru") return { ...russian, ...meridianRussian };
   const path = new URL(`./locales/${code}.json`, import.meta.url);
   const words = JSON.parse(readFileSync(path, "utf8")) as Record<string, string>;
   for (const key of requiredDesktopKeys) {

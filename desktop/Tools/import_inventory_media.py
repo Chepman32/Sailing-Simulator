@@ -30,7 +30,7 @@ if os.environ.get("SAILING_FOOTSTEPS_ONLY") != "1":
     if os.environ.get("SAILING_CARGO_ONLY") != "1":
         import_icon("InventoryGear")
 
-if os.environ.get("SAILING_CARGO_ONLY") != "1":
+if os.environ.get("SAILING_CARGO_ONLY") != "1" and os.environ.get("SAILING_ICONS_ONLY") != "1":
     recordings = desktop.parent / "public/audio"
     with tempfile.TemporaryDirectory(dir=desktop / "Saved") as scratch:
         for surface, source, count in (("Deck", "step-wood", 8), ("Ground", "step-ground", 10),

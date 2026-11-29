@@ -6,14 +6,18 @@
 #include "Components/BoxComponent.h"
 #include "ISubmixBufferListener.h"
 #include "Sound/SoundWave.h"
+#include "Sound/SoundWaveProcedural.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "EngineUtils.h"
+#include "ProceduralMeshComponent.h"
 #include "Framework/Application/SlateApplication.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "SailingExplorer.h"
+#include "SailingIslandCoast.h"
 #include "SailingEntryBubbles.h"
 #include "SailingSignal.h"
 #include "SailingTrial.h"
@@ -493,6 +497,50 @@ bool FSailingAudioOutputTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingLocalFlights,"Sailing.Voyage.LocalFlights",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FSailingLocalFlights::RunTest(const FString&)
+{
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* PC=World ? Cast<ASailingPlayerController>(World->GetFirstPlayerController()) : nullptr;
+    ASailingWeather* Weather=nullptr;
+    if (PC)
+        if (TActorIterator<ASailingWeather> It{World};It) Weather=*It;
+    if (!Weather || !PC->PlayerCameraManager) { AddError(TEXT("Flight checks need a live yacht camera"));return false; }
+    if (!TestNotNull(TEXT("The aerobatic aircraft has its cooked mesh"),Weather->StuntPlane->GetStaticMesh().Get())) return false;
+    int32 W,H,InView=0,Inverted=0,Quiet=0;
+    PC->GetViewportSize(W,H);
+    const FVector Eye=PC->PlayerCameraManager->GetCameraLocation();
+    TArray<int32> Begins;
+    Weather->FlightNumber=INDEX_NONE;
+    bool bActive=false,bSmokeOnly=true;
+    for (int32 Tick=0;Tick<109*10;++Tick)
+    {
+        Weather->UpdateAircraft(Tick*.1f,Eye);
+        const bool Active=Weather->LowAircraft.IsSet();
+        if (Active && !bActive) Begins.Add(Tick);
+        if (!Active) ++Quiet;
+        bActive=Active;
+        if (!Weather->StuntPlane->IsVisible()) continue;
+        bSmokeOnly &= Weather->DisplaySmoke->IsVisible() && !Weather->TowBanner->IsVisible();
+        FVector2D Pixel;
+        if (PC->ProjectWorldLocationToScreen(Weather->StuntPlane->GetComponentLocation(),Pixel) &&
+            Pixel.X>=0 && Pixel.X<W && Pixel.Y>=0 && Pixel.Y<H) ++InView;
+        if (Weather->StuntPlane->GetUpVector().Z<-.8) ++Inverted;
+    }
+    TestTrue(TEXT("There are 36 seconds between scheduled light-aircraft passes"),
+        Begins.Num()==4 && Begins[1]-Begins[0]==360 && Begins[2]-Begins[1]==360);
+    TestTrue(TEXT("Every cycle leaves eleven seconds of clear sky"),Quiet>=325 && Quiet<=335);
+    TestTrue(TEXT("The red plane completes a vertical loop"),Inverted>=10);
+    TestTrue(TEXT("Aerobatic smoke and aircraft share the pass"),bSmokeOnly);
+    TestTrue(TEXT("The aerobatic display crosses the normal player viewport"),InView>=12);
+    AddInfo(FString::Printf(TEXT("Stunt plane in player viewport for %.1f s, inverted for %.1f s."),InView*.1,Inverted*.1));
+    Weather->FlightNumber=INDEX_NONE;
+    Weather->UpdateAircraft(World->GetTimeSeconds(),Eye);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingAircraftSoundTest, "Sailing.Audio.AircraftPass",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
@@ -569,6 +617,82 @@ bool FSailingUnderwaterAudioTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingCoastalWhaleAudioTest, "Sailing.Audio.CoastalWhaleCalls",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FSailingCoastalWhaleAudioTest::RunTest(const FString&)
+{
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Player=World ? Cast<ASailingPlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Yacht=Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
+    if (!TestNotNull(TEXT("Coral Pass player"),Yacht)) return false;
+    if (!World->AllowAudioPlayback()) { AddInfo(TEXT("Audio disabled for this run")); return true; }
+    auto& Sound=Player->Sound();
+    auto& Diver=Yacht->Explorer();
+    const bool WasEnabled=Sound.Enabled(), WasAway=Diver.Away();
+    Sound.SetEnabled(false);
+    Sound.SetEnabled(true);
+    if (!WasAway) Yacht->ToggleExplorer();
+    const auto Listen=[&](FVector2D Metres,double Depth,float Dt) {
+        Diver.Arrive(*Yacht,FVector(Metres*100.,-Depth*100.-24.),false);
+        Diver.SetMovement({},false,false,true);
+        Diver.Advance(*Yacht,1.f/60.f);
+        Diver.SetWorldLocation(FVector(Metres*100.,Diver.GetComponentLocation().Z));
+        Sound.TickComponent(Dt,LEVELTICK_All,nullptr);
+    };
+    const FVector2D Offshore(-700.,-600.), Quay(488.,-154.);
+    Listen(Quay,5.,1.f);
+    UAudioComponent *Bed=nullptr,*Call=nullptr,*Water=nullptr,*Impact=nullptr;
+    for (auto* Voice : TInlineComponentArray<UAudioComponent*>(Player))
+    {
+        if (Voice->GetFName()==TEXT("UnderwaterAmbienceVoice")) Bed=Voice;
+        if (Voice->GetFName()==TEXT("UnderwaterWhaleVoice")) Call=Voice;
+        if (Voice->GetFName()==TEXT("WhaleImpactVoice")) Impact=Voice;
+        if (Cast<USoundWaveProcedural>(Voice->GetSound())) Water=Voice;
+    }
+    if (TestNotNull(TEXT("Recorded whale ambience"),Bed) && TestNotNull(TEXT("Whale recording player"),Call) &&
+        TestNotNull(TEXT("Procedural water ambience"),Water) && TestNotNull(TEXT("Whale splash"),Impact))
+    {
+        TestTrue(TEXT("Ordinary water ambience plays at the harbour"),Water->IsPlaying() && Sound.SamplesWritten()>0);
+        TestEqual(TEXT("The long recording containing whale song is silent at the quay"),Bed->VolumeMultiplier,0.f);
+        TestFalse(TEXT("Diving at the Coral Pass quay starts no whale call"),Call->IsPlaying());
+        FVector Lens;
+        FRotator View;
+        Player->GetPlayerViewPoint(Lens,View);
+        Sound.WhaleImpact(Lens+FVector(1500.,0.,0.),.7f);
+        TestEqual(TEXT("A submerged listener at the quay cannot hear a whale splash"),Impact->VolumeMultiplier,0.f);
+        Listen(Offshore,7.,1.f);
+        TestTrue(TEXT("Whales sing offshore while the yacht stays at its berth"),Call->IsPlaying() && Call->VolumeMultiplier>0.f);
+        const float OffshoreVolume=Call->VolumeMultiplier;
+        const float OffshoreBed=Bed->VolumeMultiplier;
+        TestTrue(TEXT("The recorded ambience joins the water noise offshore"),Bed->IsPlaying() && OffshoreBed>0.f);
+        TestTrue(TEXT("Whale splashes carry again offshore"),Impact->VolumeMultiplier>0.f);
+        Listen({595.,-154.},8.,.1f);
+        TestTrue(TEXT("Calls fade in beyond the 100 metre buffer"),
+            Call->IsPlaying() && Call->VolumeMultiplier>0.f && Call->VolumeMultiplier<OffshoreVolume &&
+            Bed->VolumeMultiplier>0.f && Bed->VolumeMultiplier<OffshoreBed);
+        Listen({582.5,-154.},8.,.1f); // Exactly 100 m from the quay's east face.
+        TestTrue(TEXT("Entering the 100 metre buffer silences an ongoing call immediately"),
+            !Call->IsPlaying() && Call->VolumeMultiplier==0.f && Bed->VolumeMultiplier==0.f && Water->IsPlaying());
+        const float WorldLevel=Sound.Volume(ESailingAudioBus::World);
+        Sound.SetVolume(ESailingAudioBus::World,.35f);
+        Sound.SetVolume(ESailingAudioBus::World,WorldLevel);
+        TestEqual(TEXT("Changing mixer settings in port keeps calls silent"),Call->VolumeMultiplier,0.f);
+        TestEqual(TEXT("Changing the mix keeps the embedded whale song silent"),Bed->VolumeMultiplier,0.f);
+        Listen(Sailing::Meridian::OriginM+FVector2D(-258.,-405.),5.,12.f);
+        TestFalse(TEXT("The sheltered Meridian marina remains quiet at depth"),Call->IsPlaying());
+        Listen({368.,38.},3.,12.f);
+        TestFalse(TEXT("The same exclusion applies off an ordinary island beach"),Call->IsPlaying());
+        Listen(Offshore,4.,1.f);
+        TestTrue(TEXT("Returning to open water resumes the calls and the long recording"),
+            Call->IsPlaying() && Bed->GetPlayState()==EAudioComponentPlayState::Playing && Bed->VolumeMultiplier>0.f);
+    }
+    Sound.SetEnabled(false);
+    if (!WasAway) Yacht->ToggleExplorer();
+    Sound.SetEnabled(WasEnabled);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingFootstepAudioTest, "Sailing.Audio.Footsteps",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
@@ -582,11 +706,11 @@ bool FSailingFootstepAudioTest::RunTest(const FString&)
     auto& Sound = Player->Sound();
     AActor* ShelfActor = World->SpawnActor<AActor>();
     if (!TestNotNull(TEXT("Flat footing for dry and wading steps"), ShelfActor)) return false;
-    const FVector XY = Yacht->GetActorLocation() + FVector(1700, 1700, 0);
+    const FVector XY = Yacht->GetActorLocation() + FVector(4200, 4200, 0);
     const double Water = Yacht->RenderedSurfaceHeightM(FVector2D(XY) * .01) * 100.;
     auto* Shelf = NewObject<UBoxComponent>(ShelfActor);
     ShelfActor->SetRootComponent(Shelf);
-    Shelf->SetBoxExtent({700, 700, 20});
+    Shelf->SetBoxExtent({1500, 1500, 20});
     Shelf->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
     Shelf->SetCollisionResponseToAllChannels(ECR_Ignore);
     Shelf->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
@@ -628,9 +752,9 @@ bool FSailingFootstepAudioTest::RunTest(const FString&)
     Advance(18);
     const FVector AtPace = Explorer.GetComponentLocation();
     const double AccelerationTravel = FVector::Dist2D(WalkStart, AtPace);
-    TestTrue(TEXT("The first walking stride accelerates from rest"), AccelerationTravel > 95 && AccelerationTravel < 160);
+    TestTrue(TEXT("The first walking stride accelerates from rest"), AccelerationTravel > 178 && AccelerationTravel < 212);
     Advance(42);
-    TestEqual(TEXT("Walking on dry ground reaches 6.525 m/s"), FVector::Dist2D(AtPace, Explorer.GetComponentLocation()), 456.75, 1.);
+    TestEqual(TEXT("Walking on dry ground is 50 percent faster than 6.525 m/s"), FVector::Dist2D(AtPace, Explorer.GetComponentLocation()), 685.125, 1.);
     TestEqual(TEXT("Footfalls follow the distance walked"), int32(Explorer.LastFootfall().Sequence - Before), 3);
     for (int32 I = 0; I < 7; ++I)
     {
@@ -642,7 +766,7 @@ bool FSailingFootstepAudioTest::RunTest(const FString&)
     Advance(20);
     const FVector Stopped = Explorer.GetComponentLocation();
     const double BrakeTravel = FVector::Dist2D(BrakeStart, Stopped);
-    TestTrue(TEXT("The skipper settles within the last half step"), BrakeTravel > 18 && BrakeTravel < 75);
+    TestTrue(TEXT("The skipper settles within the last half step"), BrakeTravel > 45 && BrakeTravel < 100);
     Advance(10);
     TestTrue(TEXT("The skipper comes to a full stop"), FVector::Dist2D(Stopped, Explorer.GetComponentLocation()) < .1);
     TSet<const USoundWave*> GroundClips;
@@ -674,8 +798,8 @@ bool FSailingFootstepAudioTest::RunTest(const FString&)
     Advance(25);
     const FVector RunStart = Explorer.GetComponentLocation();
     Advance(15);
-    TestEqual(TEXT("Running on dry ground reaches 10.125 m/s"),
-        FVector::Dist2D(RunStart, Explorer.GetComponentLocation()), 253.125, 1.);
+    TestEqual(TEXT("Running on dry ground is 50 percent faster than 10.125 m/s"),
+        FVector::Dist2D(RunStart, Explorer.GetComponentLocation()), 379.6875, 1.);
 
     TapKey(*Player, EKeys::T);
     TapKey(*Player, EKeys::T);
@@ -685,8 +809,15 @@ bool FSailingFootstepAudioTest::RunTest(const FString&)
     Explorer.SetWorldLocation(Ladder);
     Advance(1);
     TapKey(*Player, EKeys::E);
+    TestTrue(TEXT("The stern ladder puts the skipper on deck"),Explorer.Mode()==ESkipperMode::Deck);
+    const FVector BoardedAt=Explorer.ShoreFooting();
+    const uint32 BoardedStep=Explorer.LastFootfall().Sequence;
     Explorer.SetMovement({1., 0.}, false, false, false);
     Advance(45);
+    AddInfo(FString::Printf(TEXT("Stern walk: %s to %s, %u contacts, mode %d"),*BoardedAt.ToCompactString(),
+        *Explorer.ShoreFooting().ToCompactString(),Explorer.LastFootfall().Sequence-BoardedStep,int32(Explorer.Mode())));
+    TestTrue(TEXT("The skipper can walk up the open stern steps into the cockpit"),
+        FVector::Dist2D(BoardedAt,Explorer.ShoreFooting())>=150. && Explorer.LastFootfall().Sequence>BoardedStep);
     TestTrue(TEXT("Walking after climbing aboard plays a deck recording"), PlayedSurface(TEXT("FootstepDeck")));
 
     TapKey(*Player, EKeys::T);
@@ -924,7 +1055,7 @@ bool FSailingVoyageTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The muted mixer stops producing samples"), Player->Sound().SamplesWritten(), MutedSamples);
     Tap(EKeys::Q);
     TestTrue(TEXT("Q opens a chart of the actual placed islands"),
-             Player->GetPanel() == ESailingPanel::Chart && Player->ChartView().IslandCount() == 7);
+             Player->GetPanel() == ESailingPanel::Chart && Player->ChartView().IslandCount() == 8);
     FSceneViewport* Scene = Client->GetGameViewport();
     if (!TestNotNull(TEXT("Chart viewport"), Scene)) return false;
     const FIntPoint Size = Scene->GetSizeXY();

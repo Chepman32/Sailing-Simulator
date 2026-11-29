@@ -1,4 +1,8 @@
 #include "SailingExplorer.h"
+#include "SailingBodyCollision.h"
+#include "SailingMegaIsland.h"
+#include "SailingMeridianAudio.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 
 #include "Components/SpotLightComponent.h"
 #include "Engine/StaticMeshActor.h"
@@ -7,6 +11,7 @@
 #include "Materials/Material.h"
 #include "SailingCrabs.h"
 #include "SailingFinds.h"
+#include "SailingSeabed.h"
 #include "SailingWallet.h"
 #include "SailingLocalization.h"
 #include "SailingTrial.h"
@@ -30,7 +35,7 @@ constexpr double CameraFootprintM = .20;
 constexpr double EntryDepthCm = 200;
 constexpr double EntryContactCm = 22;
 constexpr double MovementSpeedScale = 1.5;
-constexpr double WalkRunMultiplier = 1.5;
+constexpr double WalkRunMultiplier = 2.25;
 constexpr double WalkRunSpeedScale = MovementSpeedScale * WalkRunMultiplier;
 constexpr double WalkSpeedCmS = 290. * WalkRunSpeedScale;
 constexpr double VerticalSwimSpeedCmS = 135 * MovementSpeedScale;
@@ -45,10 +50,42 @@ double WaterAt(const ASailingYachtPawn& Yacht, FVector Point)
     return 100 * Yacht.RenderedSurfaceHeightM(FVector2D(Point) / 100);
 }
 
+// Project only the untravelled part of each step. A second wall, a corner or
+// a hull behind the first contact must still get its own sweep.
+FVector SweepBody(UWorld& World,FVector Position,FVector& Velocity,double Dt,
+    const FCollisionShape& Shape,const FCollisionQueryParams& Query,bool bWalking)
+{
+    FVector Remaining=Velocity*Dt;
+    for (int32 Contact=0; Contact<3 && !Remaining.IsNearlyZero(); ++Contact)
+    {
+        FHitResult Hit;
+        if (!World.SweepSingleByChannel(Hit,Position,Position+Remaining,FQuat::Identity,ECC_Pawn,Shape,Query))
+            return Position+Remaining;
+        FVector Normal=Hit.bStartPenetrating ? Hit.Normal : Hit.ImpactNormal;
+        if (bWalking && Normal.Z<WalkableFloorZ && Normal.SizeSquared2D()>UE_SMALL_NUMBER)
+            Normal=Normal.GetSafeNormal2D();
+        if (Normal.IsNearlyZero()) break;
+        Position=Hit.bStartPenetrating ? Position+Normal*(Hit.PenetrationDepth+.25) : Hit.Location+Normal*.25;
+        Remaining*=1.-Hit.Time;
+        Remaining-=Normal*FMath::Min(0.,FVector::DotProduct(Remaining,Normal));
+        Velocity-=Normal*FMath::Min(0.,FVector::DotProduct(Velocity,Normal));
+    }
+    return Position;
+}
+
 USailingExplorer::EFootSurface GroundFootSurface(const FHitResult& Hit, double WaterDepthCm)
 {
     using ESurface = USailingExplorer::EFootSurface;
     if (WaterDepthCm > WadeStepDepthCm) return ESurface::Water;
+    if (const UPhysicalMaterial* PM=Hit.PhysMaterial.Get())
+    {
+        switch (PM->SurfaceType)
+        {
+        case SurfaceType1:return ESurface::Asphalt; case SurfaceType2:return ESurface::Wood;
+        case SurfaceType3:return ESurface::Sand; case SurfaceType4:return ESurface::Grass;
+        case SurfaceType5:return ESurface::Tile; case SurfaceType6:return ESurface::Metal; default:break;
+        }
+    }
     const auto* Actor = Hit.GetActor();
     if (Actor && Actor->ActorHasTag(TEXT("SailingPirate"))) return ESurface::Wood;
     const auto* Component = Hit.GetComponent();
@@ -61,10 +98,16 @@ USailingExplorer::EFootSurface GroundFootSurface(const FHitResult& Hit, double W
     static const FName Timber(TEXT("M_CoastalTimber")), StationTimber(TEXT("M_StationTimber"));
     static const FName Boulder(TEXT("M_Boulder")), TidalRock(TEXT("M_TidalRock")), Volcano(TEXT("M_VolcanicRock"));
     static const FName Quay(TEXT("M_QuayConcrete")), Masonry(TEXT("M_LighthouseStone")), Ground(TEXT("M_CoastalGround"));
-    if (Name == Timber || Name == StationTimber) return ESurface::Wood;
-    if (Name == Boulder || Name == TidalRock || Name == Volcano || Name == Quay || Name == Masonry)
+    static const FName CityTimber(TEXT("M_Timber")), Asphalt(TEXT("M_Asphalt")), Paving(TEXT("M_Paving"));
+    static const FName Concrete(TEXT("M_Concrete")), Marble(TEXT("M_Marble")), CityGround(TEXT("M_Ground"));
+    if (Name == Timber || Name == StationTimber || Name == CityTimber) return ESurface::Wood;
+    if (Name==Marble) return ESurface::Tile;
+    if (Name==Asphalt || Name==Paving || Name==Concrete) return ESurface::Asphalt;
+    if (Name==TEXT("M_Steel") || Name==TEXT("M_Rail")) return ESurface::Metal;
+    if (Name == Boulder || Name == TidalRock || Name == Volcano || Name == Quay || Name == Masonry ||
+        Name == Asphalt || Name == Paving || Name == Concrete || Name == Marble)
         return ESurface::Rock;
-    if (Name == Ground && Hit.ImpactPoint.Z > 310.)
+    if ((Name == Ground || Name == CityGround) && Hit.ImpactPoint.Z > 310.)
         return Hit.ImpactNormal.Z < .74 ? ESurface::Rock : ESurface::Grass;
     return WaterDepthCm > -35. ? ESurface::WetSand : ESurface::Sand;
 }
@@ -82,18 +125,26 @@ void USailingExplorer::PrepareFooting()
 {
     if (bPrepared) return;
     bPrepared = true;
-    // These authored meshes have triangles but intentionally have no rigid-body
-    // collision. Enable visibility queries alone so a diver meets the visible reef.
+    // Older maps ship some scenery as render-only. Query the authored triangles
+    // without adding rigid bodies or changing how nonphysical foliage is picked.
     for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
     {
         UStaticMeshComponent* Mesh = It->GetStaticMeshComponent();
         if (!Mesh || !Mesh->GetStaticMesh() || Mesh->GetCollisionEnabled() != ECollisionEnabled::NoCollision) continue;
         const FName Name = Mesh->GetStaticMesh()->GetFName();
+        const FString Label=Name.ToString();
+        if (Label.StartsWith(TEXT("SM_CoconutPalm")) || Name==TEXT("SM_IslandTree02") ||
+            Name==TEXT("SM_JacarandaTree") || Name==TEXT("SM_OceanBuoy") || Name==TEXT("SM_GreenBuoy"))
+        {
+            Sailing::SetExplorerObstacle(*Mesh);
+            continue;
+        }
         if (Name != TEXT("SM_ReefShelf") && Name != TEXT("SM_Boulder") && Name != TEXT("SM_CoastRocks") &&
-            Name != TEXT("SM_Lighthouse"))
+            Name != TEXT("SM_Lighthouse") && Name!=TEXT("SM_LightStation") && Name!=TEXT("SM_SirensLight"))
             continue;
         Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
         Mesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+        Mesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
         Mesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
     }
     Torch = NewObject<USpotLightComponent>(GetOwner(), TEXT("DiveTorch"));
@@ -129,6 +180,7 @@ void USailingExplorer::Leave(ASailingYachtPawn& Yacht)
 
 void USailingExplorer::Return()
 {
+    FoldClimbingArms();
     if (auto* Ski = Ride.Get()) Ski->SetRidden(false);
     Ride.Reset();
     State = ESkipperMode::Helm;
@@ -142,6 +194,7 @@ void USailingExplorer::Return()
 
 void USailingExplorer::ClearInput()
 {
+    PackTraversal();
     SetMovement(FVector2D::ZeroVector, false, false, false);
     StepTravelCm = 0;
     DuckDiveTime = 0;
@@ -160,7 +213,7 @@ void USailingExplorer::SetMovement(FVector2D Axes, bool bFast, bool bRise, bool 
 void USailingExplorer::Look(float YawDelta, float PitchDelta)
 {
     if (State == ESkipperMode::Leap) return;
-    if (Ride.IsValid())
+    if (Ride.IsValid() || State==ESkipperMode::SurveyCraft)
     {
         Yaw = FMath::Clamp(Yaw + YawDelta * .13f, -122.f, 122.f);
         Pitch = FMath::Clamp(Pitch + PitchDelta * .13f, -66.f, 44.f);
@@ -180,14 +233,22 @@ FVector USailingExplorer::MoveDirection() const
 double USailingExplorer::GroundAt(const FVector& Point, double Top, FHitResult* Contact) const
 {
     FCollisionQueryParams Query(SCENE_QUERY_STAT(SailingGround), true, GetOwner());
+    Query.bReturnPhysicalMaterial = true;
     Query.bReturnFaceIndex = Contact != nullptr;
     FHitResult LocalHit;
     FHitResult& Hit = Contact ? *Contact : LocalHit;
     const FVector Start(Point.X, Point.Y, Top);
-    if (GetWorld()->LineTraceSingleByChannel(Hit, Start, FVector(Point.X, Point.Y, DeepBed - 200), ECC_Visibility,
-                                             Query))
+    const bool bFloor=GetWorld()->LineTraceSingleByChannel(Hit,Start,FVector(Point.X,Point.Y,Sailing::Seabed::TraceFloorCm),ECC_Visibility,Query);
+    // Character-only props and moving bodies can support a landing above the
+    // ordinary ground. Keep material and face information from the higher hit.
+    const double Below=bFloor ? Hit.ImpactPoint.Z+.1 : Sailing::Seabed::TraceFloorCm;
+    FHitResult Obstacle;
+    if (Top>Below && GetWorld()->LineTraceSingleByChannel(Obstacle,Start,FVector(Point.X,Point.Y,Below),ECC_Pawn,Query))
+    {
+        Hit=Obstacle;
         return Hit.ImpactPoint.Z;
-    return DeepBed;
+    }
+    return bFloor ? Hit.ImpactPoint.Z : DeepBed;
 }
 
 void USailingExplorer::StepLeap(const ASailingYachtPawn& Yacht, float Dt)
@@ -199,6 +260,22 @@ void USailingExplorer::StepLeap(const ASailingYachtPawn& Yacht, float Dt)
     const FVector Eye = Yacht.GetActorTransform().TransformPosition(
         FVector(-416 - 29 * Turn - 100 * Flight, 145 + 75 * Turn + 240 * Flight,
                 294 - 39 * Crouch + 310 * Flight - .5f * GravityCmS2 * FMath::Square(Flight)));
+    if (Dt>0.f)
+    {
+        const FVector From=GetComponentLocation();
+        const FVector Offset(0,0,76.);
+        FHitResult Hit;
+        if (GetWorld()->SweepSingleByChannel(Hit,From-Offset,Eye-Offset,FQuat::Identity,ECC_Pawn,
+            FCollisionShape::MakeCapsule(BodyRadius,77.),FCollisionQueryParams(SCENE_QUERY_STAT(SailingLeapBody),true,GetOwner())))
+        {
+            const FVector Momentum=FVector::VectorPlaneProject((Eye-From)/Dt,Hit.Normal);
+            State=ESkipperMode::Shore;
+            StandAt(Hit.Location+Hit.Normal*.25+Offset-FVector(0,0,EyeHeight),Momentum);
+            bGrounded=Hit.ImpactNormal.Z>=WalkableFloorZ && Momentum.Z<=0.;
+            SetWorldLocation(Feet+FVector(0,0,EyeHeight));
+            return;
+        }
+    }
     Yaw = Yacht.GetActorRotation().Yaw + 113 * Turn;
     Pitch = -3 - 19 * Turn;
     SetWorldLocationAndRotation(Eye, FRotator(Pitch, Yaw, 0));
@@ -289,18 +366,13 @@ void USailingExplorer::StepSwim(const ASailingYachtPawn& Yacht, float Dt)
         Velocity.Z = FMath::Lerp(VerticalSpeed, Target.Z, 1. - FMath::Exp(-7.5 * Dt));
     else if (bFloating && EntryGlide <= 0)
         Velocity.Z += ((Water + FloatingEyeCm - Old.Z) * 16 - Velocity.Z * 4) * Dt;
-    FVector Next = Old + Velocity * Dt;
-    FHitResult Wall;
-    if (GetWorld()->SweepSingleByChannel(Wall, Old, Next, FQuat::Identity, ECC_Camera,
-        FCollisionShape::MakeSphere(23.f), FCollisionQueryParams(SCENE_QUERY_STAT(SailingSwimHull), true, GetOwner()))
-        && FMath::Abs(Wall.Normal.Z) < .80 && FVector::DotProduct(Velocity, Wall.Normal) < 0)
-    {
-        // The same plated shell stops the yacht, the chase camera and the swimmer.
-        Velocity = FVector::VectorPlaneProject(Velocity, Wall.Normal);
-        Next = Wall.Location + Wall.Normal + Velocity * (Dt * (1.0 - Wall.Time));
-    }
+    FCollisionQueryParams SwimQuery(SCENE_QUERY_STAT(SailingSwimHull),true);
+    // The yacht's stabilization box spans the tunnel between the two hulls.
+    // Its detailed mesh supplies the real contact surface for the swimmer.
+    SwimQuery.AddIgnoredComponent(Cast<UPrimitiveComponent>(Yacht.GetRootComponent()));
+    FVector Next=SweepBody(*GetWorld(),Old,Velocity,Dt,FCollisionShape::MakeSphere(BodyRadius),SwimQuery,false);
     const FVector Local = Yacht.GetActorTransform().InverseTransformPosition(Next);
-    if (Local.Z > -100 && Local.Z < 160 && Local.X > -545 && Local.X < 530 &&
+    if (!Yacht.HasDetailedHull() && Local.Z > -100 && Local.Z < 160 && Local.X > -545 && Local.X < 530 &&
         FMath::Abs(FMath::Abs(Local.Y) - 190) < 77)
     {
         FVector Outside = Local;
@@ -308,7 +380,9 @@ void USailingExplorer::StepSwim(const ASailingYachtPawn& Yacht, float Dt)
         Outside.Y = HullY + (Local.Y >= HullY ? 78 : -78);
         Next = Yacht.GetActorTransform().TransformPosition(Outside);
     }
-    const double Ground = GroundAt(Next, FMath::Max(Old.Z + 100, Water + 125));
+    // Start inside the water column when submerged so a cave roof cannot be mistaken for the floor.
+    const double TraceTop = DepthCm > 140. ? Old.Z : FMath::Max(Old.Z + 100., Water + 125.);
+    const double Ground = GroundAt(Next, TraceTop);
     if (Water - Ground <= WadingDepthCm && Ground <= Old.Z + 49)
     {
         State = ESkipperMode::Shore;
@@ -363,12 +437,20 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
     const double Acceleration = bGrounded ? (bInput ? 1980. : 2650.) * (bCrouched ? 1. : WalkRunMultiplier) * (1-.32*Wade) : 385.;
     if (bGrounded || bInput)
         Horizontal = FMath::VInterpConstantTo(Horizontal, Target, Dt, Acceleration);
+    if (!bDeck && Traversal!=ETraversal::Packed) StepTraversal(Yacht,Dt,Horizontal);
     FVector Next = Feet + Horizontal*Dt;
     double Ground;
     FHitResult GroundContact;
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(SailingWalk), true, GetOwner());
     if (bDeck)
     {
+        FVector WorldVelocity=Pose.TransformVectorNoScale(Horizontal);
+        const FVector Centre=Pose.TransformVectorNoScale(FVector(0,0,106.));
+        Next=Pose.InverseTransformPosition(SweepBody(*GetWorld(),OldWorld+Centre,WorldVelocity,Dt,
+            FCollisionShape::MakeCapsule(BodyRadius,63.),Query,true)-Centre);
+        Next.Z=Feet.Z;
+        Horizontal=Pose.InverseTransformVectorNoScale(WorldVelocity);
+        Horizontal.Z=0.;
         Ground = Yacht.DeckFloor(Next, Feet.Z + StepUp);
         if (Yacht.DeckWall(Feet, Next))
         {
@@ -389,25 +471,12 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
     else
     {
         const double Head = (bCrouched ? CrouchEyeHeight : EyeHeight) + 12.;
-        const double Bottom = StepUp - 1.;
+        const double Bottom = bGrounded ? StepUp-1. : 1.;
         const FVector Centre(0,0,.5*(Head+Bottom));
         const FCollisionShape Body = FCollisionShape::MakeCapsule(BodyRadius, .5*(Head-Bottom));
-        FHitResult Wall;
-        if (!Horizontal.IsNearlyZero() && GetWorld()->SweepSingleByChannel(Wall, Feet+Centre, Next+Centre,
-            FQuat::Identity, ECC_Visibility, Body, Query) && Wall.ImpactNormal.Z < WalkableFloorZ)
-        {
-            const FVector Normal = Wall.ImpactNormal.GetSafeNormal2D();
-            const FVector Stopped = Feet + Horizontal*(Dt*Wall.Time);
-            Horizontal -= Normal*FMath::Min(0.,FVector::DotProduct(Horizontal, Normal));
-            Next = Stopped + Horizontal*(Dt*(1.-Wall.Time));
-            FHitResult Corner;
-            if (GetWorld()->SweepSingleByChannel(Corner, Stopped+Centre+Normal, Next+Centre+Normal,
-                FQuat::Identity, ECC_Visibility, Body, Query) && Corner.ImpactNormal.Z < WalkableFloorZ)
-            {
-                Next = FMath::Lerp(Stopped,Next,Corner.Time);
-                Horizontal = FVector::ZeroVector;
-            }
-        }
+        Next=SweepBody(*GetWorld(),Feet+Centre,Horizontal,Dt,Body,Query,true)-Centre;
+        Next.Z=Feet.Z;
+        Horizontal.Z=0.;
         Ground = GroundAt(Next, Feet.Z + StepUp + 1., &GroundContact);
         if (Ground > Feet.Z + StepUp || (Ground > Feet.Z + 1 && GroundContact.ImpactNormal.Z < WalkableFloorZ))
         {
@@ -432,7 +501,7 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
         const FVector HeadCentre(Next.X,Next.Y,Feet.Z + EyeHeightCm-10.);
         FHitResult Ceiling;
         if (GetWorld()->SweepSingleByChannel(Ceiling,HeadCentre,HeadCentre+FVector(0,0,Velocity.Z*Dt),
-            FQuat::Identity,ECC_Visibility,FCollisionShape::MakeSphere(BodyRadius),Query)
+            FQuat::Identity,ECC_Pawn,FCollisionShape::MakeSphere(BodyRadius),Query)
             && Ceiling.ImpactNormal.Z < -.15)
         {
             Next.Z = Feet.Z + Velocity.Z*Dt*Ceiling.Time;
@@ -443,8 +512,10 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
     const bool bWalkable = bDeck || GroundContact.ImpactNormal.Z >= WalkableFloorZ;
     bGrounded = Next.Z <= Ground+1 || (bWasGrounded && bWalkable && Velocity.Z <= 0. && Ground >= Feet.Z-StepDown);
     const bool bLanded = bGrounded && !bWasGrounded && Velocity.Z < -160.;
+    if (bGrounded && Traversal==ETraversal::Gliding) PackTraversal();
+    if (bLanded && !bDeck && Yacht.Meridian()) Yacht.Meridian()->IslandAudio()->Event(TEXT("Move_Land"),Next,.36f);
     const bool bRunning = Run>.5;
-    const double Stride = MovementSpeedScale * (bCrouched ? 78. : bRunning ? 150. : 100.);
+    const double Stride = bCrouched ? 117. : (bDeck ? 150. : 225.)*(bRunning ? 1.5 : 1.);
     const double TravelCm = FVector::Dist2D(Feet, Next);
     if (bGrounded)
     {
@@ -470,6 +541,7 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
         Velocity.Z = 0;
     }
     Feet = Next;
+    if (Traversal!=ETraversal::Packed) DrawTraversal();
     const double Response = 1.-FMath::Exp(-14.*Dt);
     EyeHeightCm = FMath::Lerp(EyeHeightCm,bCrouched ? CrouchEyeHeight : EyeHeight,Response);
     StepOffsetCm *= 1.-Response;
@@ -485,7 +557,18 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
 
 void USailingExplorer::Advance(ASailingYachtPawn& Yacht, float Dt)
 {
+    if (Traversal!=ETraversal::Packed && State!=ESkipperMode::Shore) PackTraversal();
     if (!Away() || bFrozen) return;
+    if (State==ESkipperMode::PierLadder)
+    {
+        StepPierClimb(Yacht,Dt);
+        return;
+    }
+    if (State == ESkipperMode::Gangway)
+    {
+        StepGangway(Yacht,Dt);
+        return;
+    }
     if (State == ESkipperMode::JetSki)
     {
         Air = FMath::Min(1.f, Air + Dt * .085f);
@@ -525,7 +608,10 @@ void USailingExplorer::Advance(ASailingYachtPawn& Yacht, float Dt)
         const double ClearEyeZ = 100.*CrestM+SurfaceClearanceCm;
         if (Eye.Z < ClearEyeZ)
         {
-            Eye.Z = ClearEyeZ;
+            FVector Rise(0,0,ClearEyeZ-Eye.Z);
+            FCollisionQueryParams WaveQuery(SCENE_QUERY_STAT(SailingWaveHeadroom),true);
+            WaveQuery.AddIgnoredComponent(Cast<UPrimitiveComponent>(Yacht.GetRootComponent()));
+            Eye=SweepBody(*GetWorld(),Eye,Rise,1.,FCollisionShape::MakeSphere(BodyRadius),WaveQuery,false);
             SetWorldLocation(Eye);
             Velocity.Z = FMath::Max(0., Velocity.Z);
         }
@@ -551,6 +637,7 @@ void USailingExplorer::Jump()
     {
         bGrounded = false;
         Velocity.Z = 426;
+        if (const auto* Yacht=Cast<ASailingYachtPawn>(GetOwner()); Yacht && Yacht->Meridian()) Yacht->Meridian()->IslandAudio()->Event(TEXT("Move_Jump"),GetComponentLocation(),.26f);
     }
     else if (State == ESkipperMode::Swim)
     {
@@ -571,7 +658,7 @@ void USailingExplorer::CrouchOrDive(const ASailingYachtPawn& Yacht)
         if (Air <= 0 || WaterAt(Yacht, Feet) - Feet.Z <= WadingDepthCm)
         {
             if (bCrouched && GetWorld()->SweepTestByChannel(Feet + FVector(0,0,CrouchEyeHeight-13),
-                Feet + FVector(0,0,EyeHeight-11), FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(BodyRadius),
+                Feet + FVector(0,0,EyeHeight-11), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(BodyRadius),
                 FCollisionQueryParams(SCENE_QUERY_STAT(SailingStandUp), true, GetOwner()))) return;
             bCrouched = !bCrouched;
             return;
@@ -640,6 +727,15 @@ ASailingJetSki* USailingExplorer::NearbyJetSki(const ASailingYachtPawn& Yacht) c
             if (!IsValid(Ski) || !Ski->CanDismount()) continue;
             const FVector Seat = Ski->Seat();
             const double Reach = FVector::DistSquaredXY(Eye, Seat);
+            if (Ski->IsExpedition())
+            {
+                if (Reach>FMath::Square(225.) || FMath::Abs(Eye.Z-Seat.Z)>149.) continue;
+                FCollisionQueryParams Bridge=Query;
+                Bridge.AddIgnoredActor(Ski);
+                if (Reach<Distance && !GetWorld()->LineTraceTestByChannel(Eye,Seat,ECC_Visibility,Bridge))
+                { Distance=Reach; Closest=Ski; }
+                continue;
+            }
             if (Reach >= Distance || FMath::Abs(Eye.Z - Seat.Z) > 375. ||
                 GetWorld()->LineTraceTestByChannel(Eye, Seat + FVector(0,0,45), ECC_Visibility, Query)) continue;
             Distance = Reach;
@@ -692,6 +788,8 @@ void USailingExplorer::UpdateJetSkiView(const ASailingJetSki& Ski, float Dt)
 
 void USailingExplorer::Arrive(const ASailingYachtPawn& Yacht, FVector Point, bool bWalking)
 {
+    FoldClimbingArms();
+    PrepareFooting();
     ClearInput();
     if (auto* Ski = MountedJetSki())
     {
@@ -700,6 +798,7 @@ void USailingExplorer::Arrive(const ASailingYachtPawn& Yacht, FVector Point, boo
     }
     else if (bWalking)
     {
+        SetFieldOfView(83.f);
         State = ESkipperMode::Shore;
         StandAt(Point,FVector::ZeroVector);
         Depth = 0;
@@ -712,21 +811,140 @@ void USailingExplorer::Arrive(const ASailingYachtPawn& Yacht, FVector Point, boo
     }
 }
 
+void USailingExplorer::BoardAtHelm(const ASailingYachtPawn& Yacht)
+{
+    PrepareFooting();
+    ClearInput();
+    const bool bPortSide=Yacht.ReadHelm().Mooring.Bow.X>0;
+    FVector Local(-445,bPortSide ? -199. : 199.,130.);
+    Local.Z=Yacht.DeckFloor(Local,220);
+    State=ESkipperMode::Deck;
+    Yaw=Yacht.GetActorRotation().Yaw;
+    Pitch=0;
+    StandAt(Local,FVector::ZeroVector);
+    Depth=0;
+    SetFieldOfView(83.f);
+    SetWorldLocationAndRotation(Yacht.GetActorTransform().TransformPosition(Feet)+FVector(0,0,EyeHeight),FRotator(0,Yaw,0));
+    SetActive(true);
+}
+
+bool USailingExplorer::StartGangway(const ASailingYachtPawn& Yacht, FVector DeckFeet, FVector PierFeet, bool bAshore)
+{
+    const FVector Deck=Yacht.GetActorTransform().TransformPosition(DeckFeet);
+    const FVector From=bAshore ? Deck : PierFeet;
+    const FVector To=bAshore ? PierFeet : Deck;
+    if (FVector::DistSquared(GetComponentLocation()-FVector(0,0,EyeHeight),From)>FMath::Square(155.) ||
+        FVector::DistSquared2D(From,To)>FMath::Square(180.) || FMath::Abs(From.Z-To.Z)>105. ||
+        FMath::Abs(From.Z-To.Z)>FVector::Dist2D(From,To)*1.05) return false;
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(MeridianGangway),true,&Yacht);
+    if (GetWorld()->SweepTestByChannel(From+FVector(0,0,90),To+FVector(0,0,90),FQuat::Identity,ECC_Pawn,
+        FCollisionShape::MakeCapsule(28.,82.),Query)) return false;
+    GangwayDeck=DeckFeet; GangwayPier=PierFeet;
+    GangwaySeconds=0; bGangwayAshore=bAshore;
+    State=ESkipperMode::Gangway;
+    ClearInput();
+    return true;
+}
+
+void USailingExplorer::StepGangway(const ASailingYachtPawn& Yacht, float Dt)
+{
+    const FVector Deck=Yacht.GetActorTransform().TransformPosition(GangwayDeck);
+    const auto& Lines=Yacht.ReadHelm().Mooring;
+    FVector Pier=GangwayPier;
+    if (Lines.Active())
+    {
+        using namespace Sailing::Meridian;
+        Pier.Z=100.*(PontoonDeckM+Yacht.SurfaceHeightM(OriginM+FVector2D(BerthU[Lines.Berth],QuayV-FloatSetbackM)));
+    }
+    const bool bSafe=Lines.Active() && FMath::Abs(Deck.Z-Pier.Z)<=115. && FVector::DistSquared2D(Deck,Pier)<=FMath::Square(195.);
+    GangwaySeconds+=Dt;
+    const double Progress=FMath::SmoothStep(0.,.48,double(GangwaySeconds));
+    const FVector From=bGangwayAshore ? Deck : Pier, To=bGangwayAshore ? Pier : Deck;
+    SetWorldLocation(FMath::Lerp(From,To,bSafe ? Progress : 0.)+FVector(0,0,EyeHeight));
+    if (bSafe && Progress<1.) return;
+    const bool bShore=bSafe ? bGangwayAshore : !bGangwayAshore;
+    State=bShore ? ESkipperMode::Shore : ESkipperMode::Deck;
+    StandAt(bShore ? Pier : GangwayDeck,FVector::ZeroVector);
+}
+
+void USailingExplorer::CarryOnDeck(const FTransform& From,const FTransform& To)
+{
+    if (State!=ESkipperMode::Shore) return;
+    const FVector Point=To.TransformPositionNoScale(From.InverseTransformPositionNoScale(Feet));
+    AddWorldOffset(Point-Feet);
+    Feet=Point;
+    Yaw=FRotator::NormalizeAxis(Yaw+FMath::FindDeltaAngleDegrees(From.Rotator().Yaw,To.Rotator().Yaw));
+}
+
+void USailingExplorer::DriveView(FVector CarFloor, double CarHeading)
+{
+    State=ESkipperMode::RoadCar;
+    Depth=0;
+    const FRotator View(-11.,CarHeading,0.);
+    const FVector Desired=CarFloor-FRotator(0,CarHeading,0).Vector()*490.+FVector(0,0,265);
+    FHitResult Block;
+    const FVector Seat=CarFloor+FVector(0,0,170);
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(MeridianCarCamera),true,GetOwner());
+    const bool bHit=GetWorld()->SweepSingleByChannel(Block,Seat,Desired,FQuat::Identity,ECC_Camera,
+        FCollisionShape::MakeSphere(18.),Query);
+    SetWorldLocationAndRotation(bHit ? Block.Location : Desired,View);
+    SetFieldOfView(81.f);
+    Yaw=CarHeading;
+}
+
+void USailingExplorer::SurveyView(FVector Lens, double Heading, float WaterDepth)
+{
+    if (State!=ESkipperMode::SurveyCraft)
+    {
+        SurveyOperatorMode=State;
+        SurveyOperatorView=FRotator(Pitch,Yaw,0);
+        State=ESkipperMode::SurveyCraft;
+        ClearInput();
+        Yaw=0;
+        Pitch=-9;
+        SetFieldOfView(78.f);
+    }
+    Depth=WaterDepth;
+    SetWorldLocationAndRotation(Lens,FRotator(Pitch,Yaw+Heading,0));
+}
+
+void USailingExplorer::ReturnFromSurvey(const ASailingYachtPawn& Yacht)
+{
+    if (State!=ESkipperMode::SurveyCraft) return;
+    State=SurveyOperatorMode;
+    ClearInput();
+    Pitch=SurveyOperatorView.Pitch;
+    Yaw=SurveyOperatorView.Yaw;
+    const FVector Position=State==ESkipperMode::Deck ? Yacht.GetActorTransform().TransformPosition(Feet) : Feet;
+    SetWorldLocationAndRotation(Position+FVector(0,0,EyeHeight),SurveyOperatorView);
+    SetFieldOfView(83.f);
+    Depth=0;
+}
+
 void USailingExplorer::DismountJetSki(const ASailingYachtPawn& Yacht, ASailingJetSki& Ski)
 {
     if (!Ski.CanDismount()) return;
+    if (Ski.IsExpedition())
+    {
+        Ski.SetRidden(false);
+        Ride.Reset();
+        Yaw=FRotator::NormalizeAxis(Yaw+Ski.GetActorRotation().Yaw);
+        Arrive(Yacht,Ski.GetActorTransform().TransformPositionNoScale({274.,-92.,367.}),true);
+        SetWorldRotation(FRotator(Pitch,Yaw,0));
+        return;
+    }
     const FVector Side = Ski.GetActorRightVector().GetSafeNormal2D();
     const FVector Aft = -Ski.GetActorForwardVector().GetSafeNormal2D();
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(JetSkiDismount), true, &Ski);
     for (const FVector& Direction : {Side, -Side, Aft})
     {
-        FVector Point = Ski.Seat() + Direction * 183.;
+        FVector Point = Ski.Seat() + Direction * (Ski.IsHarbourLaunch() ? 246. : 183.);
         const double Water = WaterAt(Yacht, Point);
         const double Bed = GroundAt(Point, Water + 240.);
-        if (Bed > Water + 52.) continue;
+        if (Bed > Water + (Ski.IsHarbourLaunch() ? 130. : 52.)) continue;
         const bool bCanStand = Bed >= Water - WadingDepthCm;
         Point.Z = bCanStand ? Bed + EyeHeight : Water + FloatingEyeCm;
-        if (GetWorld()->SweepTestByChannel(Ski.Seat(), Point, FQuat::Identity, ECC_Visibility,
+        if (GetWorld()->SweepTestByChannel(Ski.Seat(), Point, FQuat::Identity, ECC_Pawn,
             FCollisionShape::MakeSphere(18.), Query)) continue;
 
         Ski.SetRidden(false);
@@ -748,35 +966,57 @@ void USailingExplorer::DismountJetSki(const ASailingYachtPawn& Yacht, ASailingJe
 
 FString USailingExplorer::Prompt(const ASailingYachtPawn& Yacht) const
 {
+    const FPickup Pickup = FindPickup(Yacht);
+    if (Pickup.Crab)
+        return *Pickup.Crab == ESailingCrab::Shore ? TEXT("E   Collect shore crab") : TEXT("E   Collect seabed crab");
+    if (Pickup.Index != INDEX_NONE) return Sailing::Localization::Format(TEXT("E   Collect {0}"),
+        {Sailing::Localization::String(Sailing::Cargo::Get(Pickup.Item).Name)});
+    if (auto* City=Yacht.Meridian())
+        if (FString Text=City->ExplorerPrompt(Yacht); !Text.IsEmpty()) return Text;
     if (const auto* Ski = Ride.Get()) return Ski->CanDismount() ? TEXT("E   Dismount") : TEXT("Slow down to dismount");
     if (AtLadder(Yacht)) return TEXT("E   Climb aboard");
     if (AtHelm()) return TEXT("E   Take the helm");
-    if (NearbyJetSki(Yacht)) return TEXT("Press E to ride the jet ski");
-    if (const auto Kind = CrabHabitat(); Kind && Yacht.Crabs().CanCollect(*Kind, CrabReachOrigin()))
-        return *Kind == ESailingCrab::Shore ? TEXT("E   Collect shore crab") : TEXT("E   Collect seabed crab");
-    if (const auto Kind = CrabHabitat())
-    {
-        const int32 I = Yacht.Finds().WithinReach(CrabReachOrigin(), *Kind == ESailingCrab::Shore);
-        if (I != INDEX_NONE) return Sailing::Localization::Format(TEXT("E   Collect {0}"),
-            {Sailing::Localization::String(Sailing::Cargo::Get(Yacht.Finds().ItemAt(I)).Name)});
-    }
+    if (const auto* Nearby=NearbyJetSki(Yacht)) return Nearby->IsExpedition() ? TEXT("E   Take the expedition helm") :
+        Nearby->IsHarbourLaunch() ? TEXT("E   Board the Meridian launch") : TEXT("Press E to ride the jet ski");
     return {};
 }
 
-TOptional<ESailingCrab> USailingExplorer::CrabHabitat() const
+USailingExplorer::FPickup USailingExplorer::FindPickup(const ASailingYachtPawn& Yacht) const
 {
-    if (State == ESkipperMode::Shore && bGrounded) return ESailingCrab::Shore;
-    if (State == ESkipperMode::Swim) return ESailingCrab::Seabed;
-    return {};
-}
+    using namespace Sailing::Cargo;
+    const bool bShore = State == ESkipperMode::Shore && bGrounded;
+    if (!bShore && State != ESkipperMode::Swim) return {};
+    const FVector Forward = GetForwardVector();
+    if (Forward.Z >= -.04) return {};
+    const FVector Eye = GetComponentLocation();
+    const Sailing::FPickupAim Aim{Eye, Forward, bShore ? Feet : Eye};
 
-FVector USailingExplorer::CrabReachOrigin() const
-{
-    return State == ESkipperMode::Shore ? Feet : GetComponentLocation();
+    ESailingCrab Kind = ESailingCrab::Shore;
+    const auto Catch = Yacht.Crabs().Target(Aim, Kind);
+    const auto Find = Yacht.Finds().Target(Aim, bShore);
+    if (Catch.Alignment > Find.Alignment)
+        return {Kind == ESailingCrab::Shore ? EItem::ShoreCrab : EItem::SeabedCrab, Catch.Index, Kind};
+    if (Find.Index != INDEX_NONE) return {Yacht.Finds().ItemAt(Find.Index), Find.Index, {}};
+    return {};
 }
 
 FString USailingExplorer::Interact(ASailingYachtPawn& Yacht, USailingWallet& Wallet)
 {
+    if (const FPickup Pickup = FindPickup(Yacht); Pickup.Index != INDEX_NONE)
+    {
+        using namespace Sailing::Cargo;
+        if (Wallet.RoomFor(Pickup.Item) == INDEX_NONE) return TEXT("Inventory full");
+        if (Pickup.Crab)
+        {
+            if (!Yacht.Crabs().Collect(Pickup.Index)) return {};
+            Wallet.AddCrab(*Pickup.Crab);
+            return *Pickup.Crab == ESailingCrab::Shore ? TEXT("Shore crab collected") : TEXT("Seabed crab collected");
+        }
+        if (!Yacht.Finds().Collect(Pickup.Index, Wallet)) return {};
+        return Sailing::Localization::Format(TEXT("Collected: {0}"), {Sailing::Localization::String(Get(Pickup.Item).Name)});
+    }
+    FString Notice;
+    if (auto* City = Yacht.Meridian(); City && City->ExplorerAction(Yacht, Wallet, Notice)) return Notice;
     if (auto* Ski = Ride.Get())
     {
         DismountJetSki(Yacht, *Ski);
@@ -790,31 +1030,11 @@ FString USailingExplorer::Interact(ASailingYachtPawn& Yacht, USailingWallet& Wal
     if (!AtLadder(Yacht))
     {
         if (auto* Ski = NearbyJetSki(Yacht)) MountJetSki(*Ski);
-        else if (const auto Kind = CrabHabitat())
-        {
-            using namespace Sailing::Cargo;
-            const FVector From = CrabReachOrigin();
-            if (Yacht.Crabs().CanCollect(*Kind, From))
-            {
-                if (Wallet.RoomFor(Wallet.CrabItem(*Kind)) == INDEX_NONE) return TEXT("Inventory full");
-                if (Yacht.Crabs().Collect(*Kind, From))
-                {
-                    Wallet.AddCrab(*Kind);
-                    return *Kind == ESailingCrab::Shore ? TEXT("Shore crab collected") : TEXT("Seabed crab collected");
-                }
-            }
-            const int32 I = Yacht.Finds().WithinReach(From, *Kind == ESailingCrab::Shore);
-            if (I != INDEX_NONE)
-            {
-                const auto Item = Yacht.Finds().ItemAt(I);
-                if (!Yacht.Finds().Collect(I, Wallet)) return TEXT("Inventory full");
-                return Sailing::Localization::Format(TEXT("Collected: {0}"), {Sailing::Localization::String(Get(Item).Name)});
-            }
-        }
         return {};
     }
     const FVector Local = Yacht.GetActorTransform().InverseTransformPosition(GetComponentLocation());
-    FVector LadderFeet(-506, Local.Y < 0 ? -190 : 190, 70);
+    // The clear stair treads run outboard of the aft cockpit coaming.
+    FVector LadderFeet(-506, Local.Y < 0 ? -229 : 229, 70);
     LadderFeet.Z = Yacht.DeckFloor(LadderFeet, 115);
     StandAt(LadderFeet, FVector::ZeroVector);
     State = ESkipperMode::Deck;

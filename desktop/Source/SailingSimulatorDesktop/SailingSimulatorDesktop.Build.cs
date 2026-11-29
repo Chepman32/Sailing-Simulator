@@ -6,10 +6,16 @@ public class SailingSimulatorDesktop : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine" });
-        PrivateDependencyModuleNames.AddRange(new[] { "AudioMixer", "Chaos", "InputCore", "MediaAssets", "PhysicsCore", "ProceduralMeshComponent", "RenderCore", "RHI" });
-        PrivateDependencyModuleNames.AddRange(new[] { "ApplicationCore", "Slate", "SlateCore" });
+        PrivateDependencyModuleNames.AddRange(new[] { "AudioMixer", "AssetRegistry", "Chaos", "InputCore", "MediaAssets", "PhysicsCore", "ProceduralMeshComponent", "RenderCore", "RHI" });
+        PrivateDependencyModuleNames.AddRange(new[] { "ApplicationCore", "Slate", "SlateCore", "AnimGraphRuntime" });
         PrivateDependencyModuleNames.Add("SailingLoadingScreen");
+        if (Target.bBuildEditor) PrivateDependencyModuleNames.Add("UnrealEd");
         if (Target.Platform == UnrealTargetPlatform.Mac)
+        {
             PublicFrameworks.AddRange(new[] { "CoreGraphics", "AVFoundation", "UniformTypeIdentifiers" });
+            PrivateDependencyModuleNames.Add("Renderer");
+            PrivateIncludePaths.Add(System.IO.Path.Combine(EngineDirectory, "Source/Runtime/Renderer/Private"));
+            PrivateIncludePaths.Add(System.IO.Path.Combine(EngineDirectory, "Source/Runtime/Renderer/Internal"));
+        }
     }
 }

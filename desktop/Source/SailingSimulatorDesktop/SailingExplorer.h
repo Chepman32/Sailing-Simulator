@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Camera/CameraComponent.h"
+#include "SailingCargo.h"
 #include "SailingExplorer.generated.h"
 
 class ASailingYachtPawn;
@@ -9,7 +10,7 @@ class ASailingJetSki;
 class USailingWallet;
 class USpotLightComponent;
 
-enum class ESkipperMode : uint8 { Helm, Leap, Swim, Deck, Shore, JetSki };
+enum class ESkipperMode : uint8 { Helm, Leap, Swim, Deck, Shore, JetSki, Gangway, RoadCar, SurveyCraft, PierLadder };
 enum class ESailingCrab : uint8;
 
 UCLASS()
@@ -28,11 +29,19 @@ public:
     void Jump();
     void CrouchOrDive(const ASailingYachtPawn& Yacht);
     void ToggleTorch();
+    FString UseTraversalKit(const ASailingYachtPawn& Yacht,bool bGlider);
     FString Interact(ASailingYachtPawn& Yacht, USailingWallet& Wallet);
     FString Prompt(const ASailingYachtPawn& Yacht) const;
     ASailingJetSki* MountedJetSki() const;
     void RecenterJetSkiView();
     void Arrive(const ASailingYachtPawn& Yacht, FVector Point, bool bWalking);
+    void BoardAtHelm(const ASailingYachtPawn& Yacht);
+    bool StartGangway(const ASailingYachtPawn& Yacht, FVector DeckFeet, FVector PierFeet, bool bAshore);
+    bool StartPierClimb(const ASailingYachtPawn& Yacht,USceneComponent& Ladder);
+    void DriveView(FVector CarFloor, double CarHeading);
+    void SurveyView(FVector Lens, double Heading, float WaterDepth);
+    void ReturnFromSurvey(const ASailingYachtPawn& Yacht);
+    void CarryOnDeck(const FTransform& From,const FTransform& To);
     ESkipperMode Mode() const { return State; }
     bool Away() const { return State != ESkipperMode::Helm; }
     bool TorchOn() const;
@@ -44,7 +53,7 @@ public:
     float RationRemaining() const { return RationTime; }
     void EatRation();
     void UseReserveAir();
-    enum class EFootSurface : uint8 { Deck, Wood, Sand, WetSand, Grass, Rock, Water };
+    enum class EFootSurface : uint8 { Deck, Wood, Sand, WetSand, Grass, Rock, Water, Asphalt, Tile, Metal };
     struct FFootfall
     {
         uint32 Sequence = 0;
@@ -73,6 +82,15 @@ private:
     void StepLeap(const ASailingYachtPawn& Yacht, float Dt);
     void StepSwim(const ASailingYachtPawn& Yacht, float Dt);
     void StepWalk(const ASailingYachtPawn& Yacht, float Dt);
+    void StepGangway(const ASailingYachtPawn& Yacht, float Dt);
+    void StepPierClimb(const ASailingYachtPawn& Yacht,float Dt);
+    void FoldClimbingArms();
+    TWeakObjectPtr<USceneComponent> ClimbingLadder;
+    UPROPERTY() TObjectPtr<class UProceduralMeshComponent> ClimbingArms;
+    FVector ClimbStartEye=FVector::ZeroVector;
+    FRotator ClimbStartView=FRotator::ZeroRotator;
+    double ClimbTime=0.;
+    bool bClimbReturning=false;
     void StandAt(FVector Footing, FVector WalkingVelocity);
     void EnterWater(const ASailingYachtPawn& Yacht, FVector Eye, FVector EntryVelocity, float Impact);
     void RecordWaterContact(const ASailingYachtPawn& Yacht, FVector Point, FVector ImpactVelocity, float Impact);
@@ -80,8 +98,13 @@ private:
     FVector MoveDirection() const;
     bool AtLadder(const ASailingYachtPawn& Yacht) const;
     bool AtHelm() const;
-    TOptional<ESailingCrab> CrabHabitat() const;
-    FVector CrabReachOrigin() const;
+    struct FPickup
+    {
+        Sailing::Cargo::EItem Item = Sailing::Cargo::EItem::None;
+        int32 Index = INDEX_NONE;
+        TOptional<ESailingCrab> Crab;
+    };
+    FPickup FindPickup(const ASailingYachtPawn& Yacht) const;
     ASailingJetSki* NearbyJetSki(const ASailingYachtPawn& Yacht) const;
     void MountJetSki(ASailingJetSki& Ski);
     void DismountJetSki(const ASailingYachtPawn& Yacht, ASailingJetSki& Ski);
@@ -91,9 +114,19 @@ private:
     UPROPERTY() TObjectPtr<USpotLightComponent> Torch;
     TWeakObjectPtr<ASailingJetSki> Ride;
     ESkipperMode State = ESkipperMode::Helm;
+    ESkipperMode SurveyOperatorMode = ESkipperMode::Shore;
+    FRotator SurveyOperatorView = FRotator::ZeroRotator;
     FVector2D Movement = FVector2D::ZeroVector;
     FVector Velocity = FVector::ZeroVector;
     FVector Feet = FVector::ZeroVector; // In yacht space on deck, world space ashore.
+    enum class ETraversal : uint8 { Packed, Casting, Attached, Gliding };
+    ETraversal Traversal=ETraversal::Packed;
+    FVector LineEnd=FVector::ZeroVector,PullTarget=FVector::ZeroVector;
+    double LineDelay=0.,CastDuration=0.;
+    UPROPERTY() TObjectPtr<class UProceduralMeshComponent> TraversalMesh;
+    void PackTraversal();
+    void StepTraversal(const ASailingYachtPawn& Yacht,float Dt,FVector& Horizontal);
+    void DrawTraversal();
     FVector FloorNormal = FVector::UpVector;
     float Yaw = 0, Pitch = 0, LeapTime = 0, Depth = 0, Air = 1;
     bool bSprint = false, bUp = false, bDown = false, bGrounded = false;
@@ -101,6 +134,9 @@ private:
     bool bLeapContactReported = false;
     bool bCrouched = false, bFloating = true, bSurfaceSwim = false, bPrepared = false;
     bool bFrozen = false;
+    FVector GangwayDeck = FVector::ZeroVector, GangwayPier = FVector::ZeroVector;
+    float GangwaySeconds=0.f;
+    bool bGangwayAshore=false;
     double StepTravelCm = 0.;
     double EyeHeightCm = 0., StepOffsetCm = 0., LandingOffsetCm = 0., WalkSway = 0.;
     FFootfall Footfall;

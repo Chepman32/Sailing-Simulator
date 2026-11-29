@@ -1,4 +1,5 @@
 #include "SailingShoreGuard.h"
+#include "SailingIslandCoast.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
@@ -12,10 +13,42 @@ namespace
 constexpr double KeelContourM = -2.0; // 0.8 m draft plus room for heel and wave troughs.
 constexpr double LookAheadM = 24.0;
 FVector2D Perpendicular(FVector2D V) { return {-V.Y,V.X}; }
+bool CrossesRightwardRay(FVector2D Offset, FVector2D Segment)
+{
+    return (Offset.Y < 0) != (Offset.Y < Segment.Y) && Offset.X < Segment.X * (Offset.Y / Segment.Y);
+}
+FVector2D OffsetFromSegment(FVector2D Offset, FVector2D Segment, double InverseLengthSquared)
+{
+    const double T = FMath::Clamp(FVector2D::DotProduct(Offset,Segment)*InverseLengthSquared,0.,1.);
+    return Offset-T*Segment;
+}
 }
 
 FShoreMap::FShoreMap(UWorld& World)
 {
+    if (World.GetMapName().EndsWith(TEXT("CoralPass")) && !Meridian::CoastTexels().IsEmpty())
+    {
+        TArray<FVector2D> Coast;
+        for (const FVector2D P : Meridian::KeelCoast) Coast.Add(Meridian::OriginM+P);
+        AddBarrier(Barriers,Coast,true);
+        Coast.Reset();
+        for (const FVector2D P : Meridian::Coast) Coast.Add(Meridian::OriginM+P);
+        AddBarrier(Shorelines,Coast);
+        for (const auto& Part : Meridian::Breakwaters)
+        {
+            const auto Rim = Meridian::BreakwaterRim(Part);
+            AddBarrier(Barriers,Rim);
+            AddBarrier(Shorelines,Rim);
+        }
+        // Treat the enclosed water as part of the port. The line between the two mole tips is its entrance.
+        const auto& West = Meridian::Breakwaters[0];
+        const auto& East = Meridian::Breakwaters[1];
+        Coast.Reset();
+        for (const FVector2D P : {FVector2D(West.Start.X,Meridian::QuayV), West.Start, West.End,
+                                  East.Start, East.End, FVector2D(East.End.X,Meridian::QuayV)})
+            Coast.Add(Meridian::OriginM+P);
+        AddBarrier(Shorelines,Coast);
+    }
     for (TActorIterator<AStaticMeshActor> It(&World); It; ++It)
     {
         UStaticMeshComponent* Mesh = It->GetStaticMeshComponent();
@@ -24,10 +57,18 @@ FShoreMap::FShoreMap(UWorld& World)
         if (!Base || !Mesh->IsCollisionEnabled() || Mesh->GetCollisionResponseToChannel(ECC_PhysicsBody)!=ECR_Block) continue;
         const FName Material = Base->GetFName();
         const bool bRock = It->ActorHasTag(TEXT("SailingRock"));
-        if (!bRock && Material!=TEXT("M_CoastalGround") && Material!=TEXT("M_VolcanicRock") && Material!=TEXT("M_TrialSand")) continue;
         const FBox Bounds = Mesh->Bounds.GetBox();
+        if (Material==TEXT("M_QuayConcrete") && Bounds.Min.Z<0 && Bounds.Max.Z>0)
+        {
+            const FVector2D Min=FVector2D(Bounds.Min)*.01, Max=FVector2D(Bounds.Max)*.01;
+            const FVector2D Quay[]={Min,{Min.X,Max.Y},Max,{Max.X,Min.Y}};
+            AddBarrier(Shorelines,Quay);
+        }
+        if (!bRock && Material!=TEXT("M_CoastalGround") && Material!=TEXT("M_VolcanicRock") && Material!=TEXT("M_TrialSand")) continue;
         const double KeelZ = KeelContourM*100;
-        if (bRock ? Bounds.Max.Z<=KeelZ || Bounds.Min.Z>=0 : Bounds.Min.Z>=KeelZ || Bounds.Max.Z<0) continue;
+        const bool bAtKeel = bRock ? Bounds.Max.Z>KeelZ && Bounds.Min.Z<0 : Bounds.Min.Z<KeelZ && Bounds.Max.Z>=0;
+        const bool bMeetsSurface = Bounds.Min.Z<0 && Bounds.Max.Z>0;
+        if (!bAtKeel && !bMeetsSurface) continue;
         // A rock may begin above the keel plane. Use its lower face as the limit in that case.
         const double Z = bRock ? FMath::Max(KeelZ,FMath::Lerp(Bounds.Min.Z,Bounds.Max.Z,.15)) : KeelZ;
 
@@ -36,28 +77,59 @@ FShoreMap::FShoreMap(UWorld& World)
         const FVector2D Center(bRock ? Bounds.GetCenter() : Mesh->GetComponentLocation());
         const double Reach = 100 + FVector2D::Distance(Center,FVector2D(Bounds.GetCenter())) + FVector2D(Bounds.GetExtent()).Size();
         const int32 Directions = bRock ? 32 : 192;
-        TArray<FVector2D> Rim;
+        TArray<FVector2D> Rim, Waterline;
         Rim.Reserve(Directions);
+        if (bMeetsSurface) Waterline.Reserve(Directions);
+        const FCollisionQueryParams Query(NAME_None,true);
         for (int32 I=0; I<Directions; ++I)
         {
             const double Angle = I*(UE_DOUBLE_TWO_PI/Directions);
             const FVector2D Ray(FMath::Cos(Angle),FMath::Sin(Angle));
             FHitResult Hit;
-            if (Mesh->LineTraceComponent(Hit,FVector(Center+Ray*Reach,Z),FVector(Center,Z),FCollisionQueryParams(NAME_None,true)))
+            const FVector2D From = Center+Ray*Reach;
+            if (bAtKeel && Mesh->LineTraceComponent(Hit,FVector(From,Z),FVector(Center,Z),Query))
                 Rim.Add(FVector2D(Hit.ImpactPoint)*.01);
+            if (bMeetsSurface && Mesh->LineTraceComponent(Hit,FVector(From,0.),FVector(Center,0.),Query))
+                Waterline.Add(FVector2D(Hit.ImpactPoint)*.01);
         }
-        if (Rim.Num()<3) continue;
-        FBarrier& Barrier = Barriers.Emplace_GetRef();
-        Barrier.Edges.Reserve(Rim.Num());
-        FVector2D A = Rim.Last();
-        for (const FVector2D B : Rim)
-        {
-            const FVector2D Segment = B-A;
-            if (!Segment.IsNearlyZero()) Barrier.Edges.Add({A,Segment,1./Segment.SizeSquared()});
-            Barrier.Bounds += B;
-            A=B;
-        }
+        AddBarrier(Barriers,Rim);
+        AddBarrier(Shorelines,Waterline);
     }
+}
+
+void FShoreMap::AddBarrier(TArray<FBarrier>& Polygons, TConstArrayView<FVector2D> Rim, bool bMeridian)
+{
+    if (Rim.Num()<3) return;
+    auto& Barrier=Polygons.Emplace_GetRef();
+    Barrier.Edges.Reserve(Rim.Num());
+    FVector2D A=Rim.Last();
+    for (const FVector2D B : Rim)
+    {
+        const FVector2D Segment=B-A;
+        const double QuayY=Meridian::OriginM.Y+Meridian::QuayV;
+        const bool bBerth=bMeridian && FMath::Abs(A.Y-QuayY)<2. && FMath::Abs(B.Y-QuayY)<2.;
+        if (!Segment.IsNearlyZero()) Barrier.Edges.Add({A,Segment,1./Segment.SizeSquared(),bBerth});
+        Barrier.Bounds+=B;
+        A=B;
+    }
+}
+
+double FShoreMap::OffshoreDistanceM(FVector2D ListenerM, double LimitM) const
+{
+    double BestSquared = FMath::Square(LimitM);
+    for (const FBarrier& Shore : Shorelines)
+    {
+        if (Shore.Bounds.ComputeSquaredDistanceToPoint(ListenerM) >= BestSquared) continue;
+        bool bInside = false;
+        for (const FEdge& Edge : Shore.Edges)
+        {
+            const FVector2D V = ListenerM - Edge.Start;
+            if (CrossesRightwardRay(V,Edge.Delta)) bInside = !bInside;
+            BestSquared = FMath::Min(BestSquared,OffsetFromSegment(V,Edge.Delta,Edge.InverseLengthSquared).SizeSquared());
+        }
+        if (bInside) return 0.;
+    }
+    return FMath::Sqrt(BestSquared);
 }
 
 FShoreContact FShoreMap::AtHull(FVector2D CenterM, FVector2D Bow) const
@@ -76,25 +148,26 @@ FShoreContact FShoreMap::AtHull(FVector2D CenterM, FVector2D Bow) const
             FVector2D Separation=FVector2D::ZeroVector, EdgeNormal=FVector2D::ZeroVector;
             double NearestSquared=TNumericLimits<double>::Max();
             bool Inside=false;
+            bool bBerth=false;
             for (const FEdge& Edge : Barrier.Edges)
             {
                 const FVector2D V=P-Edge.Start;
                 // Crossings of the rightward ray give the sign even at a concave corner.
-                if ((V.Y<0)!=(V.Y<Edge.Delta.Y) && V.X<Edge.Delta.X*(V.Y/Edge.Delta.Y)) Inside=!Inside;
-                const double T=FMath::Clamp(FVector2D::DotProduct(V,Edge.Delta)*Edge.InverseLengthSquared,0.,1.);
-                const FVector2D FromEdge=V-T*Edge.Delta;
+                if (CrossesRightwardRay(V,Edge.Delta)) Inside=!Inside;
+                const FVector2D FromEdge=OffsetFromSegment(V,Edge.Delta,Edge.InverseLengthSquared);
                 const double DistSquared=FromEdge.SizeSquared();
                 if (DistSquared<NearestSquared)
                 {
                     NearestSquared=DistSquared;
                     Separation=FromEdge;
                     EdgeNormal=-Perpendicular(Edge.Delta);
+                    bBerth=Edge.bBerthWall;
                 }
             }
             const double Distance=(Inside ? -1. : 1.)*FMath::Sqrt(NearestSquared);
             if (Distance<Contact.ClearanceM)
             {
-                Contact={Distance,FMath::Abs(Distance)>1e-6 ? Separation/Distance : EdgeNormal.GetSafeNormal(),Offset};
+                Contact={Distance,FMath::Abs(Distance)>1e-6 ? Separation/Distance : EdgeNormal.GetSafeNormal(),Offset,bBerth};
             }
         }
     }
@@ -108,11 +181,6 @@ bool FShoreMap::CorridorClear(FVector2D StartM, FVector2D EndM, double MarginM) 
     Corridor += EndM;
     Corridor = Corridor.ExpandBy(MarginM);
     const double LimitSquared = FMath::Square(MarginM);
-    const auto DistanceSquared = [](FVector2D P, FVector2D A, FVector2D Segment, double InverseLengthSquared) {
-        const FVector2D Offset = P - A;
-        const double Along = FMath::Clamp(FVector2D::DotProduct(Offset, Segment) * InverseLengthSquared, 0., 1.);
-        return (Offset - Along * Segment).SizeSquared();
-    };
     const FVector2D Course = EndM - StartM;
     const double InverseLengthSquared = Course.IsNearlyZero() ? 0. : 1. / Course.SizeSquared();
     for (const FBarrier& Barrier : Barriers)
@@ -122,11 +190,10 @@ bool FShoreMap::CorridorClear(FVector2D StartM, FVector2D EndM, double MarginM) 
         for (const FEdge& Edge : Barrier.Edges)
         {
             const FVector2D V = StartM - Edge.Start;
-            if ((V.Y < 0) != (V.Y < Edge.Delta.Y) && V.X < Edge.Delta.X * (V.Y / Edge.Delta.Y))
-                bStartsOnLand = !bStartsOnLand;
-            if (DistanceSquared(StartM, Edge.Start, Edge.Delta, Edge.InverseLengthSquared) < LimitSquared ||
-                DistanceSquared(EndM, Edge.Start, Edge.Delta, Edge.InverseLengthSquared) < LimitSquared ||
-                DistanceSquared(Edge.Start, StartM, Course, InverseLengthSquared) < LimitSquared) return false;
+            if (CrossesRightwardRay(V,Edge.Delta)) bStartsOnLand = !bStartsOnLand;
+            if (OffsetFromSegment(V, Edge.Delta, Edge.InverseLengthSquared).SizeSquared() < LimitSquared ||
+                OffsetFromSegment(EndM - Edge.Start, Edge.Delta, Edge.InverseLengthSquared).SizeSquared() < LimitSquared ||
+                OffsetFromSegment(-V, Course, InverseLengthSquared).SizeSquared() < LimitSquared) return false;
 
             const double Cross = FVector2D::CrossProduct(Course, Edge.Delta);
             if (FMath::IsNearlyZero(Cross)) continue;
@@ -166,7 +233,8 @@ bool FShoreGuard::Constrain(const FShoreMap& Map, const FRigidState& Boat, const
     const double HeadingOut=FVector2D::DotProduct(Travel,Out);
     const double BrakingRoom=FMath::Min(LookAheadM,3.+Closing*1.2+Closing*Closing/4.);
     const bool SteeringOut=Helm.Rudder*DriveSign*FVector2D::CrossProduct(Travel,Out)>.12;
-    if (Helm.bHoveTo || SteeringOut || D>BrakingRoom+(PassingSide ? 6. : 0.) || HeadingOut>.28) PassingSide=0;
+    const bool bAlongside=Contact.bBerthWall && FMath::Abs(HeadingOut)<.29 && Velocity.SizeSquared()<1.1 && Closing<.45;
+    if (Helm.bHoveTo || Helm.Mooring.Active() || bAlongside || SteeringOut || D>BrakingRoom+(PassingSide ? 6. : 0.) || HeadingOut>.28) PassingSide=0;
     else if (!PassingSide && HeadingOut<-.12 && (FMath::Abs(Ahead)>.35 || (Helm.bEngineOn && FMath::Abs(Helm.Throttle)>.05)))
     {
         const double AlongSpeed=FVector2D::DotProduct(Travel,Along);
@@ -184,7 +252,7 @@ bool FShoreGuard::Constrain(const FShoreMap& Map, const FRigidState& Boat, const
 
     // Limit only the component driving the nearest hull into the shoal.
     // Alongshore motion and an outward helm remain available, including in reverse.
-    constexpr double Margin=.8;
+    const double Margin=Contact.bBerthWall ? .70 : .8;
     const double MinOut=D>Margin ? -FMath::Sqrt(4.*(D-Margin)) : FMath::Min(2.2,1.8*(Margin-D));
     const double NextOut=OutSpeed+Dt*FVector2D::DotProduct(FVector2D(Loads.ForceN),Out)/MassKg;
     const double Push=FMath::Clamp((MinOut-NextOut)/Dt,0.,5.5);
@@ -193,7 +261,7 @@ bool FShoreGuard::Constrain(const FShoreMap& Map, const FRigidState& Boat, const
     // Under sustained power the rig can cancel astern thrust just outside the
     // keel contour. A velocity limit alone leaves her hanging in the surf there.
     const bool Driving = Helm.bEngineOn && FMath::Abs(Helm.Throttle)>.22 && !Helm.bHoveTo;
-    const bool Stalled = Driving && D<9. && Velocity.SizeSquared()<1.30*1.30 && OutSpeed<.65;
+    const bool Stalled = Driving && !bAlongside && D<9. && Velocity.SizeSquared()<1.30*1.30 && OutSpeed<.65;
     StalledSeconds=FMath::Clamp(StalledSeconds+(Stalled ? Dt : -2.*Dt),0.,2.4);
     if (Driving && StalledSeconds>.55)
     {
@@ -202,7 +270,7 @@ bool FShoreGuard::Constrain(const FShoreMap& Map, const FRigidState& Boat, const
         Loads.ForceN+=FVector(Out,0)*(MassKg*Lift*Drift);
     }
 
-    const bool Pinned=D<-.30 || (D<1.15 && !Helm.bHoveTo && HeadingOut<-.12 && Velocity.SizeSquared()<.25);
+    const bool Pinned=!Helm.Mooring.Active() && (D<-.30 || (D<1.15 && !Helm.bHoveTo && HeadingOut<-.12 && Velocity.SizeSquared()<.25));
     GroundedSeconds=Pinned ? GroundedSeconds+Dt : 0.;
     if (GroundedSeconds<2.5) return false;
     GroundedSeconds=0;

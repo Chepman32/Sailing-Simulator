@@ -51,9 +51,14 @@ bool FShadingBudget::AppliesTo(FIntPoint Output)
     return Output.GetMin() > 0 && int64(Output.X) * Output.Y >= 2560 * 1440;
 }
 
-void FShadingBudget::Reset(FIntPoint Output)
+void FShadingBudget::Reset(FIntPoint Output, EShadingMode Mode)
 {
+    bTarget60 = Mode == EShadingMode::Target60;
+    TargetMs = bTarget60 ? 13.2f : 22.f;
     const double Pixels = FMath::Max(1., double(Output.X) * Output.Y);
+    ResolveLevels[1]=FMath::Min(1.,FMath::Sqrt(2560.*1440./Pixels));
+    ResolveLevels[2]=FMath::Min(1.,FMath::Sqrt(1920.*1080./Pixels));
+    ResolveLevel=ResolvePressure=ResolveHeadroom=0;
     NormalFloor = FMath::Min(1., FMath::Sqrt(960. * 540. / Pixels));
     EmergencyFloor = FMath::Min(1., FMath::Sqrt(832. * 468. / Pixels));
     InitialFraction = FMath::Min(1., FMath::Sqrt(1280. * 720. / Pixels));
@@ -69,10 +74,18 @@ float FShadingBudget::Update(float GpuMs)
     // Leave room for presentation, new visible surfaces and GPU timing latency.
     // Six frames also allow in-flight work at the old size to drain.
     if (++Samples < 6) return Fraction;
-    constexpr float TargetMs = 22.f;
+    // Only reduce the post-processing grid when primary shading has already
+    // bottomed out. The display pass and Slate keep the chosen output size.
+    if (bTarget60)
+    {
+        ResolvePressure = Fraction<=NormalFloor+.001f && PeakMs>15.5f ? ResolvePressure+1 : 0;
+        ResolveHeadroom = PeakMs<11.f && Fraction>.72f*TemporalFraction() ? ResolveHeadroom+1 : 0;
+        if (ResolvePressure>=5 && ResolveLevel<2) { ++ResolveLevel; ResolvePressure=0; }
+        if (ResolveHeadroom>=24 && ResolveLevel>0) { --ResolveLevel; ResolveHeadroom=0; }
+    }
     // Stay above the normal floor for isolated stalls. A sustained costly view
     // can use the emergency range before its frames start missing 30 Hz.
-    SlowWindows = PeakMs > 26.f ? FMath::Min(SlowWindows + 1, 2) : 0;
+    SlowWindows = PeakMs > TargetMs * 1.18f ? FMath::Min(SlowWindows + 1, 2) : 0;
     if (PeakMs > TargetMs * 1.12f)
     {
         const float Floor = SlowWindows == 2 ? EmergencyFloor : FMath::Min(Fraction, NormalFloor);
@@ -84,7 +97,7 @@ float FShadingBudget::Update(float GpuMs)
     {
         if (++FastWindows >= 5)
         {
-            Fraction = FMath::Min(1.f, Fraction + 1.f / 64.f);
+            Fraction = FMath::Min(TemporalFraction(), Fraction + 1.f / 64.f);
             FastWindows = 0;
         }
     }

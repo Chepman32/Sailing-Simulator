@@ -36,7 +36,12 @@ public:
     void SelectCondition(int32 Index);
     void SelectLighting(int32 Choice);
     void SelectWeather(int32 Choice);
-    void SetGraphicsQuality(int32 Level);
+    void SetGraphicsQuality(int32 Level, bool bTarget60);
+    float NightWeight() const { return Strengths[3]+.68f*Strengths[4]; }
+    float CityLightWeight() const { return Strengths[3]+.16f*Strengths[1]+.84f*Strengths[4]; }
+    float Rainfall() const { return RainRate; }
+    float Wetness() const { return SurfaceWetness; }
+    int32 QualityLevel() const { return GraphicsQuality; }
     int32 LightingChoice() const { return bAutoTime ? 3 : (Condition == 3 ? 2 : Condition); }
     static constexpr int32 AutoChoice = 7, CalmChoice = 8;
     int32 WeatherChoice() const { return bAutoWeather ? AutoChoice : (Climate == 7 ? CalmChoice : Climate); }
@@ -56,6 +61,7 @@ public:
     void RequestLightning() { bLightningRequested = true; }
 
 private:
+    friend class FSailingLocalFlights;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Floatplane;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Airliner;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> StuntPlane;
@@ -63,7 +69,10 @@ private:
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> DisplaySmoke;
     FVector FlightOrigin=FVector::ZeroVector, FlightAxis=FVector::RightVector, FlightAcross=FVector::ForwardVector;
     int32 FlightNumber=INDEX_NONE;
-    double FlightAltitude=56;
+    double FlightHeights[33]={};
+    FVector StuntStations[51];
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> PortWingLight;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> StarboardWingLight;
     TOptional<FAircraftSound> LowAircraft;
     TArray<FVector> BannerVertices, BannerNormals, SmokeVertices;
     TArray<FVector2D> BannerUVs, SmokeUVs;
@@ -79,6 +88,7 @@ private:
     Sailing::FSprayPuff* AcquireBowPuff(int32 Side, float Now, bool bStrike);
     void StartStrike(float Time, const FVector& Eye, const FVector& Forward, const FVector& Right);
     void AddBolt(const TArray<FVector>& Path, const FVector& Eye, float WidthCm, float Strength);
+    void UpdateSunShadows();
 
     UPROPERTY(EditAnywhere, Category = "Weather") TObjectPtr<ADirectionalLight> Sun;
     UPROPERTY(EditAnywhere, Category = "Weather") TObjectPtr<ADirectionalLight> Moon;
@@ -106,6 +116,8 @@ private:
     UPROPERTY(Transient) TObjectPtr<ASailingSea> SeaActor;
     FVector RainTravel = FVector::ZeroVector;
     float SurfaceWetness = 0.f;
+    float RainRate = 0.f;
+    FBox LastRainShelter{ForceInit};
     float SeaScale = 1.f;
     FLinearColor AirFogColor = FLinearColor::Black;
     FLinearColor AirSkyScatter = FLinearColor::White;
@@ -123,6 +135,12 @@ private:
     FRandomStream SprayRandom{4387};
     FRandomStream ShoreRandom{6831};
     float NextShoreSpray = 0.f;
+    int32 OriginalCascades = INDEX_NONE;
+    float OriginalCascadeDistance = 0.f, OriginalFieldDistance = 0.f;
+    float OriginalDistribution = 0.f, OriginalTransition = 0.f;
+    float OriginalShadowBias = 0.f, OriginalShadowSlopeBias = 0.f;
+    bool bOriginalFieldShadows = false;
+    bool bUrbanShadows = false, bFastShadows = false;
     int32 NextShorePuff = 0;
     int32 NextCrestPuff = 0, NextBowPuff[2] = {};
     int32 NextSkipperPuff = 0;
@@ -136,7 +154,7 @@ private:
     TArray<FVector2D> BoltUVs;
     TArray<FLinearColor> BoltColors;
     TArray<int32> BoltIndices;
-    float Strengths[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+    float Strengths[5] = {1.f};
     int32 Condition = 0;
     int32 Climate = 0, AutoStep = 0;
     float ClimateMix[8] = {1};

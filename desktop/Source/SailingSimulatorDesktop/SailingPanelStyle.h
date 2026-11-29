@@ -17,7 +17,7 @@ inline const FLinearColor Quiet(.49f, .64f, .66f);
 inline const FLinearColor Seafoam(.34f, .88f, .73f);
 inline const FLinearColor Amber(.98f, .65f, .27f);
 inline const FLinearColor Night(.009f, .024f, .033f);
-inline const FLinearColor Field(.018f, .055f, .065f);
+inline const FLinearColor PanelFieldColor(.018f, .055f, .065f);
 inline const FLinearColor Rule(.070f, .135f, .15f);
 
 inline TAttribute<FText> Localized(const TCHAR* Source)
@@ -57,7 +57,7 @@ inline TSharedRef<SButton> Action(TAttribute<FText> Label, TFunction<void()> Run
     TAttribute<bool> Enabled = true)
 {
     return SNew(SButton).ButtonStyle(&PanelButtonStyle()).IsEnabled(Enabled).HAlign(HAlign_Center)
-        .ContentPadding(FMargin(12, 8)).ButtonColorAndOpacity(bPrimary ? Seafoam : Field)
+        .ContentPadding(FMargin(12, 8)).ButtonColorAndOpacity(bPrimary ? Seafoam : PanelFieldColor)
         .OnClicked_Lambda([Run = MoveTemp(Run)] { Run(); return FReply::Handled(); })
         [Type(Label, 13, bPrimary ? Night : Ink, true)];
 }

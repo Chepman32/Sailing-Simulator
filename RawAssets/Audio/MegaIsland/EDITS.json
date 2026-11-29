@@ -1,0 +1,5264 @@
+{
+  "SW_Amb_Downtown_Day_Loop.wav": {
+    "category": "Ambience",
+    "kind": "Loop",
+    "channels": 2,
+    "target": [
+      45.0,
+      75.0
+    ],
+    "take": 1,
+    "sources": [
+      "161238",
+      "59054",
+      "268928"
+    ]
+  },
+  "SW_Amb_Downtown_Night_Loop.wav": {
+    "category": "Ambience",
+    "kind": "Loop",
+    "channels": 2,
+    "target": [
+      45.0,
+      75.0
+    ],
+    "take": 1,
+    "sources": [
+      "138277",
+      "195202",
+      "68749"
+    ]
+  },
+  "SW_Amb_CargoPort_Day_Loop.wav": {
+    "category": "Ambience",
+    "kind": "Loop",
+    "channels": 2,
+    "target": [
+      45.0,
+      75.0
+    ],
+    "take": 1,
+    "sources": [
+      "90720",
+      "58503",
+      "340637"
+    ]
+  },
+  "SW_Amb_CargoPort_Night_Loop.wav": {
+    "category": "Ambience",
+    "kind": "Loop",
+    "channels": 2,
+    "target": [
+      45.0,
+      75.0
+    ],
+    "take": 1,
+    "sources": [
+      "254130",
+      "388970",
+      "367175"
+    ]
+  },
+  "SW_Amb_Marina_Day_Loop.wav": {
+    "category": "Ambience",
+    "kind": "Loop",
+    "channels": 2,
+    "target": [
+      45.0,
+      75.0
+    ],
+    "take": 1,
+    "sources": [
+      "58504",
+      "43778",
+      "260121"
+    ]
+  },
+  "SW_Amb_Marina_Night_Loop.wav": {
+    "category": "Ambience",
+    "kind": "Loop",
+    "channels": 2,
+    "target": [
+      45.0,
+      75.0
+    ],
+    "take": 1,
+    "sources": [
+      "388970",
+      "90721",
+      "260124"
+    ]
+  },
+  "SW_Amb_Market_Day_Loop.wav": {
+    "category": "Ambience",
+    "kind": "Loop",
+    "channels": 2,
+    "target": [
+      45.0,
+      75.0
+    ],
+    "take": 1,
+    "sources": [
+      "72006",
+      "60688",
+      "138277"
+    ]
+  },
+  "SW_Amb_Market_Night_Loop.wav": {
+    "category": "Ambience",
+    "kind": "Loop",
+    "channels": 2,
+    "target": [
+      45.0,
+      75.0
+    ],
+    "take": 1,
+    "sources": [
+      "72009",
+      "260122",
+      "220281"
+    ]
+  },
+  "SW_Amb_NorthHills_Day_Loop.wav": {
+    "category": "Ambience",
+    "kind": "Loop",
+    "channels": 2,
+    "target": [
+      45.0,
+      75.0
+    ],
+    "take": 1,
+    "sources": [
+      "79253",
+      "223449",
+      "20783"
+    ]
+  },
+  "SW_Amb_NorthHills_Night_Loop.wav": {
+    "category": "Ambience",
+    "kind": "Loop",
+    "channels": 2,
+    "target": [
+      45.0,
+      75.0
+    ],
+    "take": 1,
+    "sources": [
+      "68749",
+      "126741",
+      "130971"
+    ]
+  },
+  "SW_Amb_RockCape_Day_Loop.wav": {
+    "category": "Ambience",
+    "kind": "Loop",
+    "channels": 2,
+    "target": [
+      45.0,
+      75.0
+    ],
+    "take": 1,
+    "sources": [
+      "376799",
+      "162252",
+      "77467"
+    ]
+  },
+  "SW_Amb_RockCape_Night_Loop.wav": {
+    "category": "Ambience",
+    "kind": "Loop",
+    "channels": 2,
+    "target": [
+      45.0,
+      75.0
+    ],
+    "take": 1,
+    "sources": [
+      "279047",
+      "256862",
+      "77466"
+    ]
+  },
+  "SW_Room_HarbourOffice_Loop.wav": {
+    "category": "Interiors",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      18.0,
+      32.0
+    ],
+    "take": 1,
+    "sources": [
+      "195202",
+      "136251"
+    ]
+  },
+  "SW_Room_Shipyard_Loop.wav": {
+    "category": "Interiors",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      18.0,
+      32.0
+    ],
+    "take": 1,
+    "sources": [
+      "279043",
+      "76006",
+      "58504"
+    ]
+  },
+  "SW_Room_MeridianTower_Loop.wav": {
+    "category": "Interiors",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      18.0,
+      32.0
+    ],
+    "take": 1,
+    "sources": [
+      "241701",
+      "260124"
+    ]
+  },
+  "SW_Room_Passage_Loop.wav": {
+    "category": "Interiors",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      18.0,
+      32.0
+    ],
+    "take": 1,
+    "sources": [
+      "260122",
+      "387955"
+    ]
+  },
+  "SW_Room_Garage_Loop.wav": {
+    "category": "Interiors",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      18.0,
+      32.0
+    ],
+    "take": 1,
+    "sources": [
+      "273620",
+      "340711"
+    ]
+  },
+  "SW_Room_QuayLounge_Loop.wav": {
+    "category": "Interiors",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      18.0,
+      32.0
+    ],
+    "take": 1,
+    "sources": [
+      "338964",
+      "260121"
+    ]
+  },
+  "SW_Music_GalleryLounge_Loop.wav": {
+    "category": "Interiors",
+    "kind": "Loop",
+    "channels": 2,
+    "target": [
+      38.0,
+      55.0
+    ],
+    "take": 1,
+    "sources": [
+      "lobby"
+    ]
+  },
+  "SW_Music_QuayBeat_Loop.wav": {
+    "category": "Interiors",
+    "kind": "Loop",
+    "channels": 2,
+    "target": [
+      38.0,
+      55.0
+    ],
+    "take": 1,
+    "sources": [
+      "bossa"
+    ]
+  },
+  "SW_Int_TerminalKey_01.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.08,
+      0.35
+    ],
+    "take": 1,
+    "sources": [
+      "215980"
+    ]
+  },
+  "SW_Int_TerminalKey_02.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.08,
+      0.35
+    ],
+    "take": 2,
+    "sources": [
+      "223101"
+    ]
+  },
+  "SW_Int_TerminalKey_03.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.08,
+      0.35
+    ],
+    "take": 3,
+    "sources": [
+      "158057"
+    ]
+  },
+  "SW_Int_TerminalKey_04.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.08,
+      0.35
+    ],
+    "take": 4,
+    "sources": [
+      "407802"
+    ]
+  },
+  "SW_Int_DispatchPA_01.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.4,
+      4.0
+    ],
+    "take": 1,
+    "sources": [
+      "160606"
+    ]
+  },
+  "SW_Int_DispatchPA_02.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.4,
+      4.0
+    ],
+    "take": 2,
+    "sources": [
+      "51688"
+    ]
+  },
+  "SW_Int_DispatchPA_03.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.4,
+      4.0
+    ],
+    "take": 3,
+    "sources": [
+      "28453"
+    ]
+  },
+  "SW_Int_DispatchPA_04.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.4,
+      4.0
+    ],
+    "take": 4,
+    "sources": [
+      "160606"
+    ]
+  },
+  "SW_Int_PneumaticTool_01.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.6,
+      2.5
+    ],
+    "take": 1,
+    "sources": [
+      "386255"
+    ]
+  },
+  "SW_Int_PneumaticTool_02.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.6,
+      2.5
+    ],
+    "take": 2,
+    "sources": [
+      "386251"
+    ]
+  },
+  "SW_Int_PneumaticTool_03.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.6,
+      2.5
+    ],
+    "take": 3,
+    "sources": [
+      "386272"
+    ]
+  },
+  "SW_Int_PneumaticTool_04.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.6,
+      2.5
+    ],
+    "take": 4,
+    "sources": [
+      "386275"
+    ]
+  },
+  "SW_Int_DockSlosh_Loop.wav": {
+    "category": "Interiors",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      12.0,
+      22.0
+    ],
+    "take": 1,
+    "sources": [
+      "58503",
+      "388970"
+    ]
+  },
+  "SW_Int_LiftTravel_Loop.wav": {
+    "category": "Interiors",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      4.0,
+      8.0
+    ],
+    "take": 1,
+    "sources": [
+      "176037"
+    ]
+  },
+  "SW_Int_LiftChime_01.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      1.4
+    ],
+    "take": 1,
+    "sources": [
+      "k~glass_003"
+    ]
+  },
+  "SW_Int_LiftChime_02.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      1.4
+    ],
+    "take": 2,
+    "sources": [
+      "k~glass_004"
+    ]
+  },
+  "SW_Int_LiftChime_03.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      1.4
+    ],
+    "take": 3,
+    "sources": [
+      "k~glass_006"
+    ]
+  },
+  "SW_Int_LiftChime_04.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      1.4
+    ],
+    "take": 4,
+    "sources": [
+      "k~glass_003"
+    ]
+  },
+  "SW_Int_SkyDeckWind_Loop.wav": {
+    "category": "Interiors",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      12.0,
+      22.0
+    ],
+    "take": 1,
+    "sources": [
+      "407013",
+      "268928"
+    ]
+  },
+  "SW_Int_Till_01.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.12,
+      0.6
+    ],
+    "take": 1,
+    "sources": [
+      "32904"
+    ]
+  },
+  "SW_Int_Till_02.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.12,
+      0.6
+    ],
+    "take": 2,
+    "sources": [
+      "209578"
+    ]
+  },
+  "SW_Int_Till_03.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.12,
+      0.6
+    ],
+    "take": 3,
+    "sources": [
+      "32903"
+    ]
+  },
+  "SW_Int_Till_04.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.12,
+      0.6
+    ],
+    "take": 4,
+    "sources": [
+      "140222"
+    ]
+  },
+  "SW_Int_CarLift_Loop.wav": {
+    "category": "Interiors",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      3.0,
+      7.0
+    ],
+    "take": 1,
+    "sources": [
+      "202752"
+    ]
+  },
+  "SW_Int_ImpactWrench_01.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.5
+    ],
+    "take": 1,
+    "sources": [
+      "386300"
+    ]
+  },
+  "SW_Int_ImpactWrench_02.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.5
+    ],
+    "take": 2,
+    "sources": [
+      "386307"
+    ]
+  },
+  "SW_Int_ImpactWrench_03.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.5
+    ],
+    "take": 3,
+    "sources": [
+      "386303"
+    ]
+  },
+  "SW_Int_ImpactWrench_04.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.5
+    ],
+    "take": 4,
+    "sources": [
+      "386281"
+    ]
+  },
+  "SW_Int_Glasses_01.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.5
+    ],
+    "take": 1,
+    "sources": [
+      "272478"
+    ]
+  },
+  "SW_Int_Glasses_02.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.5
+    ],
+    "take": 2,
+    "sources": [
+      "32918"
+    ]
+  },
+  "SW_Int_Glasses_03.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.5
+    ],
+    "take": 3,
+    "sources": [
+      "92638"
+    ]
+  },
+  "SW_Int_Glasses_04.wav": {
+    "category": "Interiors",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.5
+    ],
+    "take": 4,
+    "sources": [
+      "126889"
+    ]
+  },
+  "SW_Pos_PortCrane_Mono_Loop.wav": {
+    "category": "Spatial",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      8.0,
+      15.0
+    ],
+    "take": 1,
+    "sources": [
+      "76006",
+      "340637"
+    ]
+  },
+  "SW_Pos_HVAC_Mono_Loop.wav": {
+    "category": "Spatial",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      7.0,
+      14.0
+    ],
+    "take": 1,
+    "sources": [
+      "273620"
+    ]
+  },
+  "SW_Pos_Transformer_Mono_Loop.wav": {
+    "category": "Spatial",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      8.0,
+      14.0
+    ],
+    "take": 1,
+    "sources": [
+      "367175",
+      "245835"
+    ]
+  },
+  "SW_Pos_Fountain_Mono_Loop.wav": {
+    "category": "Spatial",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      12.0,
+      22.0
+    ],
+    "take": 1,
+    "sources": [
+      "53460",
+      "216405"
+    ]
+  },
+  "SW_Pos_Neon_Mono_Loop.wav": {
+    "category": "Spatial",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      6.0,
+      12.0
+    ],
+    "take": 1,
+    "sources": [
+      "245835"
+    ]
+  },
+  "SW_Pos_Cafe_Mono_Loop.wav": {
+    "category": "Spatial",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      12.0,
+      22.0
+    ],
+    "take": 1,
+    "sources": [
+      "71787",
+      "338964"
+    ]
+  },
+  "SW_Pos_Brazier_Mono_Loop.wav": {
+    "category": "Spatial",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      8.0,
+      14.0
+    ],
+    "take": 1,
+    "sources": [
+      "363092",
+      "234548"
+    ]
+  },
+  "SW_Pos_SteamVent_Mono_Loop.wav": {
+    "category": "Spatial",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      8.0,
+      14.0
+    ],
+    "take": 1,
+    "sources": [
+      "182359",
+      "119741"
+    ]
+  },
+  "SW_Pos_RainStreet_Mono_Loop.wav": {
+    "category": "Spatial",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      10.0,
+      18.0
+    ],
+    "take": 1,
+    "sources": [
+      "323638",
+      "323427"
+    ]
+  },
+  "SW_Pos_RainAwning_Mono_Loop.wav": {
+    "category": "Spatial",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      8.0,
+      16.0
+    ],
+    "take": 1,
+    "sources": [
+      "23087",
+      "194904"
+    ]
+  },
+  "SW_Pos_CliffWind_Mono_Loop.wav": {
+    "category": "Spatial",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      12.0,
+      20.0
+    ],
+    "take": 1,
+    "sources": [
+      "145230",
+      "162252"
+    ]
+  },
+  "SW_Pos_RiggingWind_Mono_Loop.wav": {
+    "category": "Spatial",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      7.0,
+      13.0
+    ],
+    "take": 1,
+    "sources": [
+      "162252",
+      "94171"
+    ]
+  },
+  "SW_Pos_BrakeDistant_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.0,
+      3.0
+    ],
+    "take": 1,
+    "sources": [
+      "425861"
+    ]
+  },
+  "SW_Pos_BrakeDistant_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.0,
+      3.0
+    ],
+    "take": 2,
+    "sources": [
+      "244782"
+    ]
+  },
+  "SW_Pos_BrakeDistant_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.0,
+      3.0
+    ],
+    "take": 3,
+    "sources": [
+      "71738"
+    ]
+  },
+  "SW_Pos_BrakeDistant_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.0,
+      3.0
+    ],
+    "take": 4,
+    "sources": [
+      "425861"
+    ]
+  },
+  "SW_Pos_GustFacade_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      2.0,
+      5.0
+    ],
+    "take": 1,
+    "sources": [
+      "407010"
+    ]
+  },
+  "SW_Pos_GustFacade_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      2.0,
+      5.0
+    ],
+    "take": 2,
+    "sources": [
+      "407012"
+    ]
+  },
+  "SW_Pos_GustFacade_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      2.0,
+      5.0
+    ],
+    "take": 3,
+    "sources": [
+      "407028"
+    ]
+  },
+  "SW_Pos_GustFacade_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      2.0,
+      5.0
+    ],
+    "take": 4,
+    "sources": [
+      "407025"
+    ]
+  },
+  "SW_Pos_CraneHook_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.55,
+      2.0
+    ],
+    "take": 1,
+    "sources": [
+      "386213"
+    ]
+  },
+  "SW_Pos_CraneHook_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.55,
+      2.0
+    ],
+    "take": 2,
+    "sources": [
+      "340534"
+    ]
+  },
+  "SW_Pos_CraneHook_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.55,
+      2.0
+    ],
+    "take": 3,
+    "sources": [
+      "267902"
+    ]
+  },
+  "SW_Pos_CraneHook_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.55,
+      2.0
+    ],
+    "take": 4,
+    "sources": [
+      "386172"
+    ]
+  },
+  "SW_Pos_Fender_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      2.2
+    ],
+    "take": 1,
+    "sources": [
+      "235667"
+    ]
+  },
+  "SW_Pos_Fender_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      2.2
+    ],
+    "take": 2,
+    "sources": [
+      "76006"
+    ]
+  },
+  "SW_Pos_Fender_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      2.2
+    ],
+    "take": 3,
+    "sources": [
+      "268238"
+    ]
+  },
+  "SW_Pos_Fender_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      2.2
+    ],
+    "take": 4,
+    "sources": [
+      "235667"
+    ]
+  },
+  "SW_Pos_RiggingTap_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.6
+    ],
+    "take": 1,
+    "sources": [
+      "104370"
+    ]
+  },
+  "SW_Pos_RiggingTap_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.6
+    ],
+    "take": 2,
+    "sources": [
+      "260416"
+    ]
+  },
+  "SW_Pos_RiggingTap_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.6
+    ],
+    "take": 3,
+    "sources": [
+      "392070"
+    ]
+  },
+  "SW_Pos_RiggingTap_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.6
+    ],
+    "take": 4,
+    "sources": [
+      "235463"
+    ]
+  },
+  "SW_Pos_RiggingTap_05.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.6
+    ],
+    "take": 5,
+    "sources": [
+      "104370"
+    ]
+  },
+  "SW_Pos_Gull_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.8,
+      3.0
+    ],
+    "take": 1,
+    "sources": [
+      "322855"
+    ]
+  },
+  "SW_Pos_Gull_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.8,
+      3.0
+    ],
+    "take": 2,
+    "sources": [
+      "108772"
+    ]
+  },
+  "SW_Pos_Gull_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.8,
+      3.0
+    ],
+    "take": 3,
+    "sources": [
+      "331685"
+    ]
+  },
+  "SW_Pos_Gull_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.8,
+      3.0
+    ],
+    "take": 4,
+    "sources": [
+      "174894"
+    ]
+  },
+  "SW_Pos_Gull_05.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.8,
+      3.0
+    ],
+    "take": 5,
+    "sources": [
+      "322855"
+    ]
+  },
+  "SW_Pos_MarketShutter_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.6,
+      2.0
+    ],
+    "take": 1,
+    "sources": [
+      "152730"
+    ]
+  },
+  "SW_Pos_MarketShutter_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.6,
+      2.0
+    ],
+    "take": 2,
+    "sources": [
+      "345966"
+    ]
+  },
+  "SW_Pos_MarketShutter_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.6,
+      2.0
+    ],
+    "take": 3,
+    "sources": [
+      "261087"
+    ]
+  },
+  "SW_Pos_MarketShutter_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.6,
+      2.0
+    ],
+    "take": 4,
+    "sources": [
+      "152730"
+    ]
+  },
+  "SW_Pos_CanopyBird_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      3.0
+    ],
+    "take": 1,
+    "sources": [
+      "20783"
+    ]
+  },
+  "SW_Pos_CanopyBird_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      3.0
+    ],
+    "take": 2,
+    "sources": [
+      "238144"
+    ]
+  },
+  "SW_Pos_CanopyBird_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      3.0
+    ],
+    "take": 3,
+    "sources": [
+      "379249"
+    ]
+  },
+  "SW_Pos_CanopyBird_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      3.0
+    ],
+    "take": 4,
+    "sources": [
+      "386867"
+    ]
+  },
+  "SW_Pos_CanopyBird_05.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      3.0
+    ],
+    "take": 5,
+    "sources": [
+      "20783"
+    ]
+  },
+  "SW_Pos_Crickets_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.5,
+      5.0
+    ],
+    "take": 1,
+    "sources": [
+      "130971"
+    ]
+  },
+  "SW_Pos_Crickets_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.5,
+      5.0
+    ],
+    "take": 2,
+    "sources": [
+      "220281"
+    ]
+  },
+  "SW_Pos_Crickets_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.5,
+      5.0
+    ],
+    "take": 3,
+    "sources": [
+      "58498"
+    ]
+  },
+  "SW_Pos_Crickets_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.5,
+      5.0
+    ],
+    "take": 4,
+    "sources": [
+      "395207"
+    ]
+  },
+  "SW_Pos_RockBreaker_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.8,
+      5.0
+    ],
+    "take": 1,
+    "sources": [
+      "376799"
+    ]
+  },
+  "SW_Pos_RockBreaker_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.8,
+      5.0
+    ],
+    "take": 2,
+    "sources": [
+      "279047"
+    ]
+  },
+  "SW_Pos_RockBreaker_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.8,
+      5.0
+    ],
+    "take": 3,
+    "sources": [
+      "77467"
+    ]
+  },
+  "SW_Pos_RockBreaker_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.8,
+      5.0
+    ],
+    "take": 4,
+    "sources": [
+      "77468"
+    ]
+  },
+  "SW_Pos_RockBreaker_05.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.8,
+      5.0
+    ],
+    "take": 5,
+    "sources": [
+      "376799"
+    ]
+  },
+  "SW_Pos_LighthouseHorn_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      2.0,
+      5.0
+    ],
+    "take": 1,
+    "sources": [
+      "325542"
+    ]
+  },
+  "SW_Pos_LighthouseHorn_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      2.0,
+      5.0
+    ],
+    "take": 2,
+    "sources": [
+      "371290"
+    ]
+  },
+  "SW_Pos_LighthouseHorn_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      2.0,
+      5.0
+    ],
+    "take": 3,
+    "sources": [
+      "128093"
+    ]
+  },
+  "SW_Pos_LighthouseHorn_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      2.0,
+      5.0
+    ],
+    "take": 4,
+    "sources": [
+      "325542"
+    ]
+  },
+  "SW_Pos_PortSiren_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.2,
+      4.0
+    ],
+    "take": 1,
+    "sources": [
+      "326074"
+    ]
+  },
+  "SW_Pos_PortSiren_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.2,
+      4.0
+    ],
+    "take": 2,
+    "sources": [
+      "56627"
+    ]
+  },
+  "SW_Pos_PortSiren_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.2,
+      4.0
+    ],
+    "take": 3,
+    "sources": [
+      "371290"
+    ]
+  },
+  "SW_Pos_PortSiren_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.2,
+      4.0
+    ],
+    "take": 4,
+    "sources": [
+      "326074"
+    ]
+  },
+  "SW_Pos_WeldArc_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.3,
+      1.6
+    ],
+    "take": 1,
+    "sources": [
+      "396511"
+    ]
+  },
+  "SW_Pos_WeldArc_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.3,
+      1.6
+    ],
+    "take": 2,
+    "sources": [
+      "396240"
+    ]
+  },
+  "SW_Pos_WeldArc_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.3,
+      1.6
+    ],
+    "take": 3,
+    "sources": [
+      "396511"
+    ]
+  },
+  "SW_Pos_WeldArc_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.3,
+      1.6
+    ],
+    "take": 4,
+    "sources": [
+      "396240"
+    ]
+  },
+  "SW_Pos_WeldArc_05.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.3,
+      1.6
+    ],
+    "take": 5,
+    "sources": [
+      "396511"
+    ]
+  },
+  "SW_Pos_EmberPop_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.08,
+      0.5
+    ],
+    "take": 1,
+    "sources": [
+      "422850"
+    ]
+  },
+  "SW_Pos_EmberPop_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.08,
+      0.5
+    ],
+    "take": 2,
+    "sources": [
+      "422742"
+    ]
+  },
+  "SW_Pos_EmberPop_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.08,
+      0.5
+    ],
+    "take": 3,
+    "sources": [
+      "157187"
+    ]
+  },
+  "SW_Pos_EmberPop_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.08,
+      0.5
+    ],
+    "take": 4,
+    "sources": [
+      "422851"
+    ]
+  },
+  "SW_Pos_PuddleHit_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.12,
+      0.45
+    ],
+    "take": 1,
+    "sources": [
+      "387949"
+    ]
+  },
+  "SW_Pos_PuddleHit_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.12,
+      0.45
+    ],
+    "take": 2,
+    "sources": [
+      "90297"
+    ]
+  },
+  "SW_Pos_PuddleHit_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.12,
+      0.45
+    ],
+    "take": 3,
+    "sources": [
+      "50623"
+    ]
+  },
+  "SW_Pos_PuddleHit_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.12,
+      0.45
+    ],
+    "take": 4,
+    "sources": [
+      "109083"
+    ]
+  },
+  "SW_Door_AutoGlass_Open_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.45
+    ],
+    "take": 1,
+    "sources": [
+      "273651"
+    ]
+  },
+  "SW_Door_AutoGlass_Open_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.45
+    ],
+    "take": 2,
+    "sources": [
+      "365241"
+    ]
+  },
+  "SW_Door_AutoGlass_Open_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.45
+    ],
+    "take": 3,
+    "sources": [
+      "414454"
+    ]
+  },
+  "SW_Door_AutoGlass_Open_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.45
+    ],
+    "take": 4,
+    "sources": [
+      "368084"
+    ]
+  },
+  "SW_Door_AutoGlass_Close_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.45
+    ],
+    "take": 1,
+    "sources": [
+      "365241"
+    ]
+  },
+  "SW_Door_AutoGlass_Close_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.45
+    ],
+    "take": 2,
+    "sources": [
+      "273651"
+    ]
+  },
+  "SW_Door_AutoGlass_Close_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.45
+    ],
+    "take": 3,
+    "sources": [
+      "360491"
+    ]
+  },
+  "SW_Door_AutoGlass_Close_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.45
+    ],
+    "take": 4,
+    "sources": [
+      "405436"
+    ]
+  },
+  "SW_Door_Hangar_Open_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.5,
+      3.3
+    ],
+    "take": 1,
+    "sources": [
+      "261087"
+    ]
+  },
+  "SW_Door_Hangar_Open_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.5,
+      3.3
+    ],
+    "take": 2,
+    "sources": [
+      "345966"
+    ]
+  },
+  "SW_Door_Hangar_Open_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.5,
+      3.3
+    ],
+    "take": 3,
+    "sources": [
+      "152730"
+    ]
+  },
+  "SW_Door_Hangar_Open_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.5,
+      3.3
+    ],
+    "take": 4,
+    "sources": [
+      "345966"
+    ]
+  },
+  "SW_Door_Hangar_Close_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.5,
+      3.3
+    ],
+    "take": 1,
+    "sources": [
+      "144241"
+    ]
+  },
+  "SW_Door_Hangar_Close_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.5,
+      3.3
+    ],
+    "take": 2,
+    "sources": [
+      "261087"
+    ]
+  },
+  "SW_Door_Hangar_Close_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.5,
+      3.3
+    ],
+    "take": 3,
+    "sources": [
+      "345966"
+    ]
+  },
+  "SW_Door_Hangar_Close_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.5,
+      3.3
+    ],
+    "take": 4,
+    "sources": [
+      "152730"
+    ]
+  },
+  "SW_Door_Wood_Open_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.45
+    ],
+    "take": 1,
+    "sources": [
+      "381865"
+    ]
+  },
+  "SW_Door_Wood_Open_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.45
+    ],
+    "take": 2,
+    "sources": [
+      "216881"
+    ]
+  },
+  "SW_Door_Wood_Open_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.45
+    ],
+    "take": 3,
+    "sources": [
+      "402464"
+    ]
+  },
+  "SW_Door_Wood_Open_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.45
+    ],
+    "take": 4,
+    "sources": [
+      "261465"
+    ]
+  },
+  "SW_Door_Wood_Close_01.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.45
+    ],
+    "take": 1,
+    "sources": [
+      "85887"
+    ]
+  },
+  "SW_Door_Wood_Close_02.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.45
+    ],
+    "take": 2,
+    "sources": [
+      "367221"
+    ]
+  },
+  "SW_Door_Wood_Close_03.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.45
+    ],
+    "take": 3,
+    "sources": [
+      "138320"
+    ]
+  },
+  "SW_Door_Wood_Close_04.wav": {
+    "category": "Spatial",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.45
+    ],
+    "take": 4,
+    "sources": [
+      "85889"
+    ]
+  },
+  "SW_Step_Asphalt_01.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 1,
+    "sources": [
+      "72030"
+    ]
+  },
+  "SW_Step_Asphalt_02.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 2,
+    "sources": [
+      "431902"
+    ]
+  },
+  "SW_Step_Asphalt_03.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 3,
+    "sources": [
+      "321543"
+    ]
+  },
+  "SW_Step_Asphalt_04.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 4,
+    "sources": [
+      "72030"
+    ]
+  },
+  "SW_Step_Asphalt_05.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 5,
+    "sources": [
+      "431902"
+    ]
+  },
+  "SW_Step_Asphalt_06.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 6,
+    "sources": [
+      "321543"
+    ]
+  },
+  "SW_Step_WoodPier_01.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 1,
+    "sources": [
+      "275252"
+    ]
+  },
+  "SW_Step_WoodPier_02.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 2,
+    "sources": [
+      "t~wood01"
+    ]
+  },
+  "SW_Step_WoodPier_03.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 3,
+    "sources": [
+      "405112"
+    ]
+  },
+  "SW_Step_WoodPier_04.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 4,
+    "sources": [
+      "t~wood02"
+    ]
+  },
+  "SW_Step_WoodPier_05.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 5,
+    "sources": [
+      "275252"
+    ]
+  },
+  "SW_Step_WoodPier_06.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 6,
+    "sources": [
+      "t~wood03"
+    ]
+  },
+  "SW_Step_Sand_01.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 1,
+    "sources": [
+      "376797"
+    ]
+  },
+  "SW_Step_Sand_02.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 2,
+    "sources": [
+      "74924"
+    ]
+  },
+  "SW_Step_Sand_03.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 3,
+    "sources": [
+      "321841"
+    ]
+  },
+  "SW_Step_Sand_04.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 4,
+    "sources": [
+      "376797"
+    ]
+  },
+  "SW_Step_Sand_05.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 5,
+    "sources": [
+      "74924"
+    ]
+  },
+  "SW_Step_Sand_06.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 6,
+    "sources": [
+      "321841"
+    ]
+  },
+  "SW_Step_Grass_01.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 1,
+    "sources": [
+      "362249"
+    ]
+  },
+  "SW_Step_Grass_02.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 2,
+    "sources": [
+      "48248"
+    ]
+  },
+  "SW_Step_Grass_03.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 3,
+    "sources": [
+      "274679"
+    ]
+  },
+  "SW_Step_Grass_04.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 4,
+    "sources": [
+      "370931"
+    ]
+  },
+  "SW_Step_Grass_05.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 5,
+    "sources": [
+      "48248"
+    ]
+  },
+  "SW_Step_Grass_06.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 6,
+    "sources": [
+      "362249"
+    ]
+  },
+  "SW_Step_InteriorTile_01.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 1,
+    "sources": [
+      "50725"
+    ]
+  },
+  "SW_Step_InteriorTile_02.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 2,
+    "sources": [
+      "170501"
+    ]
+  },
+  "SW_Step_InteriorTile_03.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 3,
+    "sources": [
+      "218291"
+    ]
+  },
+  "SW_Step_InteriorTile_04.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 4,
+    "sources": [
+      "138093"
+    ]
+  },
+  "SW_Step_InteriorTile_05.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 5,
+    "sources": [
+      "170505"
+    ]
+  },
+  "SW_Step_InteriorTile_06.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 6,
+    "sources": [
+      "403167"
+    ]
+  },
+  "SW_Step_Metal_01.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 1,
+    "sources": [
+      "421134"
+    ]
+  },
+  "SW_Step_Metal_02.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 2,
+    "sources": [
+      "421147"
+    ]
+  },
+  "SW_Step_Metal_03.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 3,
+    "sources": [
+      "422687"
+    ]
+  },
+  "SW_Step_Metal_04.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 4,
+    "sources": [
+      "152792"
+    ]
+  },
+  "SW_Step_Metal_05.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 5,
+    "sources": [
+      "50724"
+    ]
+  },
+  "SW_Step_Metal_06.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 6,
+    "sources": [
+      "152796"
+    ]
+  },
+  "SW_Move_Jump_01.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.15,
+      0.5
+    ],
+    "take": 1,
+    "sources": [
+      "148796"
+    ]
+  },
+  "SW_Move_Jump_02.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.15,
+      0.5
+    ],
+    "take": 2,
+    "sources": [
+      "161415"
+    ]
+  },
+  "SW_Move_Jump_03.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.15,
+      0.5
+    ],
+    "take": 3,
+    "sources": [
+      "148796"
+    ]
+  },
+  "SW_Move_Jump_04.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.15,
+      0.5
+    ],
+    "take": 4,
+    "sources": [
+      "369834"
+    ]
+  },
+  "SW_Move_Land_01.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.25,
+      0.85
+    ],
+    "take": 1,
+    "sources": [
+      "148796"
+    ]
+  },
+  "SW_Move_Land_02.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.25,
+      0.85
+    ],
+    "take": 2,
+    "sources": [
+      "152785"
+    ]
+  },
+  "SW_Move_Land_03.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.25,
+      0.85
+    ],
+    "take": 3,
+    "sources": [
+      "72030"
+    ]
+  },
+  "SW_Move_Land_04.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.25,
+      0.85
+    ],
+    "take": 4,
+    "sources": [
+      "170501"
+    ]
+  },
+  "SW_Move_Land_05.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.25,
+      0.85
+    ],
+    "take": 5,
+    "sources": [
+      "405112"
+    ]
+  },
+  "SW_Move_WaterEntry_01.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.8
+    ],
+    "take": 1,
+    "sources": [
+      "425873"
+    ]
+  },
+  "SW_Move_WaterEntry_02.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.8
+    ],
+    "take": 2,
+    "sources": [
+      "50623"
+    ]
+  },
+  "SW_Move_WaterEntry_03.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.8
+    ],
+    "take": 3,
+    "sources": [
+      "109083"
+    ]
+  },
+  "SW_Move_WaterEntry_04.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.8
+    ],
+    "take": 4,
+    "sources": [
+      "387949"
+    ]
+  },
+  "SW_Move_SwimStroke_01.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      1.4
+    ],
+    "take": 1,
+    "sources": [
+      "425873"
+    ]
+  },
+  "SW_Move_SwimStroke_02.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      1.4
+    ],
+    "take": 2,
+    "sources": [
+      "273223"
+    ]
+  },
+  "SW_Move_SwimStroke_03.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      1.4
+    ],
+    "take": 3,
+    "sources": [
+      "109083"
+    ]
+  },
+  "SW_Move_SwimStroke_04.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      1.4
+    ],
+    "take": 4,
+    "sources": [
+      "50623"
+    ]
+  },
+  "SW_Move_SwimStroke_05.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      1.4
+    ],
+    "take": 5,
+    "sources": [
+      "387949"
+    ]
+  },
+  "SW_Move_SwimStroke_06.wav": {
+    "category": "Footsteps",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      1.4
+    ],
+    "take": 6,
+    "sources": [
+      "425873"
+    ]
+  },
+  "SW_Engine_Sport_Idle_Loop.wav": {
+    "category": "Vehicles",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      4.0,
+      8.0
+    ],
+    "take": 1,
+    "sources": [
+      "113216"
+    ]
+  },
+  "SW_Engine_Sport_Low_Loop.wav": {
+    "category": "Vehicles",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      4.0,
+      8.0
+    ],
+    "take": 1,
+    "sources": [
+      "339703"
+    ]
+  },
+  "SW_Engine_Sport_High_Loop.wav": {
+    "category": "Vehicles",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      4.0,
+      8.0
+    ],
+    "take": 1,
+    "sources": [
+      "62934"
+    ]
+  },
+  "SW_Engine_Sport_Start_01.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.65,
+      2.4
+    ],
+    "take": 1,
+    "sources": [
+      "325098"
+    ]
+  },
+  "SW_Engine_Sport_Start_02.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.65,
+      2.4
+    ],
+    "take": 2,
+    "sources": [
+      "425493"
+    ]
+  },
+  "SW_Engine_Sport_Start_03.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.65,
+      2.4
+    ],
+    "take": 3,
+    "sources": [
+      "57939"
+    ]
+  },
+  "SW_Engine_Sport_Start_04.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.65,
+      2.4
+    ],
+    "take": 4,
+    "sources": [
+      "143601"
+    ]
+  },
+  "SW_Engine_Sport_Accel_01.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.8
+    ],
+    "take": 1,
+    "sources": [
+      "339703"
+    ]
+  },
+  "SW_Engine_Sport_Accel_02.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.8
+    ],
+    "take": 2,
+    "sources": [
+      "62931"
+    ]
+  },
+  "SW_Engine_Sport_Accel_03.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.8
+    ],
+    "take": 3,
+    "sources": [
+      "48989"
+    ]
+  },
+  "SW_Engine_Sport_Accel_04.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.8
+    ],
+    "take": 4,
+    "sources": [
+      "59444"
+    ]
+  },
+  "SW_Engine_Offroad_Idle_Loop.wav": {
+    "category": "Vehicles",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      4.0,
+      8.0
+    ],
+    "take": 1,
+    "sources": [
+      "332850"
+    ]
+  },
+  "SW_Engine_Offroad_Low_Loop.wav": {
+    "category": "Vehicles",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      4.0,
+      8.0
+    ],
+    "take": 1,
+    "sources": [
+      "195455"
+    ]
+  },
+  "SW_Engine_Offroad_High_Loop.wav": {
+    "category": "Vehicles",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      4.0,
+      8.0
+    ],
+    "take": 1,
+    "sources": [
+      "425528"
+    ]
+  },
+  "SW_Engine_Offroad_Start_01.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.65,
+      2.4
+    ],
+    "take": 1,
+    "sources": [
+      "425386"
+    ]
+  },
+  "SW_Engine_Offroad_Start_02.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.65,
+      2.4
+    ],
+    "take": 2,
+    "sources": [
+      "75362"
+    ]
+  },
+  "SW_Engine_Offroad_Start_03.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.65,
+      2.4
+    ],
+    "take": 3,
+    "sources": [
+      "387674"
+    ]
+  },
+  "SW_Engine_Offroad_Start_04.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.65,
+      2.4
+    ],
+    "take": 4,
+    "sources": [
+      "362944"
+    ]
+  },
+  "SW_Engine_Offroad_Accel_01.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.8
+    ],
+    "take": 1,
+    "sources": [
+      "425528"
+    ]
+  },
+  "SW_Engine_Offroad_Accel_02.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.8
+    ],
+    "take": 2,
+    "sources": [
+      "195455"
+    ]
+  },
+  "SW_Engine_Offroad_Accel_03.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.8
+    ],
+    "take": 3,
+    "sources": [
+      "195456"
+    ]
+  },
+  "SW_Engine_Offroad_Accel_04.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.8
+    ],
+    "take": 4,
+    "sources": [
+      "425849"
+    ]
+  },
+  "SW_Engine_Buggy_Idle_Loop.wav": {
+    "category": "Vehicles",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      4.0,
+      8.0
+    ],
+    "take": 1,
+    "sources": [
+      "379915"
+    ]
+  },
+  "SW_Engine_Buggy_Low_Loop.wav": {
+    "category": "Vehicles",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      4.0,
+      8.0
+    ],
+    "take": 1,
+    "sources": [
+      "155396"
+    ]
+  },
+  "SW_Engine_Buggy_High_Loop.wav": {
+    "category": "Vehicles",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      4.0,
+      8.0
+    ],
+    "take": 1,
+    "sources": [
+      "413908"
+    ]
+  },
+  "SW_Engine_Buggy_Start_01.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.65,
+      2.4
+    ],
+    "take": 1,
+    "sources": [
+      "216379"
+    ]
+  },
+  "SW_Engine_Buggy_Start_02.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.65,
+      2.4
+    ],
+    "take": 2,
+    "sources": [
+      "133731"
+    ]
+  },
+  "SW_Engine_Buggy_Start_03.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.65,
+      2.4
+    ],
+    "take": 3,
+    "sources": [
+      "68710"
+    ]
+  },
+  "SW_Engine_Buggy_Start_04.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.65,
+      2.4
+    ],
+    "take": 4,
+    "sources": [
+      "119774"
+    ]
+  },
+  "SW_Engine_Buggy_Accel_01.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.8
+    ],
+    "take": 1,
+    "sources": [
+      "379915"
+    ]
+  },
+  "SW_Engine_Buggy_Accel_02.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.8
+    ],
+    "take": 2,
+    "sources": [
+      "413908"
+    ]
+  },
+  "SW_Engine_Buggy_Accel_03.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.8
+    ],
+    "take": 3,
+    "sources": [
+      "361406"
+    ]
+  },
+  "SW_Engine_Buggy_Accel_04.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.8
+    ],
+    "take": 4,
+    "sources": [
+      "168768"
+    ]
+  },
+  "SW_Engine_Truck_Idle_Loop.wav": {
+    "category": "Vehicles",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      4.0,
+      8.0
+    ],
+    "take": 1,
+    "sources": [
+      "268526"
+    ]
+  },
+  "SW_Engine_Truck_Low_Loop.wav": {
+    "category": "Vehicles",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      4.0,
+      8.0
+    ],
+    "take": 1,
+    "sources": [
+      "433866"
+    ]
+  },
+  "SW_Engine_Truck_High_Loop.wav": {
+    "category": "Vehicles",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      4.0,
+      8.0
+    ],
+    "take": 1,
+    "sources": [
+      "406194"
+    ]
+  },
+  "SW_Engine_Truck_Start_01.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.65,
+      2.4
+    ],
+    "take": 1,
+    "sources": [
+      "340720"
+    ]
+  },
+  "SW_Engine_Truck_Start_02.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.65,
+      2.4
+    ],
+    "take": 2,
+    "sources": [
+      "405062"
+    ]
+  },
+  "SW_Engine_Truck_Start_03.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.65,
+      2.4
+    ],
+    "take": 3,
+    "sources": [
+      "328224"
+    ]
+  },
+  "SW_Engine_Truck_Start_04.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.65,
+      2.4
+    ],
+    "take": 4,
+    "sources": [
+      "340630"
+    ]
+  },
+  "SW_Engine_Truck_Accel_01.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.8
+    ],
+    "take": 1,
+    "sources": [
+      "406194"
+    ]
+  },
+  "SW_Engine_Truck_Accel_02.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.8
+    ],
+    "take": 2,
+    "sources": [
+      "406889"
+    ]
+  },
+  "SW_Engine_Truck_Accel_03.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.8
+    ],
+    "take": 3,
+    "sources": [
+      "433866"
+    ]
+  },
+  "SW_Engine_Truck_Accel_04.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.45,
+      1.8
+    ],
+    "take": 4,
+    "sources": [
+      "340635"
+    ]
+  },
+  "SW_Veh_Brake_01.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.4
+    ],
+    "take": 1,
+    "sources": [
+      "425861"
+    ]
+  },
+  "SW_Veh_Brake_02.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.4
+    ],
+    "take": 2,
+    "sources": [
+      "244782"
+    ]
+  },
+  "SW_Veh_Brake_03.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.4
+    ],
+    "take": 3,
+    "sources": [
+      "71737"
+    ]
+  },
+  "SW_Veh_Brake_04.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.4
+    ],
+    "take": 4,
+    "sources": [
+      "71736"
+    ]
+  },
+  "SW_Veh_TyreSqueal_01.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.35,
+      1.6
+    ],
+    "take": 1,
+    "sources": [
+      "71739"
+    ]
+  },
+  "SW_Veh_TyreSqueal_02.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.35,
+      1.6
+    ],
+    "take": 2,
+    "sources": [
+      "71738"
+    ]
+  },
+  "SW_Veh_TyreSqueal_03.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.35,
+      1.6
+    ],
+    "take": 3,
+    "sources": [
+      "71737"
+    ]
+  },
+  "SW_Veh_TyreSqueal_04.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.35,
+      1.6
+    ],
+    "take": 4,
+    "sources": [
+      "369783"
+    ]
+  },
+  "SW_Veh_TyreSqueal_05.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.35,
+      1.6
+    ],
+    "take": 5,
+    "sources": [
+      "71739"
+    ]
+  },
+  "SW_Veh_Honk_01.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.3,
+      1.2
+    ],
+    "take": 1,
+    "sources": [
+      "331542"
+    ]
+  },
+  "SW_Veh_Honk_02.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.3,
+      1.2
+    ],
+    "take": 2,
+    "sources": [
+      "255699"
+    ]
+  },
+  "SW_Veh_Honk_03.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.3,
+      1.2
+    ],
+    "take": 3,
+    "sources": [
+      "255700"
+    ]
+  },
+  "SW_Veh_Honk_04.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.3,
+      1.2
+    ],
+    "take": 4,
+    "sources": [
+      "255252"
+    ]
+  },
+  "SW_Veh_DoorSlam_01.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.25,
+      0.74
+    ],
+    "take": 1,
+    "sources": [
+      "315733"
+    ]
+  },
+  "SW_Veh_DoorSlam_02.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.25,
+      0.74
+    ],
+    "take": 2,
+    "sources": [
+      "147244"
+    ]
+  },
+  "SW_Veh_DoorSlam_03.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.25,
+      0.74
+    ],
+    "take": 3,
+    "sources": [
+      "404300"
+    ]
+  },
+  "SW_Veh_DoorSlam_04.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.25,
+      0.74
+    ],
+    "take": 4,
+    "sources": [
+      "379916"
+    ]
+  },
+  "SW_Veh_DoorSlam_05.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.25,
+      0.74
+    ],
+    "take": 5,
+    "sources": [
+      "315733"
+    ]
+  },
+  "SW_Veh_RollDirt_Loop.wav": {
+    "category": "Vehicles",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      4.0,
+      9.0
+    ],
+    "take": 1,
+    "sources": [
+      "336847",
+      "253286"
+    ]
+  },
+  "SW_Veh_RollWet_Loop.wav": {
+    "category": "Vehicles",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      4.0,
+      9.0
+    ],
+    "take": 1,
+    "sources": [
+      "425528",
+      "249920"
+    ]
+  },
+  "SW_Veh_MoorLine_01.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      2.0
+    ],
+    "take": 1,
+    "sources": [
+      "68160"
+    ]
+  },
+  "SW_Veh_MoorLine_02.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      2.0
+    ],
+    "take": 2,
+    "sources": [
+      "249159"
+    ]
+  },
+  "SW_Veh_MoorLine_03.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      2.0
+    ],
+    "take": 3,
+    "sources": [
+      "76006"
+    ]
+  },
+  "SW_Veh_MoorLine_04.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      2.0
+    ],
+    "take": 4,
+    "sources": [
+      "68160"
+    ]
+  },
+  "SW_Veh_MoorLine_05.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      2.0
+    ],
+    "take": 5,
+    "sources": [
+      "68160"
+    ]
+  },
+  "SW_Veh_CastOff_01.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.6
+    ],
+    "take": 1,
+    "sources": [
+      "77936"
+    ]
+  },
+  "SW_Veh_CastOff_02.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.6
+    ],
+    "take": 2,
+    "sources": [
+      "249159"
+    ]
+  },
+  "SW_Veh_CastOff_03.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.6
+    ],
+    "take": 3,
+    "sources": [
+      "77937"
+    ]
+  },
+  "SW_Veh_CastOff_04.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.6
+    ],
+    "take": 4,
+    "sources": [
+      "68160"
+    ]
+  },
+  "SW_Veh_DavitWinch_Loop.wav": {
+    "category": "Vehicles",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      5.0,
+      10.0
+    ],
+    "take": 1,
+    "sources": [
+      "76006",
+      "340637"
+    ]
+  },
+  "SW_Veh_DavitLatch_01.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.3
+    ],
+    "take": 1,
+    "sources": [
+      "197306"
+    ]
+  },
+  "SW_Veh_DavitLatch_02.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.3
+    ],
+    "take": 2,
+    "sources": [
+      "125343"
+    ]
+  },
+  "SW_Veh_DavitLatch_03.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.3
+    ],
+    "take": 3,
+    "sources": [
+      "386213"
+    ]
+  },
+  "SW_Veh_DavitLatch_04.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.3
+    ],
+    "take": 4,
+    "sources": [
+      "340534"
+    ]
+  },
+  "SW_Veh_SubLaunch_01.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.0,
+      3.0
+    ],
+    "take": 1,
+    "sources": [
+      "364654"
+    ]
+  },
+  "SW_Veh_SubLaunch_02.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.0,
+      3.0
+    ],
+    "take": 2,
+    "sources": [
+      "425873"
+    ]
+  },
+  "SW_Veh_SubLaunch_03.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.0,
+      3.0
+    ],
+    "take": 3,
+    "sources": [
+      "50623"
+    ]
+  },
+  "SW_Veh_SubLaunch_04.wav": {
+    "category": "Vehicles",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      1.0,
+      3.0
+    ],
+    "take": 4,
+    "sources": [
+      "364654"
+    ]
+  },
+  "SW_Veh_Workboat_Loop.wav": {
+    "category": "Vehicles",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      5.0,
+      10.0
+    ],
+    "take": 1,
+    "sources": [
+      "263159",
+      "58503"
+    ]
+  },
+  "SW_NPC_Greet_01.wav": {
+    "category": "NPCs",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.6
+    ],
+    "take": 1,
+    "sources": [
+      "238819"
+    ]
+  },
+  "SW_NPC_Greet_02.wav": {
+    "category": "NPCs",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.6
+    ],
+    "take": 2,
+    "sources": [
+      "65920"
+    ]
+  },
+  "SW_NPC_Greet_03.wav": {
+    "category": "NPCs",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.6
+    ],
+    "take": 3,
+    "sources": [
+      "399638"
+    ]
+  },
+  "SW_NPC_Greet_04.wav": {
+    "category": "NPCs",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.6
+    ],
+    "take": 4,
+    "sources": [
+      "404919"
+    ]
+  },
+  "SW_NPC_Greet_05.wav": {
+    "category": "NPCs",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.6
+    ],
+    "take": 5,
+    "sources": [
+      "238819"
+    ]
+  },
+  "SW_NPC_Greet_06.wav": {
+    "category": "NPCs",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.4,
+      1.6
+    ],
+    "take": 6,
+    "sources": [
+      "65920"
+    ]
+  },
+  "SW_NPC_Acknowledge_01.wav": {
+    "category": "NPCs",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.3,
+      1.3
+    ],
+    "take": 1,
+    "sources": [
+      "101027"
+    ]
+  },
+  "SW_NPC_Acknowledge_02.wav": {
+    "category": "NPCs",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.3,
+      1.3
+    ],
+    "take": 2,
+    "sources": [
+      "275808"
+    ]
+  },
+  "SW_NPC_Acknowledge_03.wav": {
+    "category": "NPCs",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.3,
+      1.3
+    ],
+    "take": 3,
+    "sources": [
+      "426906"
+    ]
+  },
+  "SW_NPC_Acknowledge_04.wav": {
+    "category": "NPCs",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.3,
+      1.3
+    ],
+    "take": 4,
+    "sources": [
+      "155892"
+    ]
+  },
+  "SW_NPC_Acknowledge_05.wav": {
+    "category": "NPCs",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.3,
+      1.3
+    ],
+    "take": 5,
+    "sources": [
+      "402020"
+    ]
+  },
+  "SW_NPC_Acknowledge_06.wav": {
+    "category": "NPCs",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.3,
+      1.3
+    ],
+    "take": 6,
+    "sources": [
+      "351173"
+    ]
+  },
+  "SW_NPC_DockWork_01.wav": {
+    "category": "NPCs",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      2.2
+    ],
+    "take": 1,
+    "sources": [
+      "99964"
+    ]
+  },
+  "SW_NPC_DockWork_02.wav": {
+    "category": "NPCs",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      2.2
+    ],
+    "take": 2,
+    "sources": [
+      "166448"
+    ]
+  },
+  "SW_NPC_DockWork_03.wav": {
+    "category": "NPCs",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      2.2
+    ],
+    "take": 3,
+    "sources": [
+      "273975"
+    ]
+  },
+  "SW_NPC_DockWork_04.wav": {
+    "category": "NPCs",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      2.2
+    ],
+    "take": 4,
+    "sources": [
+      "386213"
+    ]
+  },
+  "SW_NPC_DockWork_05.wav": {
+    "category": "NPCs",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      2.2
+    ],
+    "take": 5,
+    "sources": [
+      "182821"
+    ]
+  },
+  "SW_NPC_CrowdMarket_01_Loop.wav": {
+    "category": "NPCs",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      12.0,
+      24.0
+    ],
+    "take": 1,
+    "sources": [
+      "72006",
+      "60688"
+    ]
+  },
+  "SW_NPC_CrowdMarket_02_Loop.wav": {
+    "category": "NPCs",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      12.0,
+      24.0
+    ],
+    "take": 1,
+    "sources": [
+      "72009",
+      "260123"
+    ]
+  },
+  "SW_NPC_CrowdQuay_01_Loop.wav": {
+    "category": "NPCs",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      12.0,
+      24.0
+    ],
+    "take": 1,
+    "sources": [
+      "222993",
+      "58504"
+    ]
+  },
+  "SW_NPC_CrowdQuay_02_Loop.wav": {
+    "category": "NPCs",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      12.0,
+      24.0
+    ],
+    "take": 1,
+    "sources": [
+      "60688",
+      "388970"
+    ]
+  },
+  "SW_NPC_CrowdBar_01_Loop.wav": {
+    "category": "NPCs",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      12.0,
+      24.0
+    ],
+    "take": 1,
+    "sources": [
+      "338964",
+      "260124"
+    ]
+  },
+  "SW_NPC_CrowdBar_02_Loop.wav": {
+    "category": "NPCs",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      12.0,
+      24.0
+    ],
+    "take": 1,
+    "sources": [
+      "246117",
+      "260122"
+    ]
+  },
+  "SW_Gadget_GrappleCast_01.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 1,
+    "sources": [
+      "77936"
+    ]
+  },
+  "SW_Gadget_GrappleCast_02.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 2,
+    "sources": [
+      "77937"
+    ]
+  },
+  "SW_Gadget_GrappleCast_03.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 3,
+    "sources": [
+      "394099"
+    ]
+  },
+  "SW_Gadget_GrappleCast_04.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.7
+    ],
+    "take": 4,
+    "sources": [
+      "402238"
+    ]
+  },
+  "SW_Gadget_GrappleCatch_01.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.8
+    ],
+    "take": 1,
+    "sources": [
+      "386213"
+    ]
+  },
+  "SW_Gadget_GrappleCatch_02.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.8
+    ],
+    "take": 2,
+    "sources": [
+      "386172"
+    ]
+  },
+  "SW_Gadget_GrappleCatch_03.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.8
+    ],
+    "take": 3,
+    "sources": [
+      "340534"
+    ]
+  },
+  "SW_Gadget_GrappleCatch_04.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.18,
+      0.8
+    ],
+    "take": 4,
+    "sources": [
+      "319529"
+    ]
+  },
+  "SW_Gadget_GrappleTaut_Loop.wav": {
+    "category": "Gadgets",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      2.0,
+      5.0
+    ],
+    "take": 1,
+    "sources": [
+      "249159",
+      "235667"
+    ]
+  },
+  "SW_Gadget_GliderAir_Loop.wav": {
+    "category": "Gadgets",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      7.0,
+      13.0
+    ],
+    "take": 1,
+    "sources": [
+      "407013",
+      "268928"
+    ]
+  },
+  "SW_Gadget_SonarPing_01.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      1.8
+    ],
+    "take": 1,
+    "sources": [
+      "k~glass_003"
+    ]
+  },
+  "SW_Gadget_SonarPing_02.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      1.8
+    ],
+    "take": 2,
+    "sources": [
+      "k~glass_004"
+    ]
+  },
+  "SW_Gadget_SonarPing_03.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      1.8
+    ],
+    "take": 3,
+    "sources": [
+      "k~glass_005"
+    ]
+  },
+  "SW_Gadget_SonarPing_04.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.5,
+      1.8
+    ],
+    "take": 4,
+    "sources": [
+      "k~glass_006"
+    ]
+  },
+  "SW_Gadget_CacheReturn_01.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.35,
+      1.25
+    ],
+    "take": 1,
+    "sources": [
+      "k~confirmation_001"
+    ]
+  },
+  "SW_Gadget_CacheReturn_02.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.35,
+      1.25
+    ],
+    "take": 2,
+    "sources": [
+      "k~confirmation_002"
+    ]
+  },
+  "SW_Gadget_CacheReturn_03.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.35,
+      1.25
+    ],
+    "take": 3,
+    "sources": [
+      "k~confirmation_003"
+    ]
+  },
+  "SW_Gadget_CacheReturn_04.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.35,
+      1.25
+    ],
+    "take": 4,
+    "sources": [
+      "k~confirmation_004"
+    ]
+  },
+  "SW_Gadget_ScubaBubbles_01.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.8,
+      2.3
+    ],
+    "take": 1,
+    "sources": [
+      "121895"
+    ]
+  },
+  "SW_Gadget_ScubaBubbles_02.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.8,
+      2.3
+    ],
+    "take": 2,
+    "sources": [
+      "263951"
+    ]
+  },
+  "SW_Gadget_ScubaBubbles_03.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.8,
+      2.3
+    ],
+    "take": 3,
+    "sources": [
+      "263947"
+    ]
+  },
+  "SW_Gadget_ScubaBubbles_04.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.8,
+      2.3
+    ],
+    "take": 4,
+    "sources": [
+      "411761"
+    ]
+  },
+  "SW_Gadget_ScubaBubbles_05.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.8,
+      2.3
+    ],
+    "take": 5,
+    "sources": [
+      "263949"
+    ]
+  },
+  "SW_Gadget_ScubaBubbles_06.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.8,
+      2.3
+    ],
+    "take": 6,
+    "sources": [
+      "121895"
+    ]
+  },
+  "SW_Gadget_CameraShutter_01.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.08,
+      0.5
+    ],
+    "take": 1,
+    "sources": [
+      "118201"
+    ]
+  },
+  "SW_Gadget_CameraShutter_02.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.08,
+      0.5
+    ],
+    "take": 2,
+    "sources": [
+      "155385"
+    ]
+  },
+  "SW_Gadget_CameraShutter_03.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.08,
+      0.5
+    ],
+    "take": 3,
+    "sources": [
+      "116609"
+    ]
+  },
+  "SW_Gadget_CameraShutter_04.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.08,
+      0.5
+    ],
+    "take": 4,
+    "sources": [
+      "155758"
+    ]
+  },
+  "SW_Gadget_CameraShutter_05.wav": {
+    "category": "Gadgets",
+    "kind": "OneShot",
+    "channels": 1,
+    "target": [
+      0.08,
+      0.5
+    ],
+    "take": 5,
+    "sources": [
+      "261578"
+    ]
+  },
+  "SW_Gadget_DroneRotors_Loop.wav": {
+    "category": "Gadgets",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      4.0,
+      8.0
+    ],
+    "take": 1,
+    "sources": [
+      "416418"
+    ]
+  },
+  "SW_Gadget_SubThruster_Loop.wav": {
+    "category": "Gadgets",
+    "kind": "Loop",
+    "channels": 1,
+    "target": [
+      5.0,
+      9.0
+    ],
+    "take": 1,
+    "sources": [
+      "345357",
+      "45435"
+    ]
+  },
+  "SW_UI_Hover_01.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.035,
+      0.16
+    ],
+    "take": 1,
+    "sources": [
+      "k~tick_001"
+    ]
+  },
+  "SW_UI_Hover_02.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.035,
+      0.16
+    ],
+    "take": 2,
+    "sources": [
+      "k~tick_002"
+    ]
+  },
+  "SW_UI_Hover_03.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.035,
+      0.16
+    ],
+    "take": 3,
+    "sources": [
+      "k~tick_004"
+    ]
+  },
+  "SW_UI_Hover_04.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.035,
+      0.16
+    ],
+    "take": 4,
+    "sources": [
+      "k~select_002"
+    ]
+  },
+  "SW_UI_Click_01.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.05,
+      0.21
+    ],
+    "take": 1,
+    "sources": [
+      "k~click_001"
+    ]
+  },
+  "SW_UI_Click_02.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.05,
+      0.21
+    ],
+    "take": 2,
+    "sources": [
+      "k~click_002"
+    ]
+  },
+  "SW_UI_Click_03.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.05,
+      0.21
+    ],
+    "take": 3,
+    "sources": [
+      "k~click_003"
+    ]
+  },
+  "SW_UI_Click_04.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.05,
+      0.21
+    ],
+    "take": 4,
+    "sources": [
+      "k~click_004"
+    ]
+  },
+  "SW_UI_Click_05.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.05,
+      0.21
+    ],
+    "take": 5,
+    "sources": [
+      "k~click_005"
+    ]
+  },
+  "SW_UI_Tab_01.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.09,
+      0.32
+    ],
+    "take": 1,
+    "sources": [
+      "k~switch_001"
+    ]
+  },
+  "SW_UI_Tab_02.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.09,
+      0.32
+    ],
+    "take": 2,
+    "sources": [
+      "k~switch_002"
+    ]
+  },
+  "SW_UI_Tab_03.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.09,
+      0.32
+    ],
+    "take": 3,
+    "sources": [
+      "k~switch_003"
+    ]
+  },
+  "SW_UI_Tab_04.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.09,
+      0.32
+    ],
+    "take": 4,
+    "sources": [
+      "k~switch_004"
+    ]
+  },
+  "SW_UI_Insufficient_01.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.2,
+      0.65
+    ],
+    "take": 1,
+    "sources": [
+      "k~error_002"
+    ]
+  },
+  "SW_UI_Insufficient_02.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.2,
+      0.65
+    ],
+    "take": 2,
+    "sources": [
+      "k~error_003"
+    ]
+  },
+  "SW_UI_Insufficient_03.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.2,
+      0.65
+    ],
+    "take": 3,
+    "sources": [
+      "k~error_006"
+    ]
+  },
+  "SW_UI_Insufficient_04.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.2,
+      0.65
+    ],
+    "take": 4,
+    "sources": [
+      "k~error_008"
+    ]
+  },
+  "SW_UI_BigIncome_01.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.65,
+      1.7
+    ],
+    "take": 1,
+    "sources": [
+      "k~confirmation_001",
+      "k~glass_001"
+    ]
+  },
+  "SW_UI_BigIncome_02.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.65,
+      1.7
+    ],
+    "take": 2,
+    "sources": [
+      "k~confirmation_002",
+      "k~glass_002"
+    ]
+  },
+  "SW_UI_BigIncome_03.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.65,
+      1.7
+    ],
+    "take": 3,
+    "sources": [
+      "k~confirmation_003",
+      "k~glass_003"
+    ]
+  },
+  "SW_UI_BigIncome_04.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.65,
+      1.7
+    ],
+    "take": 4,
+    "sources": [
+      "k~confirmation_004",
+      "k~glass_006"
+    ]
+  },
+  "SW_UI_PassiveIncome_01.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.12,
+      0.5
+    ],
+    "take": 1,
+    "sources": [
+      "k~pluck_001"
+    ]
+  },
+  "SW_UI_PassiveIncome_02.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.12,
+      0.5
+    ],
+    "take": 2,
+    "sources": [
+      "k~pluck_002"
+    ]
+  },
+  "SW_UI_PassiveIncome_03.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.12,
+      0.5
+    ],
+    "take": 3,
+    "sources": [
+      "k~glass_004"
+    ]
+  },
+  "SW_UI_PassiveIncome_04.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.12,
+      0.5
+    ],
+    "take": 4,
+    "sources": [
+      "k~glass_005"
+    ]
+  },
+  "SW_UI_BuyVessel_01.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.4,
+      1.0
+    ],
+    "take": 1,
+    "sources": [
+      "k~open_001",
+      "k~confirmation_001"
+    ]
+  },
+  "SW_UI_BuyVessel_02.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.4,
+      1.0
+    ],
+    "take": 2,
+    "sources": [
+      "k~open_002",
+      "k~confirmation_002"
+    ]
+  },
+  "SW_UI_BuyVessel_03.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.4,
+      1.0
+    ],
+    "take": 3,
+    "sources": [
+      "k~open_003",
+      "k~confirmation_003"
+    ]
+  },
+  "SW_UI_BuyVessel_04.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.4,
+      1.0
+    ],
+    "take": 4,
+    "sources": [
+      "k~open_004",
+      "k~confirmation_004"
+    ]
+  },
+  "SW_UI_BuyCar_01.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.4,
+      1.0
+    ],
+    "take": 1,
+    "sources": [
+      "k~toggle_001",
+      "k~select_005"
+    ]
+  },
+  "SW_UI_BuyCar_02.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.4,
+      1.0
+    ],
+    "take": 2,
+    "sources": [
+      "k~toggle_002",
+      "k~select_006"
+    ]
+  },
+  "SW_UI_BuyCar_03.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.4,
+      1.0
+    ],
+    "take": 3,
+    "sources": [
+      "k~toggle_003",
+      "k~select_007"
+    ]
+  },
+  "SW_UI_BuyCar_04.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.4,
+      1.0
+    ],
+    "take": 4,
+    "sources": [
+      "k~toggle_004",
+      "k~select_008"
+    ]
+  },
+  "SW_UI_BuyStake_01.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.45,
+      1.1
+    ],
+    "take": 1,
+    "sources": [
+      "k~glass_001",
+      "k~confirmation_002"
+    ]
+  },
+  "SW_UI_BuyStake_02.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.45,
+      1.1
+    ],
+    "take": 2,
+    "sources": [
+      "k~glass_002",
+      "k~confirmation_003"
+    ]
+  },
+  "SW_UI_BuyStake_03.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.45,
+      1.1
+    ],
+    "take": 3,
+    "sources": [
+      "k~glass_003",
+      "k~confirmation_004"
+    ]
+  },
+  "SW_UI_BuyStake_04.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.45,
+      1.1
+    ],
+    "take": 4,
+    "sources": [
+      "k~glass_006",
+      "k~confirmation_001"
+    ]
+  },
+  "SW_UI_RouteStart_01.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.4,
+      1.2
+    ],
+    "take": 1,
+    "sources": [
+      "k~maximize_001",
+      "k~select_001"
+    ]
+  },
+  "SW_UI_RouteStart_02.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.4,
+      1.2
+    ],
+    "take": 2,
+    "sources": [
+      "k~maximize_003",
+      "k~select_003"
+    ]
+  },
+  "SW_UI_RouteStart_03.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.4,
+      1.2
+    ],
+    "take": 3,
+    "sources": [
+      "k~maximize_004",
+      "k~select_002"
+    ]
+  },
+  "SW_UI_RouteStart_04.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.4,
+      1.2
+    ],
+    "take": 4,
+    "sources": [
+      "k~maximize_006",
+      "k~select_004"
+    ]
+  },
+  "SW_UI_AuctionOpen_01.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.45,
+      1.3
+    ],
+    "take": 1,
+    "sources": [
+      "k~scratch_001",
+      "k~open_001"
+    ]
+  },
+  "SW_UI_AuctionOpen_02.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.45,
+      1.3
+    ],
+    "take": 2,
+    "sources": [
+      "k~scratch_002",
+      "k~open_002"
+    ]
+  },
+  "SW_UI_AuctionOpen_03.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.45,
+      1.3
+    ],
+    "take": 3,
+    "sources": [
+      "k~scratch_003",
+      "k~open_003"
+    ]
+  },
+  "SW_UI_AuctionOpen_04.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.45,
+      1.3
+    ],
+    "take": 4,
+    "sources": [
+      "k~scratch_004",
+      "k~open_004"
+    ]
+  },
+  "SW_UI_BlueprintRare_01.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.65,
+      1.7
+    ],
+    "take": 1,
+    "sources": [
+      "k~glass_003",
+      "k~maximize_005"
+    ]
+  },
+  "SW_UI_BlueprintRare_02.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.65,
+      1.7
+    ],
+    "take": 2,
+    "sources": [
+      "k~glass_004",
+      "k~maximize_007"
+    ]
+  },
+  "SW_UI_BlueprintRare_03.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.65,
+      1.7
+    ],
+    "take": 3,
+    "sources": [
+      "k~glass_005",
+      "k~maximize_008"
+    ]
+  },
+  "SW_UI_BlueprintRare_04.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.65,
+      1.7
+    ],
+    "take": 4,
+    "sources": [
+      "k~glass_006",
+      "k~maximize_009"
+    ]
+  },
+  "SW_UI_WorldEvent_01.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.4,
+      1.1
+    ],
+    "take": 1,
+    "sources": [
+      "k~question_001",
+      "k~select_005"
+    ]
+  },
+  "SW_UI_WorldEvent_02.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.4,
+      1.1
+    ],
+    "take": 2,
+    "sources": [
+      "k~question_002",
+      "k~select_006"
+    ]
+  },
+  "SW_UI_WorldEvent_03.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.4,
+      1.1
+    ],
+    "take": 3,
+    "sources": [
+      "k~question_003",
+      "k~select_007"
+    ]
+  },
+  "SW_UI_WorldEvent_04.wav": {
+    "category": "UI_Economy",
+    "kind": "OneShot",
+    "channels": 2,
+    "target": [
+      0.4,
+      1.1
+    ],
+    "take": 4,
+    "sources": [
+      "k~question_004",
+      "k~select_008"
+    ]
+  }
+}

@@ -2,6 +2,8 @@
 
 #if WITH_EDITOR
 #include "Engine/VolumeTexture.h"
+#include "Engine/StaticMesh.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "Misc/FileHelper.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpression.h"
@@ -35,6 +37,31 @@ bool UCoralMaterialAuthoring::ImportWaveVolume(UVolumeTexture* Texture, const FS
     Texture->AddressMode=TA_Wrap;
     Texture->PostEditChange();
     Texture->MarkPackageDirty();
+    return true;
+}
+
+bool UCoralMaterialAuthoring::BuildSkylineMesh(UStaticMesh* Mesh, const TArray<UMaterialInterface*>& Finishes, float DistanceFieldScale)
+{
+    if (!Mesh || !Mesh->GetBodySetup() || !Mesh->IsSourceModelValid(0) || Finishes.IsEmpty() ||
+        Finishes.Num()!=Mesh->GetStaticMaterials().Num() || Finishes.Contains(nullptr)) return false;
+    // Apply every slot in one build. A separate edit per material would regenerate
+    // the same building-sized distance field and Nanite fallback for each slot.
+    Mesh->Modify();
+    for (int32 I=0; I<Finishes.Num(); ++I) Mesh->GetStaticMaterials()[I].MaterialInterface=Finishes[I];
+    auto& Build=Mesh->GetSourceModel(0).BuildSettings;
+    Build.bUseFullPrecisionUVs=true;
+    Build.bUseHighPrecisionTangentBasis=true;
+    Build.MaxLumenMeshCards=32;
+    Build.DistanceFieldResolutionScale=DistanceFieldScale;
+    auto& Nanite=Mesh->GetNaniteSettings();
+    Nanite.bEnabled=true;
+    Nanite.bExplicitTangents=true;
+    Nanite.GenerateFallback=ENaniteGenerateFallback::Enabled;
+    Nanite.FallbackTarget=ENaniteFallbackTarget::PercentTriangles;
+    Nanite.FallbackPercentTriangles=1.f;
+    Mesh->GetBodySetup()->CollisionTraceFlag=CTF_UseComplexAsSimple;
+    Mesh->PostEditChange();
+    Mesh->MarkPackageDirty();
     return true;
 }
 

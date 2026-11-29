@@ -8,9 +8,11 @@
 namespace
 {
 constexpr int32 ClothSections=30, SmokeSections=40;
-constexpr double PassInterval = 27.;
+constexpr double PassInterval = 36., PassDuration=25.;
 constexpr double ClosestApproach = 12.;
-double FlightSpeed(bool Stunt) { return Stunt ? 49. : 39.; }
+constexpr double LoopBegin=8., LoopDuration=8.8, LoopRadius=43.;
+constexpr double FlightStationM=50.;
+double FlightSpeed(bool Stunt) { return Stunt ? UE_TWO_PI*LoopRadius/LoopDuration : 39.; }
 TArray<int32> StripIndices(int32 Sections)
 {
     TArray<int32> Indices;
@@ -49,15 +51,19 @@ void ASailingWeather::PrepareAircraft()
 
 FVector ASailingWeather::FlightPosition(double Age, bool Stunt) const
 {
-    FVector P=FlightOrigin+FlightAxis*((Age-ClosestApproach)*FlightSpeed(Stunt));
-    P.Z=FlightAltitude + 3.*FMath::Sin(Age*.15);
+    double Along=(Age-ClosestApproach)*FlightSpeed(Stunt);
+    double Lift=0.;
     if (Stunt)
     {
-        const double Phase=(Age-10.)/4.;
-        const double Pullup=FMath::Exp(-Phase*Phase);
-        P+=FlightAcross*(13.*FMath::Sin(Age*.23));
-        P.Z+=37.*Pullup;
+        const double Elapsed=FMath::Clamp(Age-LoopBegin,0.,LoopDuration);
+        const double Angle=UE_TWO_PI*Elapsed/LoopDuration;
+        Along=(Age-LoopBegin-Elapsed)*FlightSpeed(true)+LoopRadius*FMath::Sin(Angle);
+        Lift=LoopRadius*(1.-FMath::Cos(Angle));
     }
+    const double Station=FMath::Clamp(Along/FlightStationM+16.,0.,32.);
+    const int32 I=FMath::Min(31,FMath::FloorToInt(Station));
+    FVector P=FlightOrigin+FlightAxis*Along;
+    P.Z=FMath::Lerp(FlightHeights[I],FlightHeights[I+1],Station-I)+Lift+1.5*FMath::Sin(Age*.15);
     return P;
 }
 
@@ -96,10 +102,10 @@ void ASailingWeather::UpdateSmoke(double Age,const FVector& Eye)
     {
         const double U=double(I)/SmokeSections, Elapsed=FMath::Min(Age,7.5)*U;
         const double Birth=Age-Elapsed;
-        FVector P=FlightPosition(Birth,true)-FlightAxis*3.8;
+        const FVector Tangent=FlightPosition(Birth+.02,true)-FlightPosition(Birth-.02,true);
+        FVector P=FlightPosition(Birth,true)-Tangent.GetSafeNormal()*3.8;
         P+=FlightAcross*(Elapsed*(.84+.51*FMath::Sin(.85*Birth)));
         P.Z+=Elapsed*(.48+.33*FMath::Sin(1.7*Birth));
-        const FVector Tangent=FlightPosition(Birth+.02,true)-FlightPosition(Birth-.02,true);
         const FVector Width=FVector::CrossProduct(Tangent,Eye*.01-P).GetSafeNormal()*(.48+.34*Elapsed);
         SmokeVertices[2*I]=(P-Width)*100.;
         SmokeVertices[2*I+1]=(P+Width)*100.;
@@ -112,45 +118,71 @@ void ASailingWeather::UpdateAircraft(float Time, const FVector& Eye)
 {
     const int32 Pass=FMath::FloorToInt(Time/PassInterval);
     const double Age=Time-Pass*PassInterval;
-    const bool Stunt=Pass%4==1, Banner=Pass%4==0 || Pass%4==2;
-    if (Pass!=FlightNumber)
+    const bool Stunt=Pass%3==1, Banner=Pass%3==0;
+    if (Pass!=FlightNumber || FVector::DistSquared2D(Eye*.01,FlightOrigin)>FMath::Square(600.))
     {
         FlightNumber=Pass;
         auto* Player=GetWorld()->GetFirstPlayerController();
         FlightAcross=Player->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D();
         if (FlightAcross.IsNearlyZero()) FlightAcross=FVector::ForwardVector;
         FlightAxis=FVector::CrossProduct(FVector::UpVector,FlightAcross)*(Pass%2 ? -1. : 1.);
-        FlightOrigin=Eye*.01+FlightAcross*(Stunt ? 105. : 126.);
-        FlightAltitude=FMath::Max(48.,Eye.Z*.01+36.);
+        FlightOrigin=Eye*.01+FlightAcross*(Stunt ? 150. : 126.);
         FCollisionQueryParams Query(SCENE_QUERY_STAT(SailingFlightClearance),false,this);
-        for (int32 I=-6; I<=7; ++I)
+        for (int32 I=0; I<UE_ARRAY_COUNT(FlightHeights); ++I)
         {
-            const FVector P=(FlightOrigin+FlightAxis*(I*110.))*100.;
+            const FVector P=(FlightOrigin+FlightAxis*((I-16)*FlightStationM))*100.;
+            FlightHeights[I]=FMath::Max(30.,Eye.Z*.01+24.);
             FHitResult Ground;
-            if (GetWorld()->LineTraceSingleByChannel(Ground,FVector(P.X,P.Y,140000),FVector(P.X,P.Y,0),
-                ECC_WorldStatic,Query)) FlightAltitude=FMath::Max(FlightAltitude,Ground.ImpactPoint.Z*.01+(Banner?31.:24.));
+            if (GetWorld()->SweepSingleByChannel(Ground,FVector(P.X,P.Y,140000),FVector(P.X,P.Y,0),FQuat::Identity,
+                ECC_WorldStatic,FCollisionShape::MakeSphere(3000.),Query))
+                FlightHeights[I]=FMath::Max(FlightHeights[I],Ground.ImpactPoint.Z*.01+(Banner ? 34. : 20.));
         }
+        // Climb for a nearby roof, then descend again once the course is clear.
+        for (int32 I=1;I<UE_ARRAY_COUNT(FlightHeights);++I) FlightHeights[I]=FMath::Max(FlightHeights[I],FlightHeights[I-1]-15.);
+        for (int32 I=UE_ARRAY_COUNT(FlightHeights)-2;I>=0;--I) FlightHeights[I]=FMath::Max(FlightHeights[I],FlightHeights[I+1]-15.);
+        if (Stunt)
+            for (int32 I=0; I<UE_ARRAY_COUNT(StuntStations); ++I) StuntStations[I]=FlightPosition(.5*I,true);
     }
-    const bool Visible=Condition!=3 && Age<PassInterval-1.;
+    const bool Visible=Age<PassDuration;
     Floatplane->SetVisibility(Visible && !Stunt);
     StuntPlane->SetVisibility(Visible && Stunt);
     TowBanner->SetVisibility(Visible && Banner);
     DisplaySmoke->SetVisibility(Visible && Stunt);
+    PortWingLight->SetVisibility(Visible && NightWeight()>.12f);
+    StarboardWingLight->SetVisibility(Visible && NightWeight()>.12f);
     if (Visible)
     {
         auto* Plane=Stunt ? StuntPlane.Get() : Floatplane.Get();
         const FVector P=FlightPosition(Age,Stunt);
         const FVector Direction=FlightPosition(Age+.02,Stunt)-FlightPosition(Age-.02,Stunt);
-        FRotator Rotation=Direction.Rotation();
-        Rotation.Roll=Stunt ? -360.*FMath::SmoothStep(7.,13.,Age)-21.*FMath::Sin(Age*.23) : 4.*FMath::Sin(Age*.20);
-        Plane->SetWorldLocationAndRotation(P*100.,Rotation);
+        const FVector Wing=FVector::CrossProduct(FVector::UpVector,FlightAxis);
+        const FQuat Track=FRotationMatrix::MakeFromXY(Direction,Wing).ToQuat();
+        const double Bank=Stunt ? 360.*FMath::SmoothStep(17.,20.,Age) : 4.*FMath::Sin(Age*.20);
+        const FQuat Pose=Track*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(Bank));
+        Plane->SetWorldLocationAndRotation(P*100.,Pose);
+        if (Plane->GetStaticMesh() && PortWingLight->IsVisible())
+        {
+            const FVector Tip=Pose.RotateVector(FVector::RightVector)*Plane->GetStaticMesh()->GetBounds().BoxExtent.Y*.97;
+            PortWingLight->SetWorldLocation(P*100.-Tip);
+            StarboardWingLight->SetWorldLocation(P*100.+Tip);
+        }
         // Project the listener onto the flight path. Account for the climbing turn
         // as well as movement along the course since the plane appeared.
         const FVector ListenerM = Eye * .01;
         const double AbeamAge = ClosestApproach + FVector::DotProduct(ListenerM - FlightOrigin, FlightAxis) / FlightSpeed(Stunt);
-        const FVector Abeam = FlightPosition(AbeamAge, Stunt);
-        const FVector Velocity = (FlightPosition(AbeamAge + .02, Stunt) - FlightPosition(AbeamAge - .02, Stunt)) / .04;
-        const double ClosestAge = AbeamAge + FVector::DotProduct(ListenerM - Abeam, Velocity) / Velocity.SizeSquared();
+        double ClosestAge=AbeamAge;
+        if (Stunt)
+        {
+            // The flight path doubles back in the loop. Project onto each segment.
+            double Best=MAX_dbl;
+            for (int32 I=1; I<UE_ARRAY_COUNT(StuntStations); ++I)
+            {
+                const FVector A=StuntStations[I-1], AB=StuntStations[I]-A;
+                const double U=FMath::Clamp(FVector::DotProduct(ListenerM-A,AB)/FMath::Max(.01,AB.SizeSquared()),0.,1.);
+                const double D=FVector::DistSquared(ListenerM,A+U*AB);
+                if (D<Best) { Best=D;ClosestAge=(I-1+U)*.5; }
+            }
+        }
         LowAircraft = FAircraftSound{P * 100., Pass, float(Age - ClosestAge),
             float(FVector::Dist(ListenerM, FlightPosition(ClosestAge, Stunt)))};
         if (Banner) UpdateBanner(Age);

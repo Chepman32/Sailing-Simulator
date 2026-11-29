@@ -1,0 +1,1570 @@
+{
+  "groups": {
+    "Walk": [
+      "02_01",
+      "07_01",
+      "08_04",
+      "09_01",
+      "16_15",
+      "26_01",
+      "27_01",
+      "29_01",
+      "32_01",
+      "35_01",
+      "35_16",
+      "38_01",
+      "39_07",
+      "43_01",
+      "45_01",
+      "46_01",
+      "49_01",
+      "55_04",
+      "81_03",
+      "91_10",
+      "91_17",
+      "91_20",
+      "91_22",
+      "91_23",
+      "91_29",
+      "91_31",
+      "91_34",
+      "111_34",
+      "113_25",
+      "114_13",
+      "120_20",
+      "133_21",
+      "136_20",
+      "136_22",
+      "137_29",
+      "139_28",
+      "141_19",
+      "143_32",
+      "144_33"
+    ],
+    "Wait": [
+      "40_10",
+      "40_11",
+      "77_01",
+      "77_02",
+      "77_04",
+      "77_21",
+      "111_28",
+      "111_32",
+      "113_21",
+      "113_23",
+      "137_19",
+      "137_23",
+      "137_28",
+      "137_32",
+      "137_41",
+      "140_06",
+      "140_07",
+      "141_13",
+      "141_20",
+      "143_30",
+      "79_28",
+      "79_84",
+      "80_22",
+      "83_22"
+    ],
+    "Converse": [
+      "138_06",
+      "138_07",
+      "138_08",
+      "138_09",
+      "138_10",
+      "138_11",
+      "138_12",
+      "138_13",
+      "138_14",
+      "138_15",
+      "138_16",
+      "138_17",
+      "138_18",
+      "138_19",
+      "138_20",
+      "138_21",
+      "138_22",
+      "138_23",
+      "138_24",
+      "138_25",
+      "138_26",
+      "138_27",
+      "138_28",
+      "138_29",
+      "138_30",
+      "18_08",
+      "19_08",
+      "18_09",
+      "19_09",
+      "80_14",
+      "111_25",
+      "113_16",
+      "141_21",
+      "79_70",
+      "80_44"
+    ],
+    "Welcome": [
+      "111_37",
+      "113_27",
+      "141_16",
+      "143_25",
+      "13_26",
+      "13_27",
+      "13_28",
+      "14_24",
+      "14_25",
+      "14_26",
+      "18_01",
+      "18_02",
+      "19_01",
+      "19_02",
+      "79_06",
+      "80_01",
+      "80_73",
+      "141_23",
+      "79_69",
+      "80_43",
+      "13_14",
+      "14_17",
+      "141_21"
+    ],
+    "Workshop": [
+      "62_01",
+      "62_02",
+      "62_03",
+      "62_04",
+      "62_05",
+      "62_06",
+      "62_07",
+      "62_08",
+      "62_09",
+      "62_10",
+      "62_11",
+      "62_18",
+      "62_19",
+      "62_20",
+      "62_21",
+      "62_23",
+      "62_24",
+      "62_25",
+      "13_20",
+      "13_21",
+      "14_10",
+      "14_11",
+      "79_20",
+      "79_25",
+      "79_43",
+      "79_44",
+      "79_55",
+      "80_07",
+      "80_19",
+      "80_50",
+      "80_61",
+      "80_69",
+      "143_26",
+      "143_27",
+      "143_28"
+    ],
+    "Counter": [
+      "79_16",
+      "80_06",
+      "79_36",
+      "79_37",
+      "79_80",
+      "79_85",
+      "80_25",
+      "80_26",
+      "80_27",
+      "80_31",
+      "79_39",
+      "79_41",
+      "79_13",
+      "80_16",
+      "79_09",
+      "80_32",
+      "79_31",
+      "79_32",
+      "79_38",
+      "80_40",
+      "62_18",
+      "62_19",
+      "80_08",
+      "111_17",
+      "111_18",
+      "144_22",
+      "144_23",
+      "144_24",
+      "144_25",
+      "15_06",
+      "15_07",
+      "79_40"
+    ],
+    "Dance": [
+      "60_01",
+      "60_02",
+      "60_03",
+      "60_04",
+      "60_05",
+      "60_06",
+      "60_07",
+      "60_08",
+      "60_09",
+      "60_10",
+      "60_11",
+      "60_12",
+      "60_13",
+      "60_14",
+      "60_15",
+      "61_01",
+      "61_02",
+      "61_03",
+      "61_04",
+      "61_05",
+      "61_06",
+      "61_07",
+      "61_08",
+      "61_09",
+      "61_10",
+      "61_11",
+      "61_12",
+      "61_13",
+      "61_14",
+      "61_15",
+      "55_01",
+      "55_02",
+      "20_01",
+      "21_01",
+      "18_15",
+      "19_15"
+    ]
+  },
+  "sources": {
+    "02_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/002/02_01.bvh",
+      "git_blob": "5c5661c84c581711d3daa69d87c25b6a92ec4342",
+      "size": 260091,
+      "description": "walk"
+    },
+    "07_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/007/07_01.bvh",
+      "git_blob": "0e50b7db19c7ea0bf2cd3df942f82642b9b22ebc",
+      "size": 241649,
+      "description": "walk"
+    },
+    "08_04": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/008/08_04.bvh",
+      "git_blob": "02e37a6f2618534c68729ea5892767ef319ad0de",
+      "size": 366587,
+      "description": "slow walk"
+    },
+    "09_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/009/09_01.bvh",
+      "git_blob": "3b3a6e279754eaa9b885df60e3d184474d7bc301",
+      "size": 116013,
+      "description": "run"
+    },
+    "111_17": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/111/111_17.bvh",
+      "git_blob": "ec7b8f013d4e937b4311067153ebe21f6faea370",
+      "size": 433552,
+      "description": "Pick up"
+    },
+    "111_18": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/111/111_18.bvh",
+      "git_blob": "20d20813fb792fbd852c839ae0c2bb371427581d",
+      "size": 417335,
+      "description": "Pick up"
+    },
+    "111_25": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/111/111_25.bvh",
+      "git_blob": "bc09d5a329749216406c2e314c8aabbf37d54ce9",
+      "size": 221822,
+      "description": "Shrug"
+    },
+    "111_28": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/111/111_28.bvh",
+      "git_blob": "e97661ce41c0300473125ae45afdd2e95aeaebb6",
+      "size": 1457989,
+      "description": "Standing still"
+    },
+    "111_32": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/111/111_32.bvh",
+      "git_blob": "a2dca3c25cc36ced05b6a1e607651ca90c40d951",
+      "size": 566874,
+      "description": "Stretch and yawn"
+    },
+    "111_34": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/111/111_34.bvh",
+      "git_blob": "a7962e9ea048e8328afc380adc3fd9e397e67b87",
+      "size": 1394976,
+      "description": "Walk"
+    },
+    "111_37": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/111/111_37.bvh",
+      "git_blob": "0dda8e650e366f33851f4130f7f5e8bf575dc828",
+      "size": 245301,
+      "description": "Wave"
+    },
+    "113_16": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/113/113_16.bvh",
+      "git_blob": "58b5c11cdc9257ea8f4ef9e44713a2483032f771",
+      "size": 534103,
+      "description": "Shrug"
+    },
+    "113_21": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/113/113_21.bvh",
+      "git_blob": "62a4e511571fdf19644664a80d080345b2bbbb00",
+      "size": 1040156,
+      "description": "Standing Still"
+    },
+    "113_23": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/113/113_23.bvh",
+      "git_blob": "67b2f0f415a1acae3f33e1a9013ecaf864b0f0a5",
+      "size": 772806,
+      "description": "Stretch and yawn"
+    },
+    "113_25": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/113/113_25.bvh",
+      "git_blob": "8017642530771850dad707fb1504dc8602d5297b",
+      "size": 527616,
+      "description": "Walk"
+    },
+    "113_27": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/113/113_27.bvh",
+      "git_blob": "d7da64e67e4cfbfbcae75d2a047fe6a6715c1c06",
+      "size": 273941,
+      "description": "Wave"
+    },
+    "114_13": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/114/114_13.bvh",
+      "git_blob": "7900dbc57937e1b1e86a242e7f4e5ce074efb312",
+      "size": 2388074,
+      "description": "Walk"
+    },
+    "120_20": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/120/120_20.bvh",
+      "git_blob": "4a1d9fc68fd6d536157f0f461d3ba9e398a07559",
+      "size": 8021571,
+      "description": "Walk"
+    },
+    "133_21": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/133/133_21.bvh",
+      "git_blob": "0c93ea3a0347775b67190e110f9a9efc0d7d0f48",
+      "size": 594867,
+      "description": "Walk"
+    },
+    "136_20": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/136/136_20.bvh",
+      "git_blob": "98fc8ec39a4f7e102e40dcb9b4fcd7549e09983b",
+      "size": 744801,
+      "description": "Normal Walk"
+    },
+    "136_22": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/136/136_22.bvh",
+      "git_blob": "3328a70a74ffed5fa4feed717f51e21937be9d24",
+      "size": 630786,
+      "description": "Normal Walk"
+    },
+    "137_19": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/137/137_19.bvh",
+      "git_blob": "1aa969e62d0c2db3b69c6c5ddea1d2a87a3c15cc",
+      "size": 4023601,
+      "description": "Gangly Teen Wait"
+    },
+    "137_23": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/137/137_23.bvh",
+      "git_blob": "3e2716006368c4dc275ff0480d2e67041e353a78",
+      "size": 3444528,
+      "description": "Graceful Lady Wait"
+    },
+    "137_28": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/137/137_28.bvh",
+      "git_blob": "1b4126cd63afc1e68fd979c0048a31cf4991902e",
+      "size": 2791961,
+      "description": "Normal Wait"
+    },
+    "137_29": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/137/137_29.bvh",
+      "git_blob": "ddb604c471335a892065a686ad4338a8ea16154e",
+      "size": 847862,
+      "description": "Normal Walk"
+    },
+    "137_32": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/137/137_32.bvh",
+      "git_blob": "bf17007dcec08e3cf17421c12f23cd6f5bbde655",
+      "size": 3810827,
+      "description": "Old Man Wait"
+    },
+    "137_41": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/137/137_41.bvh",
+      "git_blob": "1b1aed447c454c53bbd5d229ab57d6e0f630a377",
+      "size": 3904209,
+      "description": "Strong Man Wait"
+    },
+    "138_06": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_06.bvh",
+      "git_blob": "b9f43a0cba185067097dcae935a409eaa10a9a96",
+      "size": 304125,
+      "description": "Marching"
+    },
+    "138_07": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_07.bvh",
+      "git_blob": "a177d4186780f657975692d3dae7a6c2e1b48812",
+      "size": 294343,
+      "description": "Marching"
+    },
+    "138_08": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_08.bvh",
+      "git_blob": "a385f634e19c628aef3b819e75a3a5418d004b86",
+      "size": 307029,
+      "description": "Marching"
+    },
+    "138_09": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_09.bvh",
+      "git_blob": "55a675bbf83f5bc9cf521fffc0fe161ab9ed1d9b",
+      "size": 326607,
+      "description": "Marching"
+    },
+    "138_10": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_10.bvh",
+      "git_blob": "b95b14801b19a565b541d4653213421f24a06950",
+      "size": 333426,
+      "description": "Marching"
+    },
+    "138_11": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_11.bvh",
+      "git_blob": "554e2871c601f959b944de934d0f609f83a91d7f",
+      "size": 337945,
+      "description": "Story"
+    },
+    "138_12": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_12.bvh",
+      "git_blob": "4821263c1cbb1b09b3099ac85310d5fe7e40cca5",
+      "size": 248412,
+      "description": "Story"
+    },
+    "138_13": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_13.bvh",
+      "git_blob": "d4e3d00a14e4bf8892608cc442e92e08e94749a9",
+      "size": 332618,
+      "description": "Story"
+    },
+    "138_14": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_14.bvh",
+      "git_blob": "ec670b018ad58cda08b52c163243abc4a77af81b",
+      "size": 324737,
+      "description": "Story"
+    },
+    "138_15": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_15.bvh",
+      "git_blob": "01d1135033681d9453c2302d25d490a25e59f9bc",
+      "size": 316662,
+      "description": "Story"
+    },
+    "138_16": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_16.bvh",
+      "git_blob": "cb1e9c0e5a206eb384be19d0f69b81e959a75ee4",
+      "size": 327700,
+      "description": "Story"
+    },
+    "138_17": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_17.bvh",
+      "git_blob": "b13e31d183c0776e926c8a99f70cdbddafe1a22b",
+      "size": 334876,
+      "description": "Story"
+    },
+    "138_18": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_18.bvh",
+      "git_blob": "5753361f633116b26feede3c0091461e82912076",
+      "size": 296261,
+      "description": "Story"
+    },
+    "138_19": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_19.bvh",
+      "git_blob": "30a385284a6e54916e37caf16b1bc08eb71b29ae",
+      "size": 351053,
+      "description": "Story"
+    },
+    "138_20": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_20.bvh",
+      "git_blob": "367604d00afe4ee690d1d1ca43b52305cdf8bcfe",
+      "size": 343985,
+      "description": "Story"
+    },
+    "138_21": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_21.bvh",
+      "git_blob": "b194c756987c4c344df20ef651c2d7bfe32faf53",
+      "size": 301984,
+      "description": "Story"
+    },
+    "138_22": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_22.bvh",
+      "git_blob": "40e636f20831b1982d4494585a4bf6e9d05cb20f",
+      "size": 295638,
+      "description": "Story"
+    },
+    "138_23": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_23.bvh",
+      "git_blob": "fdac7d2077355d9ffd95e301ce83c7b8bd7d72b9",
+      "size": 350628,
+      "description": "Story"
+    },
+    "138_24": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_24.bvh",
+      "git_blob": "706d6cc504c978f896f019090cfe20b992dfe7f8",
+      "size": 385479,
+      "description": "Story"
+    },
+    "138_25": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_25.bvh",
+      "git_blob": "628741664199fb17c7bc8987ed22e02249e81640",
+      "size": 273825,
+      "description": "Story"
+    },
+    "138_26": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_26.bvh",
+      "git_blob": "4a9b90810fbead65d18320364a24e0b70cf46f47",
+      "size": 718809,
+      "description": "Story"
+    },
+    "138_27": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_27.bvh",
+      "git_blob": "194e01846f8d56f7fc4d6373346f049464312d52",
+      "size": 712679,
+      "description": "Story"
+    },
+    "138_28": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_28.bvh",
+      "git_blob": "292ce4e8d293c60542897a899035b2ad931f6749",
+      "size": 726225,
+      "description": "Story"
+    },
+    "138_29": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_29.bvh",
+      "git_blob": "14b5f387bbf25a635907dae806375a30e524acba",
+      "size": 622266,
+      "description": "Story"
+    },
+    "138_30": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/138/138_30.bvh",
+      "git_blob": "70feb3b34d5965192dc0ec5e12ede044ea6e0013",
+      "size": 825489,
+      "description": "Story"
+    },
+    "139_28": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/139/139_28.bvh",
+      "git_blob": "ce8f40acfdd30d6dc72a79b2a4640529670b5f80",
+      "size": 2235587,
+      "description": "Walking"
+    },
+    "13_14": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/013/13_14.bvh",
+      "git_blob": "b2545999d8f8d3b219dacf4a05695fbfc8403082",
+      "size": 1824950,
+      "description": "laugh"
+    },
+    "13_20": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/013/13_20.bvh",
+      "git_blob": "259b6407182f3826b90cf032c9a83c8d3213c3f7",
+      "size": 4303940,
+      "description": "wash windows"
+    },
+    "13_21": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/013/13_21.bvh",
+      "git_blob": "dc7bdf258a188f6a208643cd24476b7e71e62a72",
+      "size": 4079681,
+      "description": "wash windows"
+    },
+    "13_26": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/013/13_26.bvh",
+      "git_blob": "aa94f23e83149cfb9a7779c68c31bd4e1ba2aa42",
+      "size": 2288964,
+      "description": "direct traffic, wave"
+    },
+    "13_27": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/013/13_27.bvh",
+      "git_blob": "d2f676d309bc023dd48ec5f21571858cf854dd42",
+      "size": 3154179,
+      "description": "direct traffic, wave, point"
+    },
+    "13_28": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/013/13_28.bvh",
+      "git_blob": "eb3d89158d732de506ca53f10815eadbf4803d43",
+      "size": 3116413,
+      "description": "direct traffic, wave, point"
+    },
+    "140_06": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/140/140_06.bvh",
+      "git_blob": "f909e64c077a85d7a1dfb1da2ef0bd2603878673",
+      "size": 2692800,
+      "description": "Idle"
+    },
+    "140_07": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/140/140_07.bvh",
+      "git_blob": "83e973b43b5b264f336e5e34116f141640f341dc",
+      "size": 933574,
+      "description": "Idle"
+    },
+    "141_13": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/141/141_13.bvh",
+      "git_blob": "23fa6e018d71d807f5da54f651a6f88d760be652",
+      "size": 285256,
+      "description": "Stretch and Yawn"
+    },
+    "141_16": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/141/141_16.bvh",
+      "git_blob": "563994f01a67dc83a5137b23378074fd8fa35203",
+      "size": 233582,
+      "description": "Wave Hello"
+    },
+    "141_19": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/141/141_19.bvh",
+      "git_blob": "5fd7970f9f9fef1bab8d0e74ad9c02da527d643b",
+      "size": 912115,
+      "description": "Walk"
+    },
+    "141_20": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/141/141_20.bvh",
+      "git_blob": "4d8bcce75c32561e3761976b92e2283886a03ff2",
+      "size": 584838,
+      "description": "Waiting"
+    },
+    "141_21": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/141/141_21.bvh",
+      "git_blob": "eb16ef136f78d89af1df4c1adb45ca5c2feb4011",
+      "size": 209386,
+      "description": "Shrug"
+    },
+    "141_23": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/141/141_23.bvh",
+      "git_blob": "b1594a311f0d6e90c2152b3eed140246fea35dd5",
+      "size": 199576,
+      "description": "Shake Hands"
+    },
+    "143_25": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/143/143_25.bvh",
+      "git_blob": "9bcef262eb3e1b3e64ca3656d0aa973833701271",
+      "size": 498197,
+      "description": "Waving"
+    },
+    "143_26": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/143/143_26.bvh",
+      "git_blob": "38f57dd429ea22a1dc20d4491852ef2bfa824813",
+      "size": 479907,
+      "description": "Washing Window"
+    },
+    "143_27": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/143/143_27.bvh",
+      "git_blob": "3b3fe93353c5e12e4763e707fa981eb82ad9a513",
+      "size": 530522,
+      "description": "Washing Window"
+    },
+    "143_28": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/143/143_28.bvh",
+      "git_blob": "93ffa05dac2bda37e3e12fb03a4e479bf9e4b0ea",
+      "size": 490607,
+      "description": "Sweeping, Push Broom"
+    },
+    "143_30": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/143/143_30.bvh",
+      "git_blob": "a77ec253b1adf1ccd04a1268698ebd4656e7113e",
+      "size": 282474,
+      "description": "Stretch And Yawn"
+    },
+    "143_32": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/143/143_32.bvh",
+      "git_blob": "91869ef2d9e464abd5e77e8cbc834e190d06625a",
+      "size": 588420,
+      "description": "Walk"
+    },
+    "144_22": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/144/144_22.bvh",
+      "git_blob": "87e207c42af136870d680f7c7829ae13096cd6c8",
+      "size": 2517225,
+      "description": "Reach_Left001"
+    },
+    "144_23": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/144/144_23.bvh",
+      "git_blob": "e16593e6e4b05c4c15204c3081a41ea61ecb3af3",
+      "size": 2571264,
+      "description": "Reach_Left002"
+    },
+    "144_24": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/144/144_24.bvh",
+      "git_blob": "8fcf0add6009c5854bbef85dc9063029cf4e3583",
+      "size": 3538695,
+      "description": "Reach_Right"
+    },
+    "144_25": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/144/144_25.bvh",
+      "git_blob": "87d22d2539a883dac55972ebbe9c0acf8fceb69e",
+      "size": 2505722,
+      "description": "Reach_Right001"
+    },
+    "144_33": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/144/144_33.bvh",
+      "git_blob": "c0c6be479b5a8e8db358569970fccc13d9052fc0",
+      "size": 3773531,
+      "description": "Walking"
+    },
+    "14_10": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/014/14_10.bvh",
+      "git_blob": "971789f392dc64e49fb20f24a59804b589353a5d",
+      "size": 3208324,
+      "description": "wash windows"
+    },
+    "14_11": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/014/14_11.bvh",
+      "git_blob": "41502a5972539efaaeca2fd2fbc1f55a3ba44fc8",
+      "size": 3201565,
+      "description": "wash windows"
+    },
+    "14_17": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/014/14_17.bvh",
+      "git_blob": "a4b3d3db811b108e095096f8a67e9bcd172c199f",
+      "size": 1886638,
+      "description": "laugh"
+    },
+    "14_24": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/014/14_24.bvh",
+      "git_blob": "cc837fe86f60994ac0fc2009c9cd9228301e6461",
+      "size": 2793234,
+      "description": "direct traffic, wave, point"
+    },
+    "14_25": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/014/14_25.bvh",
+      "git_blob": "aa6d015d5cf3f97250f17a04c20d08f2efd3b9c3",
+      "size": 3354874,
+      "description": "direct traffic, wave, point"
+    },
+    "14_26": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/014/14_26.bvh",
+      "git_blob": "e7debf55cb72ae977d394c285573f9b9715b0fae",
+      "size": 3580556,
+      "description": "direct traffic, wave, point"
+    },
+    "15_06": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/015/15_06.bvh",
+      "git_blob": "aa69ad5baaa9daf0967e8fa4bcf758a51e0f7423",
+      "size": 2718191,
+      "description": "lean forward, reach for"
+    },
+    "15_07": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/015/15_07.bvh",
+      "git_blob": "b456970881f9f2eabc69e3f429d16a0f56948461",
+      "size": 4149336,
+      "description": "lean forward, tiptoe, reach for"
+    },
+    "16_15": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/016/16_15.bvh",
+      "git_blob": "0aa1902dd1e803cefc1ca09afaff7164931c43d9",
+      "size": 354103,
+      "description": "walk"
+    },
+    "18_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/018/18_01.bvh",
+      "git_blob": "40a0ccc897c7dc68b83a4d718a107a485cf140bd",
+      "size": 233521,
+      "description": "walk, shake hands (2 subjects - subject A)"
+    },
+    "18_02": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/018/18_02.bvh",
+      "git_blob": "752eb74133c27120677921a9ed08d68cbd1c0d3d",
+      "size": 231506,
+      "description": "walk, shake hands (2 subjects - subject A)"
+    },
+    "18_08": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/018/18_08.bvh",
+      "git_blob": "aa623da51aaa15ce87e9b76ec6342ac404eff4b6",
+      "size": 1567012,
+      "description": "conversation - explain with hand gestures (2 subjects - subject A)"
+    },
+    "18_09": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/018/18_09.bvh",
+      "git_blob": "b4b6e7f9d2f8d539f04bc3164eea4771bea17112",
+      "size": 179537,
+      "description": "conversation - explain with hand gestures, walk (2 subjects - subject A)"
+    },
+    "18_15": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/018/18_15.bvh",
+      "git_blob": "b87e41152f4d18f61b70c4fad467c8bb2ed33a5e",
+      "size": 1167238,
+      "description": "chicken dance (2 subjects - subject A)"
+    },
+    "19_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/019/19_01.bvh",
+      "git_blob": "271c32823ba18ec68eeccf904abcbd8300c434db",
+      "size": 230982,
+      "description": "walk, shake hands (2 subjects - subject B)"
+    },
+    "19_02": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/019/19_02.bvh",
+      "git_blob": "7728909ab3e8de0237e02513ba6024d7d73cce74",
+      "size": 230369,
+      "description": "walk, shake hands (2 subjects - subject B)"
+    },
+    "19_08": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/019/19_08.bvh",
+      "git_blob": "7dc042b8eb0f5648c3b942c87a949edd08639365",
+      "size": 1561412,
+      "description": "conversation - explain with hand gestures (2 subjects - subject B)"
+    },
+    "19_09": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/019/19_09.bvh",
+      "git_blob": "dd617cf2de05f4f7169bc220964557471d287905",
+      "size": 179232,
+      "description": "conversation - explain with hand gestures, walk (2 subjects - subject B)"
+    },
+    "19_15": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/019/19_15.bvh",
+      "git_blob": "db79eb959665ee8bffad0595e5fbe809b6bf3c90",
+      "size": 1168353,
+      "description": "chicken dance (2 subjects - subject B)"
+    },
+    "20_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/020/20_01.bvh",
+      "git_blob": "955b90a157f563d3235fe9c4e4cce152e08830ee",
+      "size": 975030,
+      "description": "chicken dance (2 subjects - subject A)"
+    },
+    "21_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/021/21_01.bvh",
+      "git_blob": "8a072164ae75cf95fab842e38e4e703cea7f5cc2",
+      "size": 974264,
+      "description": "chicken dance (2 subjects - subject B)"
+    },
+    "26_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/026/26_01.bvh",
+      "git_blob": "c0f404eb7fd891f1551a19b41bbda13aa182436d",
+      "size": 631083,
+      "description": "walk"
+    },
+    "27_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/027/27_01.bvh",
+      "git_blob": "87dfc4902feec732b2aa209c1d2b04b4c7b3c6cf",
+      "size": 774301,
+      "description": "walk"
+    },
+    "29_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/029/29_01.bvh",
+      "git_blob": "0fbe1e039e7a37a0f7b9bb1a1a7eaa38eda63641",
+      "size": 988747,
+      "description": "walk"
+    },
+    "32_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/032/32_01.bvh",
+      "git_blob": "e00c78c206e07c70f7c48c999a58f87e19402ba5",
+      "size": 368070,
+      "description": "walk"
+    },
+    "35_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/035/35_01.bvh",
+      "git_blob": "69a4da6da3f96a7ebfd348c931d0bf576f7ac427",
+      "size": 270282,
+      "description": "walk"
+    },
+    "35_16": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/035/35_16.bvh",
+      "git_blob": "a7816dbdb9299d6344a2ce6a45cbcf11c13464c6",
+      "size": 333269,
+      "description": "walk"
+    },
+    "38_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/038/38_01.bvh",
+      "git_blob": "72f66a2f04b60020ce4eb27c31f54c602536a6de",
+      "size": 268864,
+      "description": "walk"
+    },
+    "39_07": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/039/39_07.bvh",
+      "git_blob": "26002f998c368878fd6146255f944e4a0d1bf092",
+      "size": 281236,
+      "description": "walk"
+    },
+    "40_10": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/040/40_10.bvh",
+      "git_blob": "b5dde0a7f9e742422081734d9c006113ab56ccea",
+      "size": 4668859,
+      "description": "wait for bus"
+    },
+    "40_11": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/040/40_11.bvh",
+      "git_blob": "be5abd4c05225ac3313ef29ba51df1c725a85d5a",
+      "size": 4521687,
+      "description": "wait for bus"
+    },
+    "43_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/043/43_01.bvh",
+      "git_blob": "4b12a6dfcb496ef95fd724ddaa1dc94dbb17edcd",
+      "size": 318205,
+      "description": "walk"
+    },
+    "45_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/045/45_01.bvh",
+      "git_blob": "f6be7b2d5fbb8dfdc048e7ebd587691d764b074c",
+      "size": 349723,
+      "description": "walk"
+    },
+    "46_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/046/46_01.bvh",
+      "git_blob": "2af45af7170fbab2ef00301de57d3180d73b9229",
+      "size": 471530,
+      "description": "walk"
+    },
+    "49_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/049/49_01.bvh",
+      "git_blob": "c19560b4554095bcf73afdcf8eacbad8eb7bf1c1",
+      "size": 494610,
+      "description": "walk"
+    },
+    "55_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/055/55_01.bvh",
+      "git_blob": "f07941862552c8f50d7765e7d1451ffdb72d2a75",
+      "size": 1372222,
+      "description": "dance, whirl"
+    },
+    "55_02": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/055/55_02.bvh",
+      "git_blob": "4872180d44a5b79b8639a76d577297ef2ddd068f",
+      "size": 1657751,
+      "description": "lambada dance"
+    },
+    "55_04": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/055/55_04.bvh",
+      "git_blob": "81e5b5f4c87a2e05b42e7f1a21c698996aae9253",
+      "size": 398933,
+      "description": "walk"
+    },
+    "60_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/060/60_01.bvh",
+      "git_blob": "021cdc89bcf432ad4d8a35262136eba9ac5ed75b",
+      "size": 1708036,
+      "description": "salsa dance"
+    },
+    "60_02": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/060/60_02.bvh",
+      "git_blob": "09a48a55665c2f1f0ee592a601441c13ade6fd24",
+      "size": 1598180,
+      "description": "salsa dance"
+    },
+    "60_03": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/060/60_03.bvh",
+      "git_blob": "868dd66c3a6ccd71560403297929e859c2721714",
+      "size": 1398086,
+      "description": "salsa dance"
+    },
+    "60_04": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/060/60_04.bvh",
+      "git_blob": "83bc0ab34299ffbd14d09a2bfbb1879387796f05",
+      "size": 1419854,
+      "description": "salsa dance"
+    },
+    "60_05": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/060/60_05.bvh",
+      "git_blob": "c6e4c646b42eb31ef619932f31919ffe622f4b5e",
+      "size": 1275099,
+      "description": "salsa dance"
+    },
+    "60_06": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/060/60_06.bvh",
+      "git_blob": "25707691c75e9c018d338a78ae901f5520c0f355",
+      "size": 1356884,
+      "description": "salsa dance"
+    },
+    "60_07": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/060/60_07.bvh",
+      "git_blob": "06323624ecf455d71759b6389e1eeecf7dc7e5ac",
+      "size": 1581873,
+      "description": "salsa dance"
+    },
+    "60_08": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/060/60_08.bvh",
+      "git_blob": "f07881470b694b01df58b86a1f866616efefd596",
+      "size": 2613070,
+      "description": "salsa dance"
+    },
+    "60_09": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/060/60_09.bvh",
+      "git_blob": "c96156970f444efd23da6a9dfa437ea0ed5281ca",
+      "size": 1968095,
+      "description": "salsa dance"
+    },
+    "60_10": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/060/60_10.bvh",
+      "git_blob": "65922f57161e24876a6a18ba9d226e619f187965",
+      "size": 910408,
+      "description": "salsa dance"
+    },
+    "60_11": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/060/60_11.bvh",
+      "git_blob": "4882191fad05f607716f2523f1da2c9b37cec677",
+      "size": 1605749,
+      "description": "salsa dance"
+    },
+    "60_12": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/060/60_12.bvh",
+      "git_blob": "1fd4d2d7cd7036d2bb0ef5fde4222f2cdd59c369",
+      "size": 1284827,
+      "description": "salsa dance"
+    },
+    "60_13": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/060/60_13.bvh",
+      "git_blob": "a5bf653a481cc4306181b60ccd62ee5dad66e669",
+      "size": 1730267,
+      "description": "salsa dance"
+    },
+    "60_14": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/060/60_14.bvh",
+      "git_blob": "af0694305122f03d7ef7ebea09b89ea254dd0661",
+      "size": 1484193,
+      "description": "salsa dance"
+    },
+    "60_15": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/060/60_15.bvh",
+      "git_blob": "dd7a2ce79b85caa891a0577b30f6e78472900804",
+      "size": 1627969,
+      "description": "salsa dance"
+    },
+    "61_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/061/61_01.bvh",
+      "git_blob": "cc1e00f0a46874ff3a558d680716b2938a1588c2",
+      "size": 1708520,
+      "description": "salsa dance"
+    },
+    "61_02": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/061/61_02.bvh",
+      "git_blob": "6b89deee20d1e4fa106a5cf3c9edcdb69c29dd8d",
+      "size": 1600292,
+      "description": "salsa dance"
+    },
+    "61_03": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/061/61_03.bvh",
+      "git_blob": "6c14f198fcafac4cf679c388ccb06a5abc808ce8",
+      "size": 1391416,
+      "description": "salsa dance"
+    },
+    "61_04": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/061/61_04.bvh",
+      "git_blob": "eda8d938ff087efb54c33f5f54725a81f9906157",
+      "size": 1423623,
+      "description": "salsa dance"
+    },
+    "61_05": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/061/61_05.bvh",
+      "git_blob": "15b4a3d5ba44af0b5f256acc942fe4f93cf33b8a",
+      "size": 1279658,
+      "description": "salsa dance"
+    },
+    "61_06": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/061/61_06.bvh",
+      "git_blob": "456b3d4005c4fa1ae64fa398f92183a7544c0140",
+      "size": 1354771,
+      "description": "salsa dance"
+    },
+    "61_07": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/061/61_07.bvh",
+      "git_blob": "486abdcaf63e15359f3cdc0885501ab9af27b483",
+      "size": 1581632,
+      "description": "salsa dance"
+    },
+    "61_08": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/061/61_08.bvh",
+      "git_blob": "8d0d408aa2a2c3910299b668592a9dd85b85b7a8",
+      "size": 2616929,
+      "description": "salsa dance"
+    },
+    "61_09": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/061/61_09.bvh",
+      "git_blob": "961686a590f70b3e61b50590e1d7c49fce5e49e8",
+      "size": 1977104,
+      "description": "salsa dance"
+    },
+    "61_10": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/061/61_10.bvh",
+      "git_blob": "a665329514bd03dea6155616283b086d8b3e460c",
+      "size": 917938,
+      "description": "salsa dance"
+    },
+    "61_11": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/061/61_11.bvh",
+      "git_blob": "6df59de0fa2181204408789cbc694b8fb54182e6",
+      "size": 1618951,
+      "description": "salsa dance"
+    },
+    "61_12": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/061/61_12.bvh",
+      "git_blob": "0318754aff2c4fb74f358d34d48ae89bb776736b",
+      "size": 1287993,
+      "description": "salsa dance"
+    },
+    "61_13": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/061/61_13.bvh",
+      "git_blob": "f745f716c04fd5b43e8397afda489d7ff888a866",
+      "size": 1728063,
+      "description": "salsa dance"
+    },
+    "61_14": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/061/61_14.bvh",
+      "git_blob": "77ac21ac0fe5b3bc50ea3ab26d253aa93be8607d",
+      "size": 1486430,
+      "description": "salsa dance"
+    },
+    "61_15": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/061/61_15.bvh",
+      "git_blob": "00beddb6ea6a8fc5b8a61585ab3d7d3d5738d377",
+      "size": 1628290,
+      "description": "salsa dance"
+    },
+    "62_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/062/62_01.bvh",
+      "git_blob": "6332c32d973c05764024880ecef2afa6dab3ec70",
+      "size": 823978,
+      "description": "bolt loosening, wrench"
+    },
+    "62_02": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/062/62_02.bvh",
+      "git_blob": "56b29ca535bf2f7c2afbc61f1f8b73322d63ebe4",
+      "size": 786506,
+      "description": "bolt tightening, wrench"
+    },
+    "62_03": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/062/62_03.bvh",
+      "git_blob": "5c4b952a5c7fb72c11c53d39b4c66daebbe53e42",
+      "size": 1054963,
+      "description": "sawing, hand saw"
+    },
+    "62_04": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/062/62_04.bvh",
+      "git_blob": "dd88949977b4fb5c6acd72fa83f2821b4eede0f2",
+      "size": 1029376,
+      "description": "screwing"
+    },
+    "62_05": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/062/62_05.bvh",
+      "git_blob": "159d10fb6b02349d9f6ceddcb404c39b490c9dcc",
+      "size": 883955,
+      "description": "screwing"
+    },
+    "62_06": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/062/62_06.bvh",
+      "git_blob": "baaf76cd7be9fe42e229845a8fa081a08a07fa3e",
+      "size": 2017128,
+      "description": "unscrewing"
+    },
+    "62_07": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/062/62_07.bvh",
+      "git_blob": "3b13ef732e7bec6c7f30ff9f6ab228b3f0840032",
+      "size": 848089,
+      "description": "hammering a nail"
+    },
+    "62_08": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/062/62_08.bvh",
+      "git_blob": "418e5cae4bc8833c0d4d65654a60badbba870120",
+      "size": 685752,
+      "description": "hammering a nail"
+    },
+    "62_09": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/062/62_09.bvh",
+      "git_blob": "56c4016480eec2f41bb216b0e65c88e1419a5f02",
+      "size": 869093,
+      "description": "pulling a nail"
+    },
+    "62_10": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/062/62_10.bvh",
+      "git_blob": "454177b133b1db2085eec172d7bd8d32e4bb2fe0",
+      "size": 1548353,
+      "description": "hammering sequence"
+    },
+    "62_11": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/062/62_11.bvh",
+      "git_blob": "748e1c9debaf1fbaa316f19e42d7a55fbed13888",
+      "size": 2831746,
+      "description": "cleaning up"
+    },
+    "62_18": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/062/62_18.bvh",
+      "git_blob": "47efe147576bb465affccf40129d44b6b10dd507",
+      "size": 428659,
+      "description": "closing a box"
+    },
+    "62_19": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/062/62_19.bvh",
+      "git_blob": "8d71255efcc0124d54bcab3810e33a29a3ed5b61",
+      "size": 499217,
+      "description": "opening a box"
+    },
+    "62_20": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/062/62_20.bvh",
+      "git_blob": "e28d9879d83549e3ce2991d2e578077c40b3a2a2",
+      "size": 733353,
+      "description": "closing, moving and opening a box"
+    },
+    "62_21": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/062/62_21.bvh",
+      "git_blob": "88081dea12f13c5790f668d621b14abc9c3f6dfe",
+      "size": 2611538,
+      "description": "coiling a rope"
+    },
+    "62_23": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/062/62_23.bvh",
+      "git_blob": "263bceab97c30e18c6adb76e9cebed964dd551e9",
+      "size": 727634,
+      "description": "bolt tightening"
+    },
+    "62_24": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/062/62_24.bvh",
+      "git_blob": "86e1d46b8c8baa4ae6775fcc3905a9a3b21f8869",
+      "size": 2200550,
+      "description": "bolt tightening, with putting bolt in"
+    },
+    "62_25": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/062/62_25.bvh",
+      "git_blob": "3ef87bae69c68fb9a5e939919ffc4a62f777b1d0",
+      "size": 1022375,
+      "description": "bolt loosening, wrench"
+    },
+    "77_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/077/77_01.bvh",
+      "git_blob": "bf2befca0d1394cb5b54f5a8ec11977ad8d12cff",
+      "size": 836011,
+      "description": "looking around"
+    },
+    "77_02": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/077/77_02.bvh",
+      "git_blob": "7d148a5545ffea3db752fd19aada6cef4f0bb458",
+      "size": 705155,
+      "description": "standing"
+    },
+    "77_04": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/077/77_04.bvh",
+      "git_blob": "a978661fde1a8a5a196d2dd886eb7164a31d25c8",
+      "size": 676766,
+      "description": "Looking around"
+    },
+    "77_21": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/077/77_21.bvh",
+      "git_blob": "030caf3fd094ef13fe4c152334a35205e5fb9990",
+      "size": 997001,
+      "description": "stretching"
+    },
+    "79_06": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_06.bvh",
+      "git_blob": "567dc3408d803f7c2f697330023bf6e05804d577",
+      "size": 443561,
+      "description": "hand shake"
+    },
+    "79_09": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_09.bvh",
+      "git_blob": "a88e3ec39c90a5dab433162ce60c62b82225cdc9",
+      "size": 628588,
+      "description": "slicing bread"
+    },
+    "79_13": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_13.bvh",
+      "git_blob": "71c84c234724e78c935eca2f16865d7951ea7434",
+      "size": 498838,
+      "description": "mixing batter"
+    },
+    "79_16": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_16.bvh",
+      "git_blob": "a6c8391da8be3f454f8297ab81b66199b0e9b053",
+      "size": 542482,
+      "description": "buying something"
+    },
+    "79_20": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_20.bvh",
+      "git_blob": "abc19d0f4a4842a14e9e90d1e44f72eba92fd99b",
+      "size": 562164,
+      "description": "hanging a picture"
+    },
+    "79_25": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_25.bvh",
+      "git_blob": "98ed9c3f016238dcb3c5786b843b5fb8fa836a9a",
+      "size": 461536,
+      "description": "moving heavy box"
+    },
+    "79_28": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_28.bvh",
+      "git_blob": "d5a450236e36de1b234b737c7e0d3fbb3d6056f0",
+      "size": 308500,
+      "description": "putting on a ball cap"
+    },
+    "79_31": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_31.bvh",
+      "git_blob": "6641fa8b79bbebf31f1c7aa9319ce0699282b2c3",
+      "size": 433785,
+      "description": "writing on a chalkboard"
+    },
+    "79_32": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_32.bvh",
+      "git_blob": "700e69b0fbd722279c1f205bbfae7355f5a40893",
+      "size": 722567,
+      "description": "writing on a chalkboard"
+    },
+    "79_36": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_36.bvh",
+      "git_blob": "edc50433252694703e71cd94d1e95a1212f01b7c",
+      "size": 390516,
+      "description": "answering the phone"
+    },
+    "79_37": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_37.bvh",
+      "git_blob": "a3a2aecdc01c6c7d54e72c1420544b128caa24a5",
+      "size": 452942,
+      "description": "dialing phone"
+    },
+    "79_38": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_38.bvh",
+      "git_blob": "471bd4f574130e586fe40f86d15408b0daf10768",
+      "size": 407636,
+      "description": "drinking water"
+    },
+    "79_39": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_39.bvh",
+      "git_blob": "dd7f5f0386eb5fa5dedd305c260b09813f4e1fbc",
+      "size": 607365,
+      "description": "sipping martinee"
+    },
+    "79_40": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_40.bvh",
+      "git_blob": "fa9acaf50fe3e0d938a3ac7edbac2d7cfbecec2b",
+      "size": 653321,
+      "description": "drinking a soda"
+    },
+    "79_41": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_41.bvh",
+      "git_blob": "8d351f8e764a35e2672abc50a4ea61adf68b6ffb",
+      "size": 829175,
+      "description": "sipping coffee"
+    },
+    "79_43": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_43.bvh",
+      "git_blob": "220fd8c48ab675d892a02b5a1ed24675a5faa445",
+      "size": 740215,
+      "description": "painting"
+    },
+    "79_44": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_44.bvh",
+      "git_blob": "ea89c6f2deb18addcde0a96cf94c1d88a2c1b355",
+      "size": 643078,
+      "description": "washing a window"
+    },
+    "79_55": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_55.bvh",
+      "git_blob": "65afa948e9b0c9ca1c69c099d9a642123d33a53f",
+      "size": 487523,
+      "description": "sweeping"
+    },
+    "79_69": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_69.bvh",
+      "git_blob": "071aa887b5da2ec16521017dc34e250034852486",
+      "size": 617575,
+      "description": "very happy"
+    },
+    "79_70": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_70.bvh",
+      "git_blob": "87545789020da0a7559d6307ec0c0d5bf1ed915b",
+      "size": 579849,
+      "description": "laughing"
+    },
+    "79_80": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_80.bvh",
+      "git_blob": "e9877f27ed5d7346c99bf55c13df2fc5c5dd7520",
+      "size": 740337,
+      "description": "using a palm pilot"
+    },
+    "79_84": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_84.bvh",
+      "git_blob": "6baa34c07459df246ed0c2333dae0ecf3d01f440",
+      "size": 663447,
+      "description": "combing hair"
+    },
+    "79_85": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/079/79_85.bvh",
+      "git_blob": "7c366e3570d2833b92d52765acdd9b8453c4b780",
+      "size": 785903,
+      "description": "typing on a laptop"
+    },
+    "80_01": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_01.bvh",
+      "git_blob": "5d4ef5c21be3366be6e6e711ad031be88337bac2",
+      "size": 642123,
+      "description": "shaking hands"
+    },
+    "80_06": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_06.bvh",
+      "git_blob": "05ba3168c47032d8361ed9da055c72acaaf5e61e",
+      "size": 728232,
+      "description": "paying for something"
+    },
+    "80_07": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_07.bvh",
+      "git_blob": "e1b05cc9a0c1b587220c551cdde3558a3d1087a0",
+      "size": 1182005,
+      "description": "hanging picture"
+    },
+    "80_08": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_08.bvh",
+      "git_blob": "e0a9fe4d53c5d1808e852e2d8b096b865eb25771",
+      "size": 666528,
+      "description": "picking up something"
+    },
+    "80_14": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_14.bvh",
+      "git_blob": "5e8e703b9447811b38ee3f92b20379474bd8d5de",
+      "size": 1314430,
+      "description": "teaching"
+    },
+    "80_16": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_16.bvh",
+      "git_blob": "b3ba81d2b0beaeb3fc789aacabec097f3c803f61",
+      "size": 951913,
+      "description": "mixing batter"
+    },
+    "80_19": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_19.bvh",
+      "git_blob": "31b95cabf8c4807d2043e1b39fb6682001149cf3",
+      "size": 1379594,
+      "description": "pushing broom"
+    },
+    "80_22": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_22.bvh",
+      "git_blob": "0087736883da9970eeec693c3395e32e9b791522",
+      "size": 800334,
+      "description": "putting on a hat"
+    },
+    "80_25": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_25.bvh",
+      "git_blob": "21a5cd1ff1a29d3fe999f4e2932b2ce6c2c2266f",
+      "size": 836995,
+      "description": "answering a phone"
+    },
+    "80_26": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_26.bvh",
+      "git_blob": "fa17995da949f200e742fe5c7cceab17693c2fad",
+      "size": 927300,
+      "description": "dialing phone"
+    },
+    "80_27": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_27.bvh",
+      "git_blob": "a7daf58731f6f5ea50132436bf21d20d7f24d705",
+      "size": 821898,
+      "description": "setting glass of water"
+    },
+    "80_31": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_31.bvh",
+      "git_blob": "8a2e3927aa93bcca80f277f99c94a5742e2c8cd1",
+      "size": 1178866,
+      "description": "making coffee"
+    },
+    "80_32": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_32.bvh",
+      "git_blob": "799b569a2339b9ac32577b9b5cc500b47949733f",
+      "size": 1220431,
+      "description": "slicing"
+    },
+    "80_40": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_40.bvh",
+      "git_blob": "e2880e779b940e6defbe814ade4079db29f2ac1e",
+      "size": 693646,
+      "description": "drinking from bottle"
+    },
+    "80_43": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_43.bvh",
+      "git_blob": "9998557430b5d5f19446793564e6c98cb18c45ef",
+      "size": 749286,
+      "description": "happy"
+    },
+    "80_44": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_44.bvh",
+      "git_blob": "ae25e6ded9fee09d7998d9ea0561c5801f6643ca",
+      "size": 708042,
+      "description": "laughing"
+    },
+    "80_50": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_50.bvh",
+      "git_blob": "443097cac9762c4feb9aaabbbf6e115cd9de5675",
+      "size": 950922,
+      "description": "cleaning window"
+    },
+    "80_61": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_61.bvh",
+      "git_blob": "e7c62c350bace98747b113f2384cf699dfd56ad3",
+      "size": 802821,
+      "description": "sweeping"
+    },
+    "80_69": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_69.bvh",
+      "git_blob": "9ffb5f0f9f3d7be48c0ed172361ca10fc610558f",
+      "size": 3261302,
+      "description": "painting"
+    },
+    "80_73": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/080/80_73.bvh",
+      "git_blob": "4c13a25c4fce4bc39f7685ad7933785ea9049966",
+      "size": 598135,
+      "description": "shaking hands"
+    },
+    "81_03": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/081/81_03.bvh",
+      "git_blob": "b2a150d1c0066211c52fcbfd5883afb392b22ccf",
+      "size": 814067,
+      "description": "walk"
+    },
+    "83_22": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/083/83_22.bvh",
+      "git_blob": "c8ef58075989e313771c4b8591acfb6ac28438dc",
+      "size": 4052136,
+      "description": "stretching"
+    },
+    "91_10": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/091/91_10.bvh",
+      "git_blob": "f5cbde8513648a4a3e8f0e82896c3e1771532ef5",
+      "size": 2397355,
+      "description": "SlowWalk"
+    },
+    "91_17": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/091/91_17.bvh",
+      "git_blob": "40ce9a11f0466ce030020662b1fd2f53fa5b5395",
+      "size": 1160361,
+      "description": "QuickWalk"
+    },
+    "91_20": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/091/91_20.bvh",
+      "git_blob": "43543aeeb3529f4620fd95f875e4519139891abc",
+      "size": 2112579,
+      "description": "ShyWalk"
+    },
+    "91_22": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/091/91_22.bvh",
+      "git_blob": "0606208c9fe0384492407a9ef8a733f492141497",
+      "size": 1598143,
+      "description": "CasualQuickWalk"
+    },
+    "91_23": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/091/91_23.bvh",
+      "git_blob": "1101028a7a01ebab682d29a9e02c8cf10229ba52",
+      "size": 2017671,
+      "description": "CoolWalk"
+    },
+    "91_29": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/091/91_29.bvh",
+      "git_blob": "5abeb152cfbf471e55c6a05a167180d0ba3448e2",
+      "size": 1650008,
+      "description": "NormalWalk"
+    },
+    "91_31": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/091/91_31.bvh",
+      "git_blob": "78ca548bb04220bad93281fe3213683bf4f4b2c4",
+      "size": 1509599,
+      "description": "NormalWalk"
+    },
+    "91_34": {
+      "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/091/91_34.bvh",
+      "git_blob": "e0c2efed9da8af23d0a211cfd9664f32e40ac7ac",
+      "size": 1670563,
+      "description": "NormalWalk"
+    }
+  }
+}

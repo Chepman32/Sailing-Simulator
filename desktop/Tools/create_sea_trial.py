@@ -58,6 +58,8 @@ def make_material(name, color, roughness, *, water=False, two_sided=False):
             if not edit.connect_material_expressions(constant(material, value, 415 + row * 90), "", output, pin):
                 raise RuntimeError(f"Could not connect {pin} in {name}: {edit.get_material_expression_input_names(output)}")
 
+    from world_surfaces import apply
+    apply(material)
     edit.recompile_material(material)
     if not assets.save_loaded_asset(material, only_if_is_dirty=False):
         raise RuntimeError(f"Could not save {path}")

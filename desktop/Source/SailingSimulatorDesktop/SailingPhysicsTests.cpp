@@ -513,7 +513,30 @@ bool FSailingForcesTest::RunTest(const FString& Parameters)
     for (int Step=0; Step<120*60; ++Step)
         Hull.VelocityMps.X += Sailing::CalculateLoads(Hull,Helm,0.,0.).ForceN.X/(Sailing::MassKg*60);
     AddInfo(FString::Printf(TEXT("Full ahead in still water: %.2f kn"), Hull.VelocityMps.X*Sailing::KnotsPerMps));
-    TestEqual(TEXT("Full-ahead cruising speed increases by half"),Hull.VelocityMps.X,5.28*1.5,.15);
+    TestEqual(TEXT("Full-ahead cruising speed increases by half from 7.92 m/s"),Hull.VelocityMps.X,7.92*1.5,.05);
+    Helm.Throttle=-1.;
+    for (int Step=0; Step<60*60; ++Step)
+        Hull.VelocityMps.X += Sailing::CalculateLoads(Hull,Helm,0.,0.).ForceN.X/(Sailing::MassKg*60);
+    TestEqual(TEXT("Full astern increases by half from 3.90 m/s"),Hull.VelocityMps.X,-3.90*1.5,.05);
+    for (double Heading : {0.,-75.})
+    {
+        const auto SailSpeed=[Heading](double Pace)
+        {
+            const FQuat Rotation=FRotator(0.,Heading,0.).Quaternion();
+            const FVector Bow=Rotation.GetForwardVector();
+            Sailing::FRigidState Boat={FVector::ZeroVector,{0,0,-.30},Rotation,FVector::ZeroVector,FVector::ZeroVector};
+            for (int32 Step=0;Step<900;++Step)
+            {
+                const auto Force=Sailing::CalculateLoads(Boat,{},11.,1.,false,nullptr,nullptr,nullptr,Pace).ForceN;
+                Boat.VelocityMps+=Bow*(.15*FVector::DotProduct(Force,Bow)/Sailing::MassKg);
+            }
+            return FVector::DotProduct(Boat.VelocityMps,Bow);
+        };
+        const double Previous=SailSpeed(1.), Faster=SailSpeed(Sailing::PassageSpeedMultiplier);
+        AddInfo(FString::Printf(TEXT("Sails alone on heading %.0f: %.2f to %.2f m/s"),Heading,Previous,Faster));
+        TestTrue(TEXT("Sail-only passage speed increases by half in the same wind and waves"),
+            Previous>.5 && FMath::IsNearlyEqual(Faster,Previous*1.5,.20));
+    }
     Hull = {FVector::ZeroVector,{0,0,-.30},FQuat::Identity,FVector::ZeroVector,FVector::ZeroVector};
     Helm = {};
     TestEqual(TEXT("Loaded displacement supports the authored waterline"),

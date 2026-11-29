@@ -1,0 +1,1630 @@
+[
+  {
+    "id": "abalone_nacre",
+    "source": "https://commons.wikimedia.org/wiki/File:Haliotis_diversicolor_01.jpg",
+    "authors": [
+      "H. Zell"
+    ],
+    "license": "CC-BY-SA-3.0",
+    "tile_cm": 9,
+    "originals": {
+      "color": {
+        "file": "original/color.jpg",
+        "url": "https://commons.wikimedia.org/wiki/File:Haliotis_diversicolor_01.jpg",
+        "sha256": "36a1d3ce0d2f88c7e98b1e161a31baa3bf9e7bf7170fe719291e173c97401a92",
+        "pixels": [
+          6000,
+          4352
+        ]
+      }
+    },
+    "adaptation": "Seamless native-pixel photographic grain. The normal and roughness channels are inferred from the photograph.",
+    "maps": {
+      "color": {
+        "file": "color.jpg",
+        "channel": "Diffuse",
+        "sha256": "40e0ef14d1852be05ecd371656a2af172801c8e4d900ed3cc6a72d3b326c5b55",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "file": "normal.jpg",
+        "channel": "nor_gl",
+        "sha256": "f495a847abf8bfd01b379603f47b3af00f0bffe45cfd6be52ddf8fbf9ddcd6d9",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "file": "surface.jpg",
+        "channel": "Roughness",
+        "sha256": "fcad0265a1d52f05eab83863ee00510806a7cf552d4cc47d6890765b81c5399f",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "mean_luminance": 0.2709,
+    "mean_roughness": 0.5491
+  },
+  {
+    "id": "baltic_amber",
+    "source": "https://commons.wikimedia.org/wiki/File:Baltic_Amber_pieces.jpg",
+    "authors": [
+      "Manukyan Andranik"
+    ],
+    "license": "CC-BY-SA-4.0",
+    "tile_cm": 8,
+    "originals": {
+      "color": {
+        "file": "original/color.jpg",
+        "url": "https://commons.wikimedia.org/wiki/File:Baltic_Amber_pieces.jpg",
+        "sha256": "1afd3fdf46e8dad3d62b26e14c0f1cb81f7563e6e7e744e8195295bc4fddc4e1",
+        "pixels": [
+          5184,
+          3456
+        ]
+      }
+    },
+    "adaptation": "Seamless native-pixel photographic grain. The normal and roughness channels are inferred from the photograph.",
+    "maps": {
+      "color": {
+        "file": "color.jpg",
+        "channel": "Diffuse",
+        "sha256": "dec62c5c2e3f8e386d7bf94c599c06a91bb5190b2e191250af71069a1cfc6e21",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "file": "normal.jpg",
+        "channel": "nor_gl",
+        "sha256": "ed6b212266a35a8a347c78c83fca55db5e2adb4e94d67f59e31d9b206f3a0069",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "file": "surface.jpg",
+        "channel": "Roughness",
+        "sha256": "e64be1df7b8c2ea9018f181e285262580c61e68259d1d46acd7461a725bbb18a",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "mean_luminance": 0.2727,
+    "mean_roughness": 0.5478
+  },
+  {
+    "id": "blue_metal_plate",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/blue_metal_plate/blue_metal_plate_diff_4k.jpg",
+        "sha256": "297bf7902e3b808bfa75629066cd7010a54e0c5c8f8389e1c2cf3b61444d8e76",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/blue_metal_plate/blue_metal_plate_nor_dx_4k.jpg",
+        "sha256": "e3882c3569e020737b0d843f347ee93386c0b4aa4c311a3327a283d91b389495",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/blue_metal_plate/blue_metal_plate_arm_4k.jpg",
+        "sha256": "558570872361d2ac1605e46a4c1e604153a25fbb11d4b72d8a0ddce27f0b8502",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://polyhaven.com/a/blue_metal_plate",
+    "authors": [
+      "Rob Tuytel"
+    ],
+    "tile_cm": 250.0,
+    "mean_luminance": 0.0462,
+    "mean_roughness": 0.2871
+  },
+  {
+    "id": "blue_whale_skin",
+    "source": "https://commons.wikimedia.org/wiki/File:Whale_tag_2_(31810669865).jpg",
+    "authors": [
+      "Craig Hayslip / Oregon State University"
+    ],
+    "license": "CC-BY-SA-2.0",
+    "species": "Balaenoptera musculus",
+    "tile_cm": 220,
+    "originals": {
+      "photograph": {
+        "file": "original/whale-tag-2.jpg",
+        "sha256": "c61961b50b19aabb4145b9c82b30fb31ca7c85c6bf83975d72fd08da80bf67a4",
+        "pixels": [
+          5184,
+          3456
+        ],
+        "url": "https://upload.wikimedia.org/wikipedia/commons/7/74/Whale_tag_2_%2831810669865%29.jpg"
+      }
+    },
+    "adaptation": "Native-pixel patches from the exposed back in Whale tag 2. The mask excludes water, the tag and its shadow. Filtered photographic variation estimates fine normals and roughness; the original model supplies all pigment. The two derived maps are CC BY-SA 2.0.",
+    "maps": {
+      "normal": {
+        "file": "normal.png",
+        "sha256": "8bc9ebd1823165a44fe17945a280f80f0fa898408c1af65ccd2f4b29164446f2",
+        "pixels": [
+          4096,
+          4096
+        ],
+        "channel": "nor_gl"
+      },
+      "surface": {
+        "file": "surface.png",
+        "sha256": "08f39372b7a7349a9484dce651401be3a3ec68e7e4067e81f10b67ab685b7407",
+        "pixels": [
+          4096,
+          4096
+        ],
+        "channel": "Roughness"
+      }
+    },
+    "mean_roughness": 0.50054
+  },
+  {
+    "id": "bottlenose_skin",
+    "source": "https://grab3d.com/models/animals/dolphin/",
+    "authors": [
+      "Grab3D"
+    ],
+    "license": "CC0-1.0",
+    "tile_cm": 29,
+    "originals": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "original/color.jpg",
+        "url": "https://grab3d.com/dl/dolphin/dolphin.glb",
+        "byte_range": [
+          3728780,
+          1395413
+        ],
+        "sha256": "fbded0de88c43abf2958e1eb1866deeca904ba358e7aac93aa70be0424d3f008",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_gl",
+        "file": "original/normal.jpg",
+        "url": "https://grab3d.com/dl/dolphin/dolphin.glb",
+        "byte_range": [
+          1766312,
+          1962467
+        ],
+        "sha256": "d984dafc191185b492a27e3eaace0a40bf3aabdaa2a2bb0ce0caf6b2a18c72fd",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "original/surface.jpg",
+        "url": "https://grab3d.com/dl/dolphin/dolphin.glb",
+        "byte_range": [
+          5124196,
+          250276
+        ],
+        "sha256": "4432c82ed8c6a7c975ab2c063ad569763a9041c0c4e63a0122f0ee969a38c32d",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "adaptation": "Native-pixel areas of the original UV atlas blended into a seamless tile. Bulk pigment, lighting gradients and UV chart edges are excluded.",
+    "maps": {
+      "color": {
+        "file": "color.jpg",
+        "channel": "Diffuse",
+        "sha256": "f1a33b998a34398a231fc42969359386998796db06dabb2dc4831c5b7682dbe4",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "file": "normal.jpg",
+        "channel": "nor_gl",
+        "sha256": "37480740f8476a5857ea20ad41e69904ce629d2eda46e1a2747e98a47248e669",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "file": "surface.jpg",
+        "channel": "Roughness",
+        "sha256": "20496a20ce18fce87adfc5fc6d340ae33b4d91d2fc2018122bc75f80167b29da",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "mean_luminance": 0.2716,
+    "mean_roughness": 0.5485
+  },
+  {
+    "id": "brick_wall_09",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brick_wall_09/brick_wall_09_diff_4k.jpg",
+        "sha256": "a79c51aba57eba1897019af58506323ec735c19ca6ed16659438b059284416a7",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brick_wall_09/brick_wall_09_nor_dx_4k.jpg",
+        "sha256": "fb84789c4aab5ad72d831d0f3836d2813d9794735e57cc182a2508fc1ebd7188",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brick_wall_09/brick_wall_09_arm_4k.jpg",
+        "sha256": "7c510e4a30d115927b404ef6b8a6e396bc4aade07655e6714d80ea7d317444ad",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://polyhaven.com/a/brick_wall_09",
+    "authors": [
+      "Rob Tuytel",
+      "Matterfield"
+    ],
+    "tile_cm": 201.0,
+    "mean_luminance": 0.2551,
+    "mean_roughness": 0.934
+  },
+  {
+    "id": "brown_leather",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brown_leather/brown_leather_albedo_4k.jpg",
+        "sha256": "0f126e18988acac12ec9489faa300507bf4d274dbde3c3447296d210b7561b4a",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brown_leather/brown_leather_nor_dx_4k.jpg",
+        "sha256": "4c890cd74b20c9297c3c09a9f107d185c0502b7d7b9065b134d1d3e0f3123a80",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brown_leather/brown_leather_arm_4k.jpg",
+        "sha256": "4834abf5c729f041e74ebc264133985550f98645f247cc50754cc18cf05d12b4",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://polyhaven.com/a/brown_leather",
+    "authors": [
+      "Rob Tuytel"
+    ],
+    "tile_cm": 40.0,
+    "mean_luminance": 0.0369,
+    "mean_roughness": 0.664
+  },
+  {
+    "id": "brushed_concrete",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brushed_concrete/brushed_concrete_diff_4k.jpg",
+        "sha256": "73dfd690ff0e574e4dac84927c80e64c753ff375aab5eaf5de425a5cd87c8214",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brushed_concrete/brushed_concrete_nor_dx_4k.jpg",
+        "sha256": "138a2f7145ef9f47bf6d5f42c7e1eace2497a22356dec90e954116b932d6bd94",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brushed_concrete/brushed_concrete_arm_4k.jpg",
+        "sha256": "13afbbb2b50dd295ad4487d66fb2dfefa5604fe26585c0e9b773c5756024dd86",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://polyhaven.com/a/brushed_concrete",
+    "authors": [
+      "Dario Barresi",
+      "Dimitrios Savva"
+    ],
+    "tile_cm": 250.0,
+    "mean_luminance": 0.1293,
+    "mean_roughness": 0.7863
+  },
+  {
+    "id": "clean_asphalt",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/clean_asphalt/clean_asphalt_diff_4k.jpg",
+        "sha256": "f6fbda284c86947c16ba91dbaf7c57bc16ec8e5497a649cdc61ca1c9310d02af",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/clean_asphalt/clean_asphalt_nor_dx_4k.jpg",
+        "sha256": "e956698e824798d1fc8f59388190cc54c280545594806943ce1417209ad3d130",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/clean_asphalt/clean_asphalt_arm_4k.jpg",
+        "sha256": "38bfec244eae1c85649667b9c815149fe7173964ba61027b4417a13f08545dfb",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://polyhaven.com/a/clean_asphalt",
+    "authors": [
+      "Dimitrios Savva"
+    ],
+    "tile_cm": 210.0,
+    "mean_luminance": 0.0612,
+    "mean_roughness": 0.6621
+  },
+  {
+    "id": "concrete_panels",
+    "source": "https://polyhaven.com/a/concrete_panels",
+    "authors": [
+      "Amal Kumar"
+    ],
+    "license": "CC0-1.0",
+    "tile_cm": 800,
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/concrete_panels/concrete_panels_diff_4k.jpg",
+        "sha256": "33f1da3ee2f24c01a12b56e6b81e438b780c2340be9a6c269f62cca260031130",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/concrete_panels/concrete_panels_nor_dx_4k.jpg",
+        "sha256": "1440275439ffd92c92a309d31d59c81596a2006cd8063322540a199b14617bbe",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/concrete_panels/concrete_panels_arm_4k.jpg",
+        "sha256": "6a77bc0fe8f92482710edcace3ff3a20380514904321a8ddaa8649db35aa0ef6",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "mean_luminance": 0.5256,
+    "mean_roughness": 0.949
+  },
+  {
+    "id": "concrete_pavement_03",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/concrete_pavement_03/concrete_pavement_03_diff_4k.jpg",
+        "sha256": "ab6029ef1a2bcde5cf2f5afc19d234014d7c1bd5b0dc52b9bd11ef730a587d51",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/concrete_pavement_03/concrete_pavement_03_nor_dx_4k.jpg",
+        "sha256": "a0a853778d4c87af2f802e9bbbebb418cbd40710e1128070ce7e4c6793ab4c0c",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/concrete_pavement_03/concrete_pavement_03_arm_4k.jpg",
+        "sha256": "c71600e5003595563857949296e6d3657e84663edf1a39532de04ecab68a4cfe",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://polyhaven.com/a/concrete_pavement_03",
+    "authors": [
+      "Charlotte Baglioni"
+    ],
+    "tile_cm": 210.0,
+    "mean_luminance": 0.0547,
+    "mean_roughness": 0.9292
+  },
+  {
+    "id": "coral_ground_02",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/coral_ground_02/coral_ground_02_diff_4k.jpg",
+        "sha256": "9162fae5f149011c48fb0a0d46d770fb1cfe58e6cfb271853c4555dbba6de1c4",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/coral_ground_02/coral_ground_02_nor_dx_4k.jpg",
+        "sha256": "17af937032624921e2526a9e241cc39b6f8cf9f65b41ac42193ea7d58aede182",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/coral_ground_02/coral_ground_02_arm_4k.jpg",
+        "sha256": "54be0bfab32adb6c61e6418301463c146be191ddc076601ac9d074586c714709",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://polyhaven.com/a/coral_ground_02",
+    "authors": [
+      "Rob Tuytel"
+    ],
+    "tile_cm": 200.0,
+    "mean_luminance": 0.2214,
+    "mean_roughness": 0.7673
+  },
+  {
+    "id": "corrugated_iron_03",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/corrugated_iron_03/corrugated_iron_03_diff_4k.jpg",
+        "sha256": "6c6c7524420f701895e25f68af6249f48e2cec662e41731f5b4205fdb361829a",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/corrugated_iron_03/corrugated_iron_03_nor_dx_4k.jpg",
+        "sha256": "5befebaa95235f5d66e7adf1c37e01fa850cbea1e31734da33b189aa11f518a4",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/corrugated_iron_03/corrugated_iron_03_arm_4k.jpg",
+        "sha256": "7d491583eada06a9028e3ecce2ccbae4a32cb2c6659d1dadd5ed1aaeb0f8a028",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://polyhaven.com/a/corrugated_iron_03",
+    "authors": [
+      "Charlotte Baglioni"
+    ],
+    "tile_cm": 200.0,
+    "mean_luminance": 0.1773,
+    "mean_roughness": 0.7607
+  },
+  {
+    "id": "dead_quiver_branch_02",
+    "source": "https://polyhaven.com/a/dead_quiver_branch_02",
+    "authors": [
+      "Greg Zaal",
+      "Jenelle van Heerden"
+    ],
+    "license": "CC0-1.0",
+    "tile_cm": 54,
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/4k/dead_quiver_branch_02/dead_quiver_branch_02_diff_4k.jpg",
+        "sha256": "f6cb67951bdbeb385e3f6276cf0b0b1ba4eae7946e14fdaa5c3fd16357b35696",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/4k/dead_quiver_branch_02/dead_quiver_branch_02_nor_dx_4k.jpg",
+        "sha256": "28afd85569ba865e13801cff865c54002e39f4486ac79d297b04b41866ae8010",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/4k/dead_quiver_branch_02/dead_quiver_branch_02_arm_4k.jpg",
+        "sha256": "83182f176545f2c7038fd01d79026a61d6e8927d57755a3964bf2c1e4a77926d",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "mean_luminance": 0.0922,
+    "mean_roughness": 0.7437
+  },
+  {
+    "id": "denim_fabric_05",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/denim_fabric_05/denim_fabric_05_diff_4k.jpg",
+        "sha256": "63b5119e8144ee6b421d2f483e544e03428d4cccfce3dbb76b021a0d2ed0c79e",
+        "pixels": [
+          4096,
+          4116
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/denim_fabric_05/denim_fabric_05_nor_dx_4k.jpg",
+        "sha256": "a1b819e45d1874a5693f753044fc432ce701ac1036a7a4b2fee069d57392ec68",
+        "pixels": [
+          4096,
+          4116
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/denim_fabric_05/denim_fabric_05_arm_4k.jpg",
+        "sha256": "9f0acc51fbe58d853cc877d46904c2163d36ef82f0361aa52158e0bec40f5a3c",
+        "pixels": [
+          4096,
+          4116
+        ]
+      }
+    },
+    "source": "https://polyhaven.com/a/denim_fabric_05",
+    "authors": [
+      "colormass",
+      "Rico Cilliers"
+    ],
+    "tile_cm": 27.0,
+    "mean_luminance": 0.1311,
+    "mean_roughness": 0.7175
+  },
+  {
+    "id": "european_walnut_veneer_04",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/european_walnut_veneer_04/european_walnut_veneer_04_diff_4k.jpg",
+        "sha256": "0c92d25e8eceacf68e6db7a7515119b3843d723a66992c9cf8eb1c3b115dc7d3",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/european_walnut_veneer_04/european_walnut_veneer_04_nor_dx_4k.jpg",
+        "sha256": "28c95456c3b8b2aab5d7ffce35be9cad669009c3803e87994d32f1fdf361173c",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/european_walnut_veneer_04/european_walnut_veneer_04_arm_4k.jpg",
+        "sha256": "1e049ca50f3b30a4af96653fbb503696b9d6eef8dc604102960ad8508d68677b",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://polyhaven.com/a/european_walnut_veneer_04",
+    "authors": [
+      "Jenelle van Heerden"
+    ],
+    "tile_cm": 100.0,
+    "mean_luminance": 0.2791,
+    "mean_roughness": 0.5942
+  },
+  {
+    "id": "granite_tile_04",
+    "source": "https://polyhaven.com/a/granite_tile_04",
+    "authors": [
+      "Amal Kumar"
+    ],
+    "license": "CC0-1.0",
+    "tile_cm": 200,
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/granite_tile_04/granite_tile_04_diff_4k.jpg",
+        "sha256": "bdbc606f7f13fd422303e3a02d6d721b5980d0e531e7fe02ff0af9586e944def",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/granite_tile_04/granite_tile_04_nor_dx_4k.jpg",
+        "sha256": "c1d25622225e1be1f26054bc33c6470f39b4f4fff90677f81cc1bc91c846ce02",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/granite_tile_04/granite_tile_04_arm_4k.jpg",
+        "sha256": "67a823f7bcda7eff25c6adb1fad9d0f8d65a283a30eb41033e46295cc37a0d43",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "mean_luminance": 0.3993,
+    "mean_roughness": 0.7686
+  },
+  {
+    "id": "grass_ground",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/grass_ground/grass_ground_diff_4k.jpg",
+        "sha256": "a8bca0397c9e21d3bd3fe133b7bf912c0a3a0f3ef791d5779cbfcb729db0998a",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/grass_ground/grass_ground_nor_dx_4k.jpg",
+        "sha256": "a409aaa6f0d6621659ce6eefab0cfc58ebf1b0904e615d874b6bee970ef5a58b",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/grass_ground/grass_ground_arm_4k.jpg",
+        "sha256": "0ac242b4f764962bbe355c7e048e6221131a5809459503a9a10a8156591d506c",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://polyhaven.com/a/grass_ground",
+    "authors": [
+      "Charlotte Baglioni"
+    ],
+    "tile_cm": 251.0,
+    "mean_luminance": 0.1218,
+    "mean_roughness": 0.9388
+  },
+  {
+    "id": "hair_strands",
+    "source": "https://opengameart.org/content/hair-texture-1",
+    "authors": [
+      "Robert Ramsay"
+    ],
+    "license": "CC-BY-4.0",
+    "tile_cm": 20,
+    "mean_roughness": 0.55,
+    "archive": "https://opengameart.org/sites/default/files/hairtexture1.zip",
+    "archive_sha256": "24b03bc1a6643c76c5ff2a9b9f9e6a2e945ca0dee3bc4e28c02493c56ea223db",
+    "adaptation": "RGB channels extracted from the native PSD. The dense interior follows the original hair UVs.",
+    "maps": {
+      "color": {
+        "file": "color.jpg",
+        "member": "HairTexture1.psd / TilableHair1_Color",
+        "sha256": "3190b1d685452bfb2d2c89f0c994807a7bbbaa1df9e2a1096823252241b6b93c",
+        "channel": "Diffuse",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "file": "normal.jpg",
+        "member": "HairTexture1.psd / TilableHair1_Normal",
+        "sha256": "34c4a737bd6a2d831edd2c850d28fba04db9ab7d3a8a1aeab49043646951f37e",
+        "channel": "NormalDX",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "mean_luminance": 0.0292
+  },
+  {
+    "id": "hessian_230",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/8k/hessian_230/hessian_230_diff_8k.jpg",
+        "sha256": "1e895c223144a4ed67899f0a2f0957e5e74f2ab2b764b7d21e8047e99af96da6",
+        "pixels": [
+          8129,
+          8082
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/8k/hessian_230/hessian_230_nor_dx_8k.jpg",
+        "sha256": "2bb4a149d1c292b7ca035e151fa622dbd57fb41b38be8696fc294faccda70f37",
+        "pixels": [
+          8129,
+          8082
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/8k/hessian_230/hessian_230_arm_8k.jpg",
+        "sha256": "a655ef8de49e86e164585a2f788c70d4f981dc8d290874ba4bb0bf0e3bda545e",
+        "pixels": [
+          8129,
+          8082
+        ]
+      }
+    },
+    "source": "https://polyhaven.com/a/hessian_230",
+    "authors": [
+      "colormass",
+      "Rico Cilliers"
+    ],
+    "tile_cm": 26.9,
+    "mean_luminance": 0.2,
+    "mean_roughness": 0.5867
+  },
+  {
+    "id": "Leaf001",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Color",
+        "file": "color.jpg",
+        "member": "Leaf001_4K-JPG_Color.jpg",
+        "sha256": "269951aa91be4cfdec6d640deeaec84b3f1d064a22f56f756f6144ee5134baca",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "NormalDX",
+        "file": "normal.jpg",
+        "member": "Leaf001_4K-JPG_NormalDX.jpg",
+        "sha256": "461e87a285037c44b227e722656f3e8846b2ee11703b0bc7332b6acb8c04b5e6",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "Roughness",
+        "file": "surface.jpg",
+        "member": "Leaf001_4K-JPG_Roughness.jpg",
+        "sha256": "ee6f55733479765c52f1d05db7d044e7c0bbc31715dc894136fca1ff6b9a7e81",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://ambientcg.com/a/Leaf001",
+    "authors": [
+      "Lennart Demes"
+    ],
+    "tile_cm": 22,
+    "archive": "https://ambientcg.com/get?file=Leaf001_4K-JPG.zip",
+    "mean_luminance": 0.187,
+    "mean_roughness": 0.4487
+  },
+  {
+    "id": "lee_perry_smith",
+    "source": "https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/LeePerrySmith",
+    "authors": [
+      "Lee Perry-Smith / Infinite-Realities"
+    ],
+    "license": "CC-BY-3.0",
+    "tile_cm": 22,
+    "maps": {
+      "height": {
+        "channel": "Displacement",
+        "file": "height.jpg",
+        "pixels": [
+          4096,
+          4096
+        ],
+        "sha256": "937dea3ab1adea4624c9743ea0653fcb022235e6dcdebfb6e739b93f9d2a5cef",
+        "url": "https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/LeePerrySmith/Infinite-Level_02_Disp_NoSmoothUV-4096.jpg"
+      }
+    }
+  },
+  {
+    "id": "marble_01",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/marble_01/marble_01_diff_4k.jpg",
+        "sha256": "3c7805a8988323b46d45d747530b659b4aa46e5bfa0b57c3d21083a403de229d",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/marble_01/marble_01_nor_dx_4k.jpg",
+        "sha256": "4fd80a43dd0874a380560367bf7eb7f1886c8af2249c2dbd41048cfd276ee8a3",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/marble_01/marble_01_arm_4k.jpg",
+        "sha256": "d28423e9a9aca1c1dbc090d8ecf5b312114ffcf9dc7a35af291709ca46ddafd0",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://polyhaven.com/a/marble_01",
+    "authors": [
+      "Rob Tuytel"
+    ],
+    "tile_cm": 150.0,
+    "mean_luminance": 0.3487,
+    "mean_roughness": 0.508
+  },
+  {
+    "id": "Metal050B",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Color",
+        "file": "color.jpg",
+        "member": "Metal050B_4K-JPG_Color.jpg",
+        "sha256": "70d00e23f494051ceb2602614a865ee5e18b4d8763a05c16b5d0d8c574c4a759",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "NormalDX",
+        "file": "normal.jpg",
+        "member": "Metal050B_4K-JPG_NormalDX.jpg",
+        "sha256": "569d2e149c7308ebd55560f3851457233c433e9c5927d6ccdcd5f1409ede018b",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "Roughness",
+        "file": "surface.jpg",
+        "member": "Metal050B_4K-JPG_Roughness.jpg",
+        "sha256": "6324d116cdebd4dba8e1238a622c53c0f15375d52cad799e7378c80623fc84b1",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://ambientcg.com/a/Metal050B",
+    "authors": [
+      "Lennart Demes"
+    ],
+    "tile_cm": 50,
+    "archive": "https://ambientcg.com/get?file=Metal050B_4K-JPG.zip",
+    "mean_luminance": 0.9231,
+    "mean_roughness": 0.1153
+  },
+  {
+    "id": "Plastic010",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Color",
+        "file": "color.jpg",
+        "member": "Plastic010_4K-JPG_Color.jpg",
+        "sha256": "f25a6ef83731501acc70385c861a252bc9364dc6c82558b0ed7c8c872798f673",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "NormalDX",
+        "file": "normal.jpg",
+        "member": "Plastic010_4K-JPG_NormalDX.jpg",
+        "sha256": "6de4af2c403956ffaedf8a171366bc3acfab912c2182bf1c8cedce8f0a119539",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "Roughness",
+        "file": "surface.jpg",
+        "member": "Plastic010_4K-JPG_Roughness.jpg",
+        "sha256": "313b510c0f908dd41fb0b63b4b40e4b5073b3873d7f9441a28e79c042ccd1fba",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://ambientcg.com/a/Plastic010",
+    "authors": [
+      "Lennart Demes"
+    ],
+    "tile_cm": 50,
+    "archive": "https://ambientcg.com/get?file=Plastic010_4K-JPG.zip",
+    "mean_luminance": 0.3846,
+    "mean_roughness": 0.3634
+  },
+  {
+    "id": "red_rock_crab",
+    "source": "https://grab3d.com/models/animals/crab/",
+    "authors": [
+      "Grab3D"
+    ],
+    "license": "CC0-1.0",
+    "tile_cm": 8,
+    "originals": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "original/color.jpg",
+        "url": "https://grab3d.com/dl/crab/crab.glb",
+        "byte_range": [
+          25524588,
+          1811981
+        ],
+        "sha256": "60e35d3dd27626c2e1c61e731888e3385e91f88c9eaaf5f97258814985b4a485",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_gl",
+        "file": "original/normal.jpg",
+        "url": "https://grab3d.com/dl/crab/crab.glb",
+        "byte_range": [
+          23447868,
+          2076714
+        ],
+        "sha256": "70e6587597af4f4d2f4380113f994639484b447383aa78f19dbf964a1dce472a",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "original/surface.jpg",
+        "url": "https://grab3d.com/dl/crab/crab.glb",
+        "byte_range": [
+          27336572,
+          428136
+        ],
+        "sha256": "207861beccdb55d14e980ee1f497b797b80c9254fc80a75ffdb92543f49ea2fc",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "adaptation": "Native-pixel areas of the original UV atlas blended into a seamless tile. Bulk pigment, lighting gradients and UV chart edges are excluded.",
+    "maps": {
+      "color": {
+        "file": "color.jpg",
+        "channel": "Diffuse",
+        "sha256": "c419d96493bb0835d1fda01be45d86c67f584448e0f956dd369e258bea8b4980",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "file": "normal.jpg",
+        "channel": "nor_gl",
+        "sha256": "f8171f32b7343807287d0892c968436c240a1b49c70b4aab4966c93aabf1a2da",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "file": "surface.jpg",
+        "channel": "Roughness",
+        "sha256": "3ace39982d7d8c6604acaa5f8a6f1565c141957d80bd690d3b75392814fd50d4",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "mean_luminance": 0.2724,
+    "mean_roughness": 0.5483
+  },
+  {
+    "id": "rock_salt",
+    "source": "https://commons.wikimedia.org/wiki/File:Himalayan_salt_(coarse).jpg",
+    "authors": [
+      "Ivar Leidus"
+    ],
+    "license": "CC-BY-SA-4.0",
+    "tile_cm": 8,
+    "originals": {
+      "color": {
+        "file": "original/color.jpg",
+        "url": "https://commons.wikimedia.org/wiki/File:Himalayan_salt_(coarse).jpg",
+        "sha256": "c908a270fb787b7096d2dfca5b0d90144da62c1da4621a07559be770d0c41888",
+        "pixels": [
+          6000,
+          3375
+        ]
+      }
+    },
+    "adaptation": "Seamless native-pixel photographic grain. The normal and roughness channels are inferred from the photograph.",
+    "maps": {
+      "color": {
+        "file": "color.jpg",
+        "channel": "Diffuse",
+        "sha256": "c5ec7989b8644ee43f42199151dc64bb1e25ed568f89cc808bb8f11eee5a5ef0",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "file": "normal.jpg",
+        "channel": "nor_gl",
+        "sha256": "1b773ec9a469528e086fd0b4a27adbb1733c34d71c2c2bc8b361850ac892c242",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "file": "surface.jpg",
+        "channel": "Roughness",
+        "sha256": "e81649ad079583fbe3fa769d6a981a63506eb9d7a1f4196bb4b0caecdce485f7",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "mean_luminance": 0.2721,
+    "mean_roughness": 0.5482
+  },
+  {
+    "id": "roof_slates_02",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/roof_slates_02/roof_slates_02_diff_4k.jpg",
+        "sha256": "34fb590275ce0e6f66cf4472577d222265957a7d56c315254df11da339555edc",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/roof_slates_02/roof_slates_02_nor_dx_4k.jpg",
+        "sha256": "6cc8263c3dc94167324954f4eff65e0e89fd52f85d0965d70c2bb06a07a81267",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/roof_slates_02/roof_slates_02_arm_4k.jpg",
+        "sha256": "e7c9569250df5cc83aa7a8da328daeb10e29d5ca2e12caa67e2fe0b05ac628aa",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://polyhaven.com/a/roof_slates_02",
+    "authors": [
+      "Rob Tuytel"
+    ],
+    "tile_cm": 300.0,
+    "mean_luminance": 0.2458,
+    "mean_roughness": 0.8472
+  },
+  {
+    "id": "rough_linen",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rough_linen/rough_linen_diff_4k.jpg",
+        "sha256": "dca61aacd6cf3194681070cede3c16a3b61a32cb3eef5bf4c52db698b2286d3d",
+        "pixels": [
+          4096,
+          4105
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rough_linen/rough_linen_nor_dx_4k.jpg",
+        "sha256": "16988e98304dbf8bf7a5b918ea5c460d3ad2362622a2fba9d0e931f29bc74460",
+        "pixels": [
+          4096,
+          4105
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rough_linen/rough_linen_arm_4k.jpg",
+        "sha256": "3793684c32af668183155df6a4f6485494e4bc16fdca7e7c70bcb10b1805e54b",
+        "pixels": [
+          4096,
+          4105
+        ]
+      }
+    },
+    "source": "https://polyhaven.com/a/rough_linen",
+    "authors": [
+      "colormass",
+      "Rico Cilliers"
+    ],
+    "tile_cm": 27.1,
+    "mean_luminance": 0.4007,
+    "mean_roughness": 0.6617
+  },
+  {
+    "id": "Rubber004",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Color",
+        "file": "color.jpg",
+        "member": "Rubber004_4K-JPG_Color.jpg",
+        "sha256": "670796136e98f89b3d2bcbd7c326d8b10bbd8ff602fa592737b28e3cbfe36264",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "NormalDX",
+        "file": "normal.jpg",
+        "member": "Rubber004_4K-JPG_NormalDX.jpg",
+        "sha256": "7220874c8ebb585c09254e6e602c34562d01f02fd4969ee54b07d0c7b9260c37",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "Roughness",
+        "file": "surface.jpg",
+        "member": "Rubber004_4K-JPG_Roughness.jpg",
+        "sha256": "b5b89a0f882ba59bf0b479a57c29bb21fa116b764b59ed3e82b2efb6848dc917",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://ambientcg.com/a/Rubber004",
+    "authors": [
+      "Lennart Demes"
+    ],
+    "tile_cm": 75,
+    "archive": "https://ambientcg.com/get?file=Rubber004_4K-JPG.zip",
+    "mean_luminance": 0.0248,
+    "mean_roughness": 0.5907
+  },
+  {
+    "id": "sandstone_blocks_04",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/sandstone_blocks_04/sandstone_blocks_04_diff_4k.jpg",
+        "sha256": "c5b1225790cd0b4dbadf1e7c680a2fca8e4f196754984e4aa1b492ec88d96e0f",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/sandstone_blocks_04/sandstone_blocks_04_nor_dx_4k.jpg",
+        "sha256": "e4daef30970a654c515b69ee1d2f6df1609ac8733b5b17cf3ebf0a3703e8cc59",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/sandstone_blocks_04/sandstone_blocks_04_arm_4k.jpg",
+        "sha256": "c57905c388ca914915f64dd545384c5801b5394cc2adc3cf378153b355a34a85",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://polyhaven.com/a/sandstone_blocks_04",
+    "authors": [
+      "Rob Tuytel"
+    ],
+    "tile_cm": 300.0,
+    "mean_luminance": 0.4043,
+    "mean_roughness": 0.8816
+  },
+  {
+    "id": "shark_skin",
+    "source": "https://grab3d.com/models/animals/great-white-shark/",
+    "authors": [
+      "Grab3D"
+    ],
+    "license": "CC0-1.0",
+    "tile_cm": 25,
+    "originals": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "original/color.jpg",
+        "url": "https://grab3d.com/dl/great-white-shark/great-white-shark.glb",
+        "byte_range": [
+          7501916,
+          1755741
+        ],
+        "sha256": "98d6639a657cf40dc517c3c33f25a317520f85b35eee1e258ee1e97299d9dcb8",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_gl",
+        "file": "original/normal.jpg",
+        "url": "https://grab3d.com/dl/great-white-shark/great-white-shark.glb",
+        "byte_range": [
+          4992020,
+          2509891
+        ],
+        "sha256": "afd5d2e29c9c92b3a385d7a354e0687e8124807a2877e18017b0ede17db30de1",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "original/surface.jpg",
+        "url": "https://grab3d.com/dl/great-white-shark/great-white-shark.glb",
+        "byte_range": [
+          9257660,
+          262001
+        ],
+        "sha256": "850b818f5ff72e12c89dcf058e27e951df333af0129b0596b024966e06d81c33",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "adaptation": "Native-pixel areas of the original UV atlas blended into a seamless tile. Bulk pigment, lighting gradients and UV chart edges are excluded.",
+    "maps": {
+      "color": {
+        "file": "color.jpg",
+        "channel": "Diffuse",
+        "sha256": "643bac6e497b681749c28eaca4a2836a8207559ec6a4d60b2599ee924edd12c0",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "file": "normal.jpg",
+        "channel": "nor_gl",
+        "sha256": "44c2b35eac97dada7cd51aa184f97fd14f762334ec56a128272203c3c3adfb41",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "file": "surface.jpg",
+        "channel": "Roughness",
+        "sha256": "8a27918c4685a0f42ac8c7d823023fbb6463eceb167cd3dc92f9e298b61aefd6",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "mean_luminance": 0.2657,
+    "mean_roughness": 0.5483
+  },
+  {
+    "id": "SurfaceImperfections003",
+    "license": "CC0-1.0",
+    "maps": {
+      "surface": {
+        "channel": "Opacity",
+        "file": "surface.jpg",
+        "member": "SurfaceImperfections003_4K-JPG_Opacity.jpg",
+        "sha256": "ab4f635129f7de43706351e154aaf4c3fd23e566e3aa52df9ba3cff35e029b2d",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://ambientcg.com/a/SurfaceImperfections003",
+    "authors": [
+      "Lennart Demes"
+    ],
+    "tile_cm": 60,
+    "archive": "https://ambientcg.com/get?file=SurfaceImperfections003_4K-JPG.zip",
+    "mean_roughness": 0.1359
+  },
+  {
+    "id": "white_plaster_02",
+    "license": "CC0-1.0",
+    "maps": {
+      "color": {
+        "channel": "Diffuse",
+        "file": "color.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/white_plaster_02/white_plaster_02_diff_4k.jpg",
+        "sha256": "a0c48b2de0d4e4c5ad51cda7110dbeb31698fa41b87bce3b28caa608b6e64745",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "channel": "nor_dx",
+        "file": "normal.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/white_plaster_02/white_plaster_02_nor_dx_4k.jpg",
+        "sha256": "02991922cfb43e6e748385ff613b2bae2caf280b22dbf2481f38da73cacd82c8",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "channel": "arm",
+        "file": "surface.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/white_plaster_02/white_plaster_02_arm_4k.jpg",
+        "sha256": "cce1d58c467049c24ed1257de423bd67027c5ab200a77e1c41bd7f97ac4f9dd2",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "source": "https://polyhaven.com/a/white_plaster_02",
+    "authors": [
+      "Rob Tuytel"
+    ],
+    "tile_cm": 100.0,
+    "mean_luminance": 0.2461,
+    "mean_roughness": 0.9098
+  },
+  {
+    "id": "wood_charcoal",
+    "source": "https://commons.wikimedia.org/wiki/File:Close-up_of_pieces_of_charcoal.jpg",
+    "authors": [
+      "Tim Brunauer / Deutsche Gesellschaft für Internationale Zusammenarbeit (GIZ)"
+    ],
+    "license": "CC-BY-SA-4.0",
+    "tile_cm": 19,
+    "originals": {
+      "color": {
+        "file": "original/color.jpg",
+        "url": "https://commons.wikimedia.org/wiki/File:Close-up_of_pieces_of_charcoal.jpg",
+        "sha256": "f781a3cd35264ad3381f1c9afddd419b717aa2826ca5d14a5f04a53be66dbc55",
+        "pixels": [
+          6000,
+          4000
+        ]
+      }
+    },
+    "adaptation": "Seamless native-pixel photographic grain. The normal and roughness channels are inferred from the photograph.",
+    "maps": {
+      "color": {
+        "file": "color.jpg",
+        "channel": "Diffuse",
+        "sha256": "a4ffd2b9dde16c55da285724354ee1bb6751646d2cdd6ac35ca4c0a90d6eb33b",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "normal": {
+        "file": "normal.jpg",
+        "channel": "nor_gl",
+        "sha256": "626370cc1d3022a715c3123559cf0893219b1cb7a15da2b2e11f7f8b5ca6a865",
+        "pixels": [
+          4096,
+          4096
+        ]
+      },
+      "surface": {
+        "file": "surface.jpg",
+        "channel": "Roughness",
+        "sha256": "3e0556c6b2e081bb2e1c2d1ae124f4c255b3a246eda58fd813566dc5a32f30aa",
+        "pixels": [
+          4096,
+          4096
+        ]
+      }
+    },
+    "mean_luminance": 0.2696,
+    "mean_roughness": 0.5511
+  }
+]

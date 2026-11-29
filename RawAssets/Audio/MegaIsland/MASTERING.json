@@ -1,0 +1,5192 @@
+{
+  "SW_Amb_Downtown_Day_Loop.wav": {
+    "seconds": 66.20404,
+    "lufs": -23.0,
+    "dBTP": -6.34,
+    "sha256": "afbb71ee47bd4fc1316b4237f233783e91a8f7da7914c8ec949e38fa3947e95e",
+    "layers": [
+      {
+        "source": "161238",
+        "start_s": 25.2328
+      },
+      {
+        "source": "59054",
+        "start_s": 5.2525
+      },
+      {
+        "source": "268928",
+        "start_s": 8.33
+      }
+    ],
+    "join_delta": 0.00589
+  },
+  "SW_Music_GalleryLounge_Loop.wav": {
+    "seconds": 45.0,
+    "lufs": -23.0,
+    "dBTP": -6.48,
+    "sha256": "53d4a37ed3515e0fbd8c8f4b01ea339542e25257731ecabcf240a22316780ef9",
+    "layers": [
+      {
+        "source": "lobby",
+        "start_s": 32.1094
+      }
+    ],
+    "join_delta": 0.001587
+  },
+  "SW_Step_WoodPier_02.wav": {
+    "seconds": 0.2269,
+    "lufs": -14.08,
+    "dBTP": -1.1,
+    "sha256": "d046e5529ea5d2e3ab4172ea49be5446ace78577618234227ecfb2b870e34f9a",
+    "layers": [
+      {
+        "source": "t~wood01",
+        "start_s": 0.0148
+      }
+    ]
+  },
+  "SW_UI_Click_01.wav": {
+    "seconds": 0.05,
+    "lufs": -14.25,
+    "dBTP": -1.1,
+    "sha256": "4368d9071ead181bf7382030b2398d485a3d17855b039bf78760de858436bf10",
+    "layers": [
+      {
+        "source": "k~click_001",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_Amb_Downtown_Night_Loop.wav": {
+    "seconds": 58.31669,
+    "lufs": -23.0,
+    "dBTP": -8.58,
+    "sha256": "7fe2a70e3d2256028deda51bbc240f13575eed548cc61b5ae08d29e13b2946a2",
+    "layers": [
+      {
+        "source": "138277",
+        "start_s": 4.3627
+      },
+      {
+        "source": "195202",
+        "start_s": 7.5297
+      },
+      {
+        "source": "68749",
+        "start_s": 1.347
+      }
+    ],
+    "join_delta": 0.007202
+  },
+  "SW_Amb_CargoPort_Day_Loop.wav": {
+    "seconds": 59.15079,
+    "lufs": -23.0,
+    "dBTP": -3.17,
+    "sha256": "2edc3f3a8d0f3c9e752d543d9cb75f742807fbbd7558145fca0358f62fa9f727",
+    "layers": [
+      {
+        "source": "90720",
+        "start_s": 7.2675
+      },
+      {
+        "source": "58503",
+        "start_s": 8.2543
+      },
+      {
+        "source": "340637",
+        "start_s": 3.2783
+      }
+    ],
+    "join_delta": 0.007965
+  },
+  "SW_Amb_CargoPort_Night_Loop.wav": {
+    "seconds": 55.8621,
+    "lufs": -23.0,
+    "dBTP": -1.35,
+    "sha256": "52876599f45b6209b6e552bdf88fc9e0a0c15da102b94afa0f9438159e0b220a",
+    "layers": [
+      {
+        "source": "254130",
+        "start_s": 4.382
+      },
+      {
+        "source": "388970",
+        "start_s": 4.1613
+      },
+      {
+        "source": "367175",
+        "start_s": 3.7938
+      }
+    ],
+    "join_delta": 0.001343
+  },
+  "SW_Amb_Marina_Day_Loop.wav": {
+    "seconds": 55.15948,
+    "lufs": -23.04,
+    "dBTP": -1.1,
+    "sha256": "7584c89aea180d071b35ad59718bf18f2dbb5158bd4a0e183de3d9954430b27f",
+    "layers": [
+      {
+        "source": "58504",
+        "start_s": 21.2425
+      },
+      {
+        "source": "43778",
+        "start_s": 7.7634
+      },
+      {
+        "source": "260121",
+        "start_s": 15.5043
+      }
+    ],
+    "join_delta": 0.011871
+  },
+  "SW_Amb_Marina_Night_Loop.wav": {
+    "seconds": 64.30006,
+    "lufs": -23.0,
+    "dBTP": -2.42,
+    "sha256": "39dd74ecf02c35242a3a7092c948d8fc1deb804777cf5491d1a72d1678767d14",
+    "layers": [
+      {
+        "source": "388970",
+        "start_s": 8.0349
+      },
+      {
+        "source": "90721",
+        "start_s": 8.8323
+      },
+      {
+        "source": "260124",
+        "start_s": 4.992
+      }
+    ],
+    "join_delta": 0.003784
+  },
+  "SW_Amb_Market_Day_Loop.wav": {
+    "seconds": 56.18915,
+    "lufs": -23.0,
+    "dBTP": -3.99,
+    "sha256": "0b1390b84f6f78f93bae4af5b404d7ae351864d03068ddef2bcd46f9ee2b4eda",
+    "layers": [
+      {
+        "source": "72006",
+        "start_s": 11.0244
+      },
+      {
+        "source": "60688",
+        "start_s": 3.1692
+      },
+      {
+        "source": "138277",
+        "start_s": 5.2604
+      }
+    ],
+    "join_delta": 0.005066
+  },
+  "SW_Amb_Market_Night_Loop.wav": {
+    "seconds": 59.72065,
+    "lufs": -23.01,
+    "dBTP": -7.15,
+    "sha256": "6e2ca9d46504c82d8f4fb77d7737eb2769c90ae1dfc4819d5fe17cebd07e19ff",
+    "layers": [
+      {
+        "source": "72009",
+        "start_s": 0.5012
+      },
+      {
+        "source": "260122",
+        "start_s": 8.5691
+      },
+      {
+        "source": "220281",
+        "start_s": 10.5328
+      }
+    ],
+    "join_delta": 0.011505
+  },
+  "SW_Amb_NorthHills_Day_Loop.wav": {
+    "seconds": 56.13594,
+    "lufs": -22.99,
+    "dBTP": -1.41,
+    "sha256": "fdfbee9c9e3adb13a7d38ce4c597d6a6c42e7617a2f7f765e842551ffbb0f709",
+    "layers": [
+      {
+        "source": "79253",
+        "start_s": 2.1873
+      },
+      {
+        "source": "223449",
+        "start_s": 13.6287
+      },
+      {
+        "source": "20783",
+        "start_s": 2.2184
+      }
+    ],
+    "join_delta": 0.00528
+  },
+  "SW_Amb_NorthHills_Night_Loop.wav": {
+    "seconds": 66.78881,
+    "lufs": -23.0,
+    "dBTP": -4.93,
+    "sha256": "8aca95ead4660636a1b81115fa4a11f32b8cff1b802ade9e776b338d11bf5ad8",
+    "layers": [
+      {
+        "source": "68749",
+        "start_s": 1.8236
+      },
+      {
+        "source": "126741",
+        "start_s": 19.459
+      },
+      {
+        "source": "130971",
+        "start_s": 8.7758
+      }
+    ],
+    "join_delta": 0.009796
+  },
+  "SW_Amb_RockCape_Day_Loop.wav": {
+    "seconds": 61.40565,
+    "lufs": -23.0,
+    "dBTP": -1.67,
+    "sha256": "fb3ae9d99082e234d5bb81cd3139d1afaf93d90713ad2200b21d1cb6cfbe7828",
+    "layers": [
+      {
+        "source": "376799",
+        "start_s": 6.2584
+      },
+      {
+        "source": "162252",
+        "start_s": 10.5835
+      },
+      {
+        "source": "77467",
+        "start_s": 23.6675
+      }
+    ],
+    "join_delta": 0.000824
+  },
+  "SW_Amb_RockCape_Night_Loop.wav": {
+    "seconds": 58.68754,
+    "lufs": -23.0,
+    "dBTP": -1.56,
+    "sha256": "330bc5b1a5e9790c2a647fb5cfd0372f37f564ea8ace7facb3bf9b04c1ba4a96",
+    "layers": [
+      {
+        "source": "279047",
+        "start_s": 18.0224
+      },
+      {
+        "source": "256862",
+        "start_s": 11.1236
+      },
+      {
+        "source": "77466",
+        "start_s": 2.5129
+      }
+    ],
+    "join_delta": 0.002228
+  },
+  "SW_Room_HarbourOffice_Loop.wav": {
+    "seconds": 22.3551,
+    "lufs": -23.0,
+    "dBTP": -5.55,
+    "sha256": "4db3e9672c23d4e0f2529d9c1a0ff85a3f39f9df4991188be165153c124f048e",
+    "layers": [
+      {
+        "source": "195202",
+        "start_s": 4.2065
+      },
+      {
+        "source": "136251",
+        "start_s": 5.3097
+      }
+    ],
+    "join_delta": 0.002838
+  },
+  "SW_Room_Shipyard_Loop.wav": {
+    "seconds": 22.41827,
+    "lufs": -23.0,
+    "dBTP": -3.96,
+    "sha256": "03ccc43798456f91184441c5829e49b0518cd6ddc515df30b40fdb0544975017",
+    "layers": [
+      {
+        "source": "279043",
+        "start_s": 0.568
+      },
+      {
+        "source": "76006",
+        "start_s": 11.9763
+      },
+      {
+        "source": "58504",
+        "start_s": 0.7759
+      }
+    ],
+    "join_delta": 0.001709
+  },
+  "SW_Room_MeridianTower_Loop.wav": {
+    "seconds": 24.13856,
+    "lufs": -23.0,
+    "dBTP": -5.92,
+    "sha256": "47544944c9970f159daef9466aab75132e19fa4e00c97327cac1e40af21206b8",
+    "layers": [
+      {
+        "source": "241701",
+        "start_s": 3.6012
+      },
+      {
+        "source": "260124",
+        "start_s": 13.5886
+      }
+    ],
+    "join_delta": 0.00235
+  },
+  "SW_Room_Passage_Loop.wav": {
+    "seconds": 25.43525,
+    "lufs": -22.99,
+    "dBTP": -1.5,
+    "sha256": "f12b7a58e9d6beb5051b9f58425cb722ae9e59ac94e43d99c4a29cedddedbeca",
+    "layers": [
+      {
+        "source": "260122",
+        "start_s": 10.8163
+      },
+      {
+        "source": "387955",
+        "start_s": 1.0091
+      }
+    ],
+    "join_delta": 0.000214
+  },
+  "SW_Room_Garage_Loop.wav": {
+    "seconds": 27.3675,
+    "lufs": -23.0,
+    "dBTP": -6.77,
+    "sha256": "8310eba9f72b80777ea5f8dbaae062eb1b0160121d2af61b445847f2e849c135",
+    "layers": [
+      {
+        "source": "273620",
+        "start_s": 6.7923
+      },
+      {
+        "source": "340711",
+        "start_s": 7.3944
+      }
+    ],
+    "join_delta": 0.001862
+  },
+  "SW_Room_QuayLounge_Loop.wav": {
+    "seconds": 27.2776,
+    "lufs": -23.0,
+    "dBTP": -6.74,
+    "sha256": "167a1ab1528eae70860308f11a6e5708c54357f1c80588fab7b36ab0c6d124aa",
+    "layers": [
+      {
+        "source": "338964",
+        "start_s": 5.909
+      },
+      {
+        "source": "260121",
+        "start_s": 10.7328
+      }
+    ],
+    "join_delta": 0.005157
+  },
+  "SW_Music_QuayBeat_Loop.wav": {
+    "seconds": 54.85715,
+    "lufs": -23.0,
+    "dBTP": -4.59,
+    "sha256": "23343d208d432d2caa929ce306af1acc3c92fd0ac90c9d29d2d9fb41fe73aa9c",
+    "layers": [
+      {
+        "source": "bossa",
+        "start_s": 71.9986
+      }
+    ],
+    "join_delta": 0.003906
+  },
+  "SW_Int_TerminalKey_01.wav": {
+    "seconds": 0.16121,
+    "lufs": -14.0,
+    "dBTP": -3.17,
+    "sha256": "a659348a325dcf168f6d8bbb92ce5d96d077d8ab0a8cee4d105ffdddfe241e6b",
+    "layers": [
+      {
+        "source": "215980",
+        "start_s": 1.116
+      }
+    ]
+  },
+  "SW_Int_TerminalKey_02.wav": {
+    "seconds": 0.18935,
+    "lufs": -14.0,
+    "dBTP": -1.86,
+    "sha256": "20843fe76044c7e08ae8f618643a547e6928350b1152d5845daceeaf9351c071",
+    "layers": [
+      {
+        "source": "223101",
+        "start_s": 10.2779
+      }
+    ]
+  },
+  "SW_Int_TerminalKey_03.wav": {
+    "seconds": 0.20306,
+    "lufs": -13.99,
+    "dBTP": -1.11,
+    "sha256": "43e11ad060bc4e47309db93dc33c5516e534815fb904641ca7c153929ea8369a",
+    "layers": [
+      {
+        "source": "158057",
+        "start_s": 13.8028
+      }
+    ]
+  },
+  "SW_Int_TerminalKey_04.wav": {
+    "seconds": 0.17979,
+    "lufs": -14.0,
+    "dBTP": -1.21,
+    "sha256": "218b87503f684d5842b58e4ae324a43d9ba164ced1992a2418b10c91102d6343",
+    "layers": [
+      {
+        "source": "407802",
+        "start_s": 19.848
+      }
+    ]
+  },
+  "SW_Int_DispatchPA_01.wav": {
+    "seconds": 2.56429,
+    "lufs": -14.0,
+    "dBTP": -1.29,
+    "sha256": "ebb4ba87afba6be346e7ceca29c40504db12d686602dba65ce0130d1cad19185",
+    "layers": [
+      {
+        "source": "160606",
+        "start_s": 2.157
+      }
+    ]
+  },
+  "SW_Int_DispatchPA_02.wav": {
+    "seconds": 2.29594,
+    "lufs": -14.0,
+    "dBTP": -1.94,
+    "sha256": "ddd5ff80810fd9d2f36ff652042ac398c82f09e9f0d1e0fc58da066ca918941e",
+    "layers": [
+      {
+        "source": "51688",
+        "start_s": 6.603
+      }
+    ]
+  },
+  "SW_Int_DispatchPA_03.wav": {
+    "seconds": 3.23631,
+    "lufs": -13.99,
+    "dBTP": -1.95,
+    "sha256": "0fa99c606c0849d2bcaef6fbad29684e8804874ab0ed2e5a27967b953924b6a0",
+    "layers": [
+      {
+        "source": "28453",
+        "start_s": 11.382
+      }
+    ]
+  },
+  "SW_Int_DispatchPA_04.wav": {
+    "seconds": 2.37785,
+    "lufs": -13.99,
+    "dBTP": -1.22,
+    "sha256": "323a7ffa7a20c4deda4d3a24648ce4d2892cb0de677e256edb5eba3b41303be6",
+    "layers": [
+      {
+        "source": "160606",
+        "start_s": 11.325
+      }
+    ]
+  },
+  "SW_Int_PneumaticTool_01.wav": {
+    "seconds": 0.6,
+    "lufs": -13.99,
+    "dBTP": -1.17,
+    "sha256": "26b8184a204c90332e972d7203edc4d37a29d6854abc3b3eaf55c4ec3b0cce94",
+    "layers": [
+      {
+        "source": "386255",
+        "start_s": 0.024
+      }
+    ]
+  },
+  "SW_Int_PneumaticTool_02.wav": {
+    "seconds": 0.6,
+    "lufs": -13.98,
+    "dBTP": -1.69,
+    "sha256": "f04e62a5ae7eb30f4e5b70c18edf0e8390149f59a1db239ae152dc17f7f420c9",
+    "layers": [
+      {
+        "source": "386251",
+        "start_s": 2.9617
+      }
+    ]
+  },
+  "SW_Int_PneumaticTool_03.wav": {
+    "seconds": 1.09381,
+    "lufs": -14.0,
+    "dBTP": -1.12,
+    "sha256": "3519033d0a66f40d34d8779d66c834f97f423740474fa8e9816b86c958a97412",
+    "layers": [
+      {
+        "source": "386272",
+        "start_s": 4.056
+      }
+    ]
+  },
+  "SW_Int_PneumaticTool_04.wav": {
+    "seconds": 0.6,
+    "lufs": -14.01,
+    "dBTP": -1.12,
+    "sha256": "883d674102561c29d8038b9ba836228eb59f73a07ef31005e18ea1c8f6ec5830",
+    "layers": [
+      {
+        "source": "386275",
+        "start_s": 6.3
+      }
+    ]
+  },
+  "SW_Int_DockSlosh_Loop.wav": {
+    "seconds": 18.16771,
+    "lufs": -23.01,
+    "dBTP": -2.33,
+    "sha256": "4243a0524a7d1ebe160bc7d53b400324a0fd1b6b2132e23947024a0d1133ee1e",
+    "layers": [
+      {
+        "source": "58503",
+        "start_s": 4.9891
+      },
+      {
+        "source": "388970",
+        "start_s": 4.3715
+      }
+    ],
+    "join_delta": 0.006104
+  },
+  "SW_Int_LiftTravel_Loop.wav": {
+    "seconds": 6.6199,
+    "lufs": -22.99,
+    "dBTP": -4.3,
+    "sha256": "3dfa422cc0ffb7ae76949c8f54c5d1ede990e93a2950e2795af3a33a533f8cdb",
+    "layers": [
+      {
+        "source": "176037",
+        "start_s": 16.0952
+      }
+    ],
+    "join_delta": 0.002655
+  },
+  "SW_Int_LiftChime_01.wav": {
+    "seconds": 0.5994,
+    "lufs": -14.0,
+    "dBTP": -1.15,
+    "sha256": "d9810e9a935ed9a776a878db6da90c12a1563af18198ea4b6ebb60f56e394ac2",
+    "layers": [
+      {
+        "source": "k~glass_003",
+        "start_s": 0.0226
+      }
+    ]
+  },
+  "SW_Int_LiftChime_02.wav": {
+    "seconds": 0.97323,
+    "lufs": -14.01,
+    "dBTP": -1.45,
+    "sha256": "43eab50e703729578f9f43d4cc4f4859a551a65d6227ff4a9192efe18c2d2810",
+    "layers": [
+      {
+        "source": "k~glass_004",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_Int_LiftChime_03.wav": {
+    "seconds": 0.56702,
+    "lufs": -13.97,
+    "dBTP": -1.19,
+    "sha256": "af96c2443a7918593f2ad37ce64d8f0f480f0b9f10191d3c612bfdbdec9d0937",
+    "layers": [
+      {
+        "source": "k~glass_006",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_Int_LiftChime_04.wav": {
+    "seconds": 0.56258,
+    "lufs": -13.99,
+    "dBTP": -1.19,
+    "sha256": "6df81c1bb31ef5f4a34e124a2f327543a55b6453d5e0eee5a11dc3d96cc75b76",
+    "layers": [
+      {
+        "source": "k~glass_003",
+        "start_s": 0.0226
+      }
+    ]
+  },
+  "SW_Int_SkyDeckWind_Loop.wav": {
+    "seconds": 18.52748,
+    "lufs": -23.01,
+    "dBTP": -6.08,
+    "sha256": "4e8943db7d7672ddbe33c77b3e8a88b31d87c120c907701a84ccfcd73253ebfe",
+    "layers": [
+      {
+        "source": "407013",
+        "start_s": 5.1015
+      },
+      {
+        "source": "268928",
+        "start_s": 2.6834
+      }
+    ],
+    "join_delta": 0.00296
+  },
+  "SW_Int_Till_01.wav": {
+    "seconds": 0.33425,
+    "lufs": -14.0,
+    "dBTP": -1.46,
+    "sha256": "71ed84c5641d3bfc384397ecb91277b52a7321aac2444b0045afcfe3a655f198",
+    "layers": [
+      {
+        "source": "32904",
+        "start_s": 3.825
+      }
+    ]
+  },
+  "SW_Int_Till_02.wav": {
+    "seconds": 0.45404,
+    "lufs": -14.0,
+    "dBTP": -1.6,
+    "sha256": "08f564a5d1aa7cdb2669576930a9499b3ada01e1a3e4d276bf33c63d65b99b0f",
+    "layers": [
+      {
+        "source": "209578",
+        "start_s": 0.114
+      }
+    ]
+  },
+  "SW_Int_Till_03.wav": {
+    "seconds": 0.24879,
+    "lufs": -14.28,
+    "dBTP": -1.1,
+    "sha256": "fc86e6f56ee0653ee20df631994680e04386b396ab64953e0962cb284a3e946e",
+    "layers": [
+      {
+        "source": "32903",
+        "start_s": 5.292
+      }
+    ]
+  },
+  "SW_Int_Till_04.wav": {
+    "seconds": 0.27915,
+    "lufs": -14.01,
+    "dBTP": -1.07,
+    "sha256": "f820aab42b4aca803bf039bb34e57c3a07f5a4acbb36cdd7a5fd4440146449b5",
+    "layers": [
+      {
+        "source": "140222",
+        "start_s": 2.292
+      }
+    ]
+  },
+  "SW_Int_CarLift_Loop.wav": {
+    "seconds": 4.61358,
+    "lufs": -23.01,
+    "dBTP": -8.84,
+    "sha256": "ac81bd51f270f26640e01570d1abdbe959e10389eb09bbf24f123f6386a75e46",
+    "layers": [
+      {
+        "source": "202752",
+        "start_s": 22.2939
+      }
+    ],
+    "join_delta": 0.002838
+  },
+  "SW_Int_ImpactWrench_01.wav": {
+    "seconds": 0.5881,
+    "lufs": -14.1,
+    "dBTP": -1.1,
+    "sha256": "7a2ddc80354ba9ddee8bafc1a10c696660e8b5176b68194698c1f7ad3b7530ea",
+    "layers": [
+      {
+        "source": "386300",
+        "start_s": 0.651
+      }
+    ]
+  },
+  "SW_Int_ImpactWrench_02.wav": {
+    "seconds": 0.45,
+    "lufs": -14.02,
+    "dBTP": -1.15,
+    "sha256": "c687868c7d5387d8306072e3bf5bd819c19bb69c823710b5cfae4c6bceb5727e",
+    "layers": [
+      {
+        "source": "386307",
+        "start_s": 3.015
+      }
+    ]
+  },
+  "SW_Int_ImpactWrench_03.wav": {
+    "seconds": 0.45,
+    "lufs": -14.01,
+    "dBTP": -1.65,
+    "sha256": "7a7b72bb2c9b0f26622b8730914a0adb91a1e7a708f09f409dfcff1dd43a3d25",
+    "layers": [
+      {
+        "source": "386303",
+        "start_s": 6.057
+      }
+    ]
+  },
+  "SW_Int_ImpactWrench_04.wav": {
+    "seconds": 1.08035,
+    "lufs": -13.99,
+    "dBTP": -4.45,
+    "sha256": "74a4bcc3b7131b9b4c815dd948135a01dce3220f5cd395e4337babc95f5358f5",
+    "layers": [
+      {
+        "source": "386281",
+        "start_s": 7.53
+      }
+    ]
+  },
+  "SW_Int_Glasses_01.wav": {
+    "seconds": 0.85598,
+    "lufs": -14.1,
+    "dBTP": -1.1,
+    "sha256": "6ddf308b793e7042d8dfa39c87c14f5d5470f2be92273f8ff2711799463555e2",
+    "layers": [
+      {
+        "source": "272478",
+        "start_s": 4.0494
+      }
+    ]
+  },
+  "SW_Int_Glasses_02.wav": {
+    "seconds": 0.69721,
+    "lufs": -13.97,
+    "dBTP": -1.58,
+    "sha256": "46332fa0ae8b36dead6ce01c8445a7b6bc7d3cab70c3cd2345a54994a5762c53",
+    "layers": [
+      {
+        "source": "32918",
+        "start_s": 11.952
+      }
+    ]
+  },
+  "SW_Int_Glasses_03.wav": {
+    "seconds": 0.4,
+    "lufs": -14.05,
+    "dBTP": -1.2,
+    "sha256": "4eca90f2b0782f600e3c30e5bc774ef1079214e0f3c3a1f80882cbb3952094c9",
+    "layers": [
+      {
+        "source": "92638",
+        "start_s": 8.163
+      }
+    ]
+  },
+  "SW_Int_Glasses_04.wav": {
+    "seconds": 0.4,
+    "lufs": -14.05,
+    "dBTP": -1.89,
+    "sha256": "c7a9df7e80cec648f421ca6ecfb81a820d1c1502abd0b4f9f66f595f859319e8",
+    "layers": [
+      {
+        "source": "126889",
+        "start_s": 6.27
+      }
+    ]
+  },
+  "SW_Pos_PortCrane_Mono_Loop.wav": {
+    "seconds": 12.30596,
+    "lufs": -23.0,
+    "dBTP": -3.08,
+    "sha256": "a0240cde4efeac39c6fb7ebfc447afaa133910e39a2179e3c8e0b5fe5b9266bd",
+    "layers": [
+      {
+        "source": "76006",
+        "start_s": 3.318
+      },
+      {
+        "source": "340637",
+        "start_s": 3.9029
+      }
+    ],
+    "join_delta": 0.008026
+  },
+  "SW_Pos_HVAC_Mono_Loop.wav": {
+    "seconds": 11.77223,
+    "lufs": -23.0,
+    "dBTP": -8.58,
+    "sha256": "66b63bf2db73f03b73b7445070cb0089a1ae7277b3b66ce5e16fb10d1925e20b",
+    "layers": [
+      {
+        "source": "273620",
+        "start_s": 3.4893
+      }
+    ],
+    "join_delta": 0.00589
+  },
+  "SW_Pos_Transformer_Mono_Loop.wav": {
+    "seconds": 11.5829,
+    "lufs": -22.99,
+    "dBTP": -11.6,
+    "sha256": "837fe7a37cbd5b93beca42bffe5939bf54da8f581c2a6af068ed8f4b79b3755c",
+    "layers": [
+      {
+        "source": "367175",
+        "start_s": 6.185
+      },
+      {
+        "source": "245835",
+        "start_s": 11.1259
+      }
+    ],
+    "join_delta": 0.002289
+  },
+  "SW_Pos_Fountain_Mono_Loop.wav": {
+    "seconds": 19.18704,
+    "lufs": -23.03,
+    "dBTP": -1.1,
+    "sha256": "ff0424133abde8080656a0593acb9e7abfc9b16fffebd116da18e37c8599b546",
+    "layers": [
+      {
+        "source": "53460",
+        "start_s": 0.4745
+      },
+      {
+        "source": "216405",
+        "start_s": 0.0151
+      }
+    ],
+    "join_delta": 0.006775
+  },
+  "SW_Pos_Neon_Mono_Loop.wav": {
+    "seconds": 7.67171,
+    "lufs": -23.0,
+    "dBTP": -8.09,
+    "sha256": "5e1db0af134d0512ad91e5a570c70e350697e43aa95a1226b4a8c3d48712445d",
+    "layers": [
+      {
+        "source": "245835",
+        "start_s": 15.2943
+      }
+    ],
+    "join_delta": 0.006714
+  },
+  "SW_Pos_Cafe_Mono_Loop.wav": {
+    "seconds": 14.743,
+    "lufs": -23.0,
+    "dBTP": -1.69,
+    "sha256": "2be5ae1d73793fdb7f35aeadbe845b30537d5d12f85dd46b8c8d12b00b4ccfa0",
+    "layers": [
+      {
+        "source": "71787",
+        "start_s": 6.4201
+      },
+      {
+        "source": "338964",
+        "start_s": 0.9413
+      }
+    ],
+    "join_delta": 0.012726
+  },
+  "SW_Pos_Brazier_Mono_Loop.wav": {
+    "seconds": 10.37146,
+    "lufs": -22.99,
+    "dBTP": -2.05,
+    "sha256": "7a3e6a70834de5f0dd32fc1a623392b905f5db03e23c4720c0a88bb29c227380",
+    "layers": [
+      {
+        "source": "363092",
+        "start_s": 9.4109
+      },
+      {
+        "source": "234548",
+        "start_s": 1.8487
+      }
+    ],
+    "join_delta": 0.001129
+  },
+  "SW_Pos_SteamVent_Mono_Loop.wav": {
+    "seconds": 10.63612,
+    "lufs": -22.99,
+    "dBTP": -10.0,
+    "sha256": "e3756af53c10ad6a472eaf6908835ba312110536245effb48554946c8a831874",
+    "layers": [
+      {
+        "source": "182359",
+        "start_s": 7.1946
+      },
+      {
+        "source": "119741",
+        "start_s": 6.3976
+      }
+    ],
+    "join_delta": 0.036102
+  },
+  "SW_Pos_RainStreet_Mono_Loop.wav": {
+    "seconds": 13.57135,
+    "lufs": -23.01,
+    "dBTP": -5.75,
+    "sha256": "c67e77fd286b1eb0dc06819cf26a754856c02e9ceda045d592d9d412729e431e",
+    "layers": [
+      {
+        "source": "323638",
+        "start_s": 4.473
+      },
+      {
+        "source": "323427",
+        "start_s": 9.4776
+      }
+    ],
+    "join_delta": 0.029846
+  },
+  "SW_Pos_RainAwning_Mono_Loop.wav": {
+    "seconds": 10.94781,
+    "lufs": -23.01,
+    "dBTP": -1.25,
+    "sha256": "568e23a799b39a1fecf072c0b2a067ca35eb04ae4135e16a9839b2faaa6b5b1a",
+    "layers": [
+      {
+        "source": "23087",
+        "start_s": 14.985
+      },
+      {
+        "source": "194904",
+        "start_s": 0.0
+      }
+    ],
+    "join_delta": 0.008942
+  },
+  "SW_Pos_CliffWind_Mono_Loop.wav": {
+    "seconds": 17.31731,
+    "lufs": -23.0,
+    "dBTP": -9.07,
+    "sha256": "d98464c9e6f16cac58fbf7dc7820a5cd3c584a153d835d91b2d8ed463ad7c806",
+    "layers": [
+      {
+        "source": "145230",
+        "start_s": 5.0894
+      },
+      {
+        "source": "162252",
+        "start_s": 6.7729
+      }
+    ],
+    "join_delta": 0.003784
+  },
+  "SW_Pos_RiggingWind_Mono_Loop.wav": {
+    "seconds": 10.08225,
+    "lufs": -23.0,
+    "dBTP": -2.38,
+    "sha256": "ba71fc64e9717df0961f95451b3de3eac92012990b1e24e06e4895af2a5f900d",
+    "layers": [
+      {
+        "source": "162252",
+        "start_s": 4.6159
+      },
+      {
+        "source": "94171",
+        "start_s": 2.1363
+      }
+    ],
+    "join_delta": 0.00824
+  },
+  "SW_Pos_BrakeDistant_01.wav": {
+    "seconds": 1.61819,
+    "lufs": -13.98,
+    "dBTP": -2.14,
+    "sha256": "731911eef8a55e50e32c80343088425b972175a20f2931a31f53fd59a8082d06",
+    "layers": [
+      {
+        "source": "425861",
+        "start_s": 5.106
+      }
+    ]
+  },
+  "SW_Pos_BrakeDistant_02.wav": {
+    "seconds": 1.67317,
+    "lufs": -14.02,
+    "dBTP": -1.55,
+    "sha256": "6505453b073589204a4090a7c70ed75ccc156d86dee908b15ae94b9942b63478",
+    "layers": [
+      {
+        "source": "244782",
+        "start_s": 12.813
+      }
+    ]
+  },
+  "SW_Pos_BrakeDistant_03.wav": {
+    "seconds": 1.7421,
+    "lufs": -14.01,
+    "dBTP": -1.97,
+    "sha256": "888d09f8d189ae88b62ffa6ab54adeb57045ca561729aeedf8f2c465f01877f6",
+    "layers": [
+      {
+        "source": "71738",
+        "start_s": 6.048
+      }
+    ]
+  },
+  "SW_Pos_BrakeDistant_04.wav": {
+    "seconds": 1.75854,
+    "lufs": -14.01,
+    "dBTP": -3.71,
+    "sha256": "f76286a1bd4c62a25055816dc9ceac825e7d7b6d0c318afb18fdbff277eec803",
+    "layers": [
+      {
+        "source": "425861",
+        "start_s": 6.519
+      }
+    ]
+  },
+  "SW_Pos_GustFacade_01.wav": {
+    "seconds": 3.95992,
+    "lufs": -14.0,
+    "dBTP": -1.57,
+    "sha256": "10b95c41c5d4eb47422d7091d01498980486d762c867fba8d6a4a74509c18b32",
+    "layers": [
+      {
+        "source": "407010",
+        "start_s": 1.608
+      }
+    ]
+  },
+  "SW_Pos_GustFacade_02.wav": {
+    "seconds": 3.15985,
+    "lufs": -13.99,
+    "dBTP": -1.33,
+    "sha256": "98a8f33ad472325a0fef75ea0a24104e53a157395cd4b8e05a3bb8ea9c6e8afa",
+    "layers": [
+      {
+        "source": "407012",
+        "start_s": 4.281
+      }
+    ]
+  },
+  "SW_Pos_GustFacade_03.wav": {
+    "seconds": 2.79835,
+    "lufs": -14.02,
+    "dBTP": -1.34,
+    "sha256": "820620d70255dfdfeb536e6136a080b722676d5bf1920840d1072d22b26746be",
+    "layers": [
+      {
+        "source": "407028",
+        "start_s": 4.719
+      }
+    ]
+  },
+  "SW_Pos_GustFacade_04.wav": {
+    "seconds": 2.70063,
+    "lufs": -14.01,
+    "dBTP": -2.14,
+    "sha256": "2d96012adcb6890e4db5d2ede9a38b11af5ba26d4fa5d8fbd77599645590c63e",
+    "layers": [
+      {
+        "source": "407025",
+        "start_s": 6.78
+      }
+    ]
+  },
+  "SW_Pos_CraneHook_01.wav": {
+    "seconds": 0.55,
+    "lufs": -14.0,
+    "dBTP": -1.26,
+    "sha256": "ac0b869ce0e892a0aeb3549d1dbd235cc3274a4542ed41a1ec8174678765642f",
+    "layers": [
+      {
+        "source": "386213",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_Pos_CraneHook_02.wav": {
+    "seconds": 0.55,
+    "lufs": -14.09,
+    "dBTP": -1.1,
+    "sha256": "5825755de42a89378d83fec84b08a5c1a96b12f39b909425848cbaa9b21268e3",
+    "layers": [
+      {
+        "source": "340534",
+        "start_s": 0.1333
+      }
+    ]
+  },
+  "SW_Pos_CraneHook_03.wav": {
+    "seconds": 0.55,
+    "lufs": -14.1,
+    "dBTP": -1.1,
+    "sha256": "33a8424dfe0a92c68b59fe90199096261abedb076c5be34ed01529dcfe6539d5",
+    "layers": [
+      {
+        "source": "267902",
+        "start_s": 5.811
+      }
+    ]
+  },
+  "SW_Pos_CraneHook_04.wav": {
+    "seconds": 0.55,
+    "lufs": -13.98,
+    "dBTP": -1.46,
+    "sha256": "ed916e0c4bc5c5877e604ce20558d3705dcab3ff252b2e3483f139f7871df856",
+    "layers": [
+      {
+        "source": "386172",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_Pos_Fender_01.wav": {
+    "seconds": 1.34085,
+    "lufs": -14.03,
+    "dBTP": -2.14,
+    "sha256": "f6afe9fdb161019c99ad1a2ed97b1ac04d7071d2250e5b3ff92dab04debff64a",
+    "layers": [
+      {
+        "source": "235667",
+        "start_s": 2.016
+      }
+    ]
+  },
+  "SW_Pos_Fender_02.wav": {
+    "seconds": 1.19179,
+    "lufs": -13.99,
+    "dBTP": -1.22,
+    "sha256": "f88f61581cab84f9020a20f6760a2179bc7805ce1747094ccd150351602dac61",
+    "layers": [
+      {
+        "source": "76006",
+        "start_s": 8.256
+      }
+    ]
+  },
+  "SW_Pos_Fender_03.wav": {
+    "seconds": 0.94492,
+    "lufs": -14.0,
+    "dBTP": -1.38,
+    "sha256": "1b194f4b9272b296a1c08507f705412a26d836d21dd4a1c898c72557bec288f5",
+    "layers": [
+      {
+        "source": "268238",
+        "start_s": 2.439
+      }
+    ]
+  },
+  "SW_Pos_Fender_04.wav": {
+    "seconds": 1.12154,
+    "lufs": -13.99,
+    "dBTP": -1.37,
+    "sha256": "9228d9aaee4f41a7f6a5673b34e819157a18df5eb1ee9b08952f9861bb910d16",
+    "layers": [
+      {
+        "source": "235667",
+        "start_s": 6.678
+      }
+    ]
+  },
+  "SW_Pos_RiggingTap_01.wav": {
+    "seconds": 0.91177,
+    "lufs": -14.0,
+    "dBTP": -1.29,
+    "sha256": "0a78f6e7c216b88b0cddb4ca67756664df64776af580be7e3dfbacb89fbd1a9f",
+    "layers": [
+      {
+        "source": "104370",
+        "start_s": 0.549
+      }
+    ]
+  },
+  "SW_Pos_RiggingTap_02.wav": {
+    "seconds": 0.668,
+    "lufs": -13.99,
+    "dBTP": -2.12,
+    "sha256": "f09310412c9d8ab8ae30da9e8516ef3a0f727bca0fbd0bca4687dc260b367da3",
+    "layers": [
+      {
+        "source": "260416",
+        "start_s": 1.8
+      }
+    ]
+  },
+  "SW_Pos_RiggingTap_03.wav": {
+    "seconds": 0.81588,
+    "lufs": -14.4,
+    "dBTP": -1.1,
+    "sha256": "89509ea4f92304a4f35af0637f4b894711e6d0cf9988da7939b0cb225724a379",
+    "layers": [
+      {
+        "source": "392070",
+        "start_s": 2.8062
+      }
+    ]
+  },
+  "SW_Pos_RiggingTap_04.wav": {
+    "seconds": 0.611,
+    "lufs": -14.0,
+    "dBTP": -3.35,
+    "sha256": "e8945a40e3b18d232f89a000da95ad77018c5291d3bff4a728d253b945903ca8",
+    "layers": [
+      {
+        "source": "235463",
+        "start_s": 2.634
+      }
+    ]
+  },
+  "SW_Pos_RiggingTap_05.wav": {
+    "seconds": 0.4,
+    "lufs": -13.95,
+    "dBTP": -1.87,
+    "sha256": "0ba61d3a092fc8129d398eb9cb79b3ff187639b0f9d3c9c7ab61d9e72048d77b",
+    "layers": [
+      {
+        "source": "104370",
+        "start_s": 4.2793
+      }
+    ]
+  },
+  "SW_Pos_Gull_01.wav": {
+    "seconds": 1.80444,
+    "lufs": -14.31,
+    "dBTP": -1.1,
+    "sha256": "43f8edfe091e6a3510d36a4a114431a7939b71dc89d1ceaa33ee7bad4091aba6",
+    "layers": [
+      {
+        "source": "322855",
+        "start_s": 2.097
+      }
+    ]
+  },
+  "SW_Pos_Gull_02.wav": {
+    "seconds": 2.38265,
+    "lufs": -13.98,
+    "dBTP": -1.86,
+    "sha256": "e7d2cb6c35efbe8781bb5806712b6e9901314c275e35edc2ef26f6a7a150ca37",
+    "layers": [
+      {
+        "source": "108772",
+        "start_s": 6.774
+      }
+    ]
+  },
+  "SW_Pos_Gull_03.wav": {
+    "seconds": 2.26373,
+    "lufs": -14.01,
+    "dBTP": -1.71,
+    "sha256": "d5b248c14c27baff44278967eac0e17917d6fc8b4e497715292ce2f18e0ea592",
+    "layers": [
+      {
+        "source": "331685",
+        "start_s": 12.801
+      }
+    ]
+  },
+  "SW_Pos_Gull_04.wav": {
+    "seconds": 2.23881,
+    "lufs": -14.01,
+    "dBTP": -1.67,
+    "sha256": "907e0087e3d9fd742e7363c51278a2cb3954396e5d8d28e4d9cbdf32bbe9d9b6",
+    "layers": [
+      {
+        "source": "174894",
+        "start_s": 16.395
+      }
+    ]
+  },
+  "SW_Pos_Gull_05.wav": {
+    "seconds": 1.59373,
+    "lufs": -14.09,
+    "dBTP": -1.1,
+    "sha256": "303c63a2709ded69f64240fd30edb4162962d47dfa617ea50b8937091a564571",
+    "layers": [
+      {
+        "source": "322855",
+        "start_s": 17.547
+      }
+    ]
+  },
+  "SW_Pos_MarketShutter_01.wav": {
+    "seconds": 1.03383,
+    "lufs": -14.0,
+    "dBTP": -1.28,
+    "sha256": "bd4bad9de21e5187a2e506f00a654bb62bb5c60a797cb6a6be47dff4b8c843de",
+    "layers": [
+      {
+        "source": "152730",
+        "start_s": 0.867
+      }
+    ]
+  },
+  "SW_Pos_MarketShutter_02.wav": {
+    "seconds": 1.25146,
+    "lufs": -14.01,
+    "dBTP": -1.61,
+    "sha256": "95cef886fdc68c4b4c097c75f9cc91829ecbf38586d3f701955e2e0b36af54e4",
+    "layers": [
+      {
+        "source": "345966",
+        "start_s": 8.28
+      }
+    ]
+  },
+  "SW_Pos_MarketShutter_03.wav": {
+    "seconds": 1.38358,
+    "lufs": -13.98,
+    "dBTP": -1.58,
+    "sha256": "c40be33ec1660b24988f624580f92c14a11d95de9506dbcd65f2d3fcb7b3a631",
+    "layers": [
+      {
+        "source": "261087",
+        "start_s": 14.496
+      }
+    ]
+  },
+  "SW_Pos_MarketShutter_04.wav": {
+    "seconds": 1.41202,
+    "lufs": -13.97,
+    "dBTP": -1.41,
+    "sha256": "4ca2b9c1e460e4c634176be9e6ad2af36eea12163e0609794e8819edaaf56c13",
+    "layers": [
+      {
+        "source": "152730",
+        "start_s": 5.058
+      }
+    ]
+  },
+  "SW_Pos_CanopyBird_01.wav": {
+    "seconds": 1.19252,
+    "lufs": -13.98,
+    "dBTP": -1.13,
+    "sha256": "4db4b00c2a5230733fe983a11f3f72708232da89ba04167d69629582f6c45f17",
+    "layers": [
+      {
+        "source": "20783",
+        "start_s": 0.591
+      }
+    ]
+  },
+  "SW_Pos_CanopyBird_02.wav": {
+    "seconds": 1.75944,
+    "lufs": -13.98,
+    "dBTP": -2.29,
+    "sha256": "dfe2b988b78e4173ea15ec42a9a2409b940df96e964a96ddeb747d89d2389f06",
+    "layers": [
+      {
+        "source": "238144",
+        "start_s": 0.2741
+      }
+    ]
+  },
+  "SW_Pos_CanopyBird_03.wav": {
+    "seconds": 1.19177,
+    "lufs": -13.98,
+    "dBTP": -2.57,
+    "sha256": "5d7d85c055837115044a859a8569334759edea2be141ead9c8223fbd16159013",
+    "layers": [
+      {
+        "source": "379249",
+        "start_s": 3.153
+      }
+    ]
+  },
+  "SW_Pos_CanopyBird_04.wav": {
+    "seconds": 0.8049,
+    "lufs": -14.03,
+    "dBTP": -5.0,
+    "sha256": "1c3cec3c6bc949724f04f9b9e63cb8bddbf45896a18b8aaa14432d4ee9cb6a6a",
+    "layers": [
+      {
+        "source": "386867",
+        "start_s": 0.735
+      }
+    ]
+  },
+  "SW_Pos_CanopyBird_05.wav": {
+    "seconds": 0.70002,
+    "lufs": -14.03,
+    "dBTP": -1.47,
+    "sha256": "a26c85f9e4af8f53fd4c4499291f3a90f9ffce236965006186733aea58f45a12",
+    "layers": [
+      {
+        "source": "20783",
+        "start_s": 4.896
+      }
+    ]
+  },
+  "SW_Pos_Crickets_01.wav": {
+    "seconds": 2.79956,
+    "lufs": -14.0,
+    "dBTP": -3.07,
+    "sha256": "4d2ce72f77883b59df9b6baa6026de9ed14ded2a380108431147e419fb7c4cfd",
+    "layers": [
+      {
+        "source": "130971",
+        "start_s": 2.715
+      }
+    ]
+  },
+  "SW_Pos_Crickets_02.wav": {
+    "seconds": 3.23331,
+    "lufs": -13.99,
+    "dBTP": -3.88,
+    "sha256": "daae49f3e6e0bca63ff3b4439e7c2d98d5278facd182fad601d4a63f1ec82d23",
+    "layers": [
+      {
+        "source": "220281",
+        "start_s": 8.112
+      }
+    ]
+  },
+  "SW_Pos_Crickets_03.wav": {
+    "seconds": 3.42417,
+    "lufs": -13.99,
+    "dBTP": -2.78,
+    "sha256": "4e6f41c169775af69ed443092a7c593b9f68d9b460e392e5622b0c07d6997fb7",
+    "layers": [
+      {
+        "source": "58498",
+        "start_s": 9.237
+      }
+    ]
+  },
+  "SW_Pos_Crickets_04.wav": {
+    "seconds": 2.99531,
+    "lufs": -14.06,
+    "dBTP": -1.1,
+    "sha256": "ea50097650ccff29f858a99afaf7f0e8e0b66eec3785eb9e55fbf055122eda8e",
+    "layers": [
+      {
+        "source": "395207",
+        "start_s": 15.72
+      }
+    ]
+  },
+  "SW_Pos_RockBreaker_01.wav": {
+    "seconds": 3.70877,
+    "lufs": -14.01,
+    "dBTP": -1.41,
+    "sha256": "748bdf24c1e15b806a40e805a5653ca1b352d4cc1626a7de701be868b586fe95",
+    "layers": [
+      {
+        "source": "376799",
+        "start_s": 1.716
+      }
+    ]
+  },
+  "SW_Pos_RockBreaker_02.wav": {
+    "seconds": 2.70858,
+    "lufs": -14.0,
+    "dBTP": -1.95,
+    "sha256": "22ea8a471424c6d0efd225cd5c31ae8504cb3e37004c82d02025b6e6e58e05db",
+    "layers": [
+      {
+        "source": "279047",
+        "start_s": 8.046
+      }
+    ]
+  },
+  "SW_Pos_RockBreaker_03.wav": {
+    "seconds": 3.8054,
+    "lufs": -14.0,
+    "dBTP": -1.58,
+    "sha256": "f2e508543b90e2e21876c911d52706b73f6e25d415e125ed7ec6d983222f9a98",
+    "layers": [
+      {
+        "source": "77467",
+        "start_s": 12.243
+      }
+    ]
+  },
+  "SW_Pos_RockBreaker_04.wav": {
+    "seconds": 3.92035,
+    "lufs": -14.0,
+    "dBTP": -1.83,
+    "sha256": "fbf1be2cccbf0854db0f6379f52bd7a0b80f53211cf9699e30b08313af2b4161",
+    "layers": [
+      {
+        "source": "77468",
+        "start_s": 10.053
+      }
+    ]
+  },
+  "SW_Pos_RockBreaker_05.wav": {
+    "seconds": 3.1159,
+    "lufs": -14.01,
+    "dBTP": -1.5,
+    "sha256": "526098eb99219690879d96c3de0c03a6ea7b6579ef94baf187268cb12a5fb7e4",
+    "layers": [
+      {
+        "source": "376799",
+        "start_s": 20.472
+      }
+    ]
+  },
+  "SW_Pos_LighthouseHorn_01.wav": {
+    "seconds": 3.7154,
+    "lufs": -14.0,
+    "dBTP": -1.68,
+    "sha256": "c3ada839cb7ba2c2cb4b41d1081b0278173c8dbd44c8faa72258fce5f02e7e16",
+    "layers": [
+      {
+        "source": "325542",
+        "start_s": 2.493
+      }
+    ]
+  },
+  "SW_Pos_LighthouseHorn_02.wav": {
+    "seconds": 3.99027,
+    "lufs": -13.97,
+    "dBTP": -5.33,
+    "sha256": "d43e7c99d0d583c0eadbd18456ae312b34c080544a56268cef0cf30ff3d0b1eb",
+    "layers": [
+      {
+        "source": "371290",
+        "start_s": 3.279
+      }
+    ]
+  },
+  "SW_Pos_LighthouseHorn_03.wav": {
+    "seconds": 3.01179,
+    "lufs": -14.0,
+    "dBTP": -2.46,
+    "sha256": "c8ecd29cebd69cb844fee16926b92abbfc3c830558321a6e1968b8bffce9ef65",
+    "layers": [
+      {
+        "source": "128093",
+        "start_s": 12.675
+      }
+    ]
+  },
+  "SW_Pos_LighthouseHorn_04.wav": {
+    "seconds": 4.14025,
+    "lufs": -13.99,
+    "dBTP": -1.51,
+    "sha256": "1897c534281c480648869f0f223439a083594b2928bff1d17aece5bd26859102",
+    "layers": [
+      {
+        "source": "325542",
+        "start_s": 18.102
+      }
+    ]
+  },
+  "SW_Pos_PortSiren_01.wav": {
+    "seconds": 3.02485,
+    "lufs": -14.0,
+    "dBTP": -5.71,
+    "sha256": "bc57dc5e5e632cc94a854abe245182b8a4371f80bce0c516b7a360404db76750",
+    "layers": [
+      {
+        "source": "326074",
+        "start_s": 4.575
+      }
+    ]
+  },
+  "SW_Pos_PortSiren_02.wav": {
+    "seconds": 2.55135,
+    "lufs": -14.2,
+    "dBTP": -1.1,
+    "sha256": "28faecf3b5bb35ff5f718b3abb4df8ac3a320d241029fbc7847e050c203362d8",
+    "layers": [
+      {
+        "source": "56627",
+        "start_s": 7.095
+      }
+    ]
+  },
+  "SW_Pos_PortSiren_03.wav": {
+    "seconds": 2.20646,
+    "lufs": -14.0,
+    "dBTP": -5.79,
+    "sha256": "0437e1d7f33ada66914a97c1553f3e99f6c8357bedbf5b4c4dedccd4e6a54fc2",
+    "layers": [
+      {
+        "source": "371290",
+        "start_s": 7.128
+      }
+    ]
+  },
+  "SW_Pos_PortSiren_04.wav": {
+    "seconds": 2.04844,
+    "lufs": -14.0,
+    "dBTP": -6.72,
+    "sha256": "24e6283c16dd51f159b93d2e3aeb52ae7f12ba20b960baef13475f77c403e47c",
+    "layers": [
+      {
+        "source": "326074",
+        "start_s": 19.011
+      }
+    ]
+  },
+  "SW_Pos_WeldArc_01.wav": {
+    "seconds": 0.95413,
+    "lufs": -13.96,
+    "dBTP": -1.19,
+    "sha256": "fb2561350e539cef255ff2cb84a163aca7379011e9027b8f2e8778adf8050fcb",
+    "layers": [
+      {
+        "source": "396511",
+        "start_s": 0.906
+      }
+    ]
+  },
+  "SW_Pos_WeldArc_02.wav": {
+    "seconds": 0.90133,
+    "lufs": -14.0,
+    "dBTP": -1.13,
+    "sha256": "5413304a9a042acd3875f4ea30a0072cacabe236f58c6c3f4bb0a9c3a59ea9aa",
+    "layers": [
+      {
+        "source": "396240",
+        "start_s": 1.611
+      }
+    ]
+  },
+  "SW_Pos_WeldArc_03.wav": {
+    "seconds": 1.04679,
+    "lufs": -14.0,
+    "dBTP": -1.12,
+    "sha256": "9ab9a3df4072af7187e9614a728d2f512e612d5546103f88aa79b1b03c2988e7",
+    "layers": [
+      {
+        "source": "396511",
+        "start_s": 4.215
+      }
+    ]
+  },
+  "SW_Pos_WeldArc_04.wav": {
+    "seconds": 1.17925,
+    "lufs": -14.02,
+    "dBTP": -1.44,
+    "sha256": "cc645544b83e036ae86d317093d662d0bce5c12167ebe497b8f882e11e8eeffe",
+    "layers": [
+      {
+        "source": "396240",
+        "start_s": 3.075
+      }
+    ]
+  },
+  "SW_Pos_WeldArc_05.wav": {
+    "seconds": 1.12923,
+    "lufs": -14.29,
+    "dBTP": -1.1,
+    "sha256": "35f755880de84c91dc26687705c032db751fda3c44a07b668bb7f9e2865524c4",
+    "layers": [
+      {
+        "source": "396511",
+        "start_s": 6.606
+      }
+    ]
+  },
+  "SW_Pos_EmberPop_01.wav": {
+    "seconds": 0.1951,
+    "lufs": -13.99,
+    "dBTP": -1.63,
+    "sha256": "837336c4bff015432890ccbe5986728ccea18fe5a40535eae0b92441cbb0bb53",
+    "layers": [
+      {
+        "source": "422850",
+        "start_s": 0.099
+      }
+    ]
+  },
+  "SW_Pos_EmberPop_02.wav": {
+    "seconds": 0.28894,
+    "lufs": -14.01,
+    "dBTP": -1.33,
+    "sha256": "119e41088c46c28f0ae6408b462540c58f2a1615ad11262bcc9f3868d8e83631",
+    "layers": [
+      {
+        "source": "422742",
+        "start_s": 0.8734
+      }
+    ]
+  },
+  "SW_Pos_EmberPop_03.wav": {
+    "seconds": 0.24608,
+    "lufs": -14.0,
+    "dBTP": -1.52,
+    "sha256": "38dd42d4dd7a8001495f62004255add721d60f8aad42151595619321b497136d",
+    "layers": [
+      {
+        "source": "157187",
+        "start_s": 0.831
+      }
+    ]
+  },
+  "SW_Pos_EmberPop_04.wav": {
+    "seconds": 0.2994,
+    "lufs": -14.27,
+    "dBTP": -1.1,
+    "sha256": "e66f6ed6b689a06207b701089b354b45e6975098d246f63338c1b3fe5ac64943",
+    "layers": [
+      {
+        "source": "422851",
+        "start_s": 0.7893
+      }
+    ]
+  },
+  "SW_Pos_PuddleHit_01.wav": {
+    "seconds": 0.16227,
+    "lufs": -14.0,
+    "dBTP": -1.7,
+    "sha256": "611422a7216ead79d8fd8d31b72730e93eb9e83b6ef6179d3dcfef23174c0a6a",
+    "layers": [
+      {
+        "source": "387949",
+        "start_s": 3.9
+      }
+    ]
+  },
+  "SW_Pos_PuddleHit_02.wav": {
+    "seconds": 0.29077,
+    "lufs": -14.0,
+    "dBTP": -1.43,
+    "sha256": "db3267e70250a8aa3eff6d7e21a2c9cd68fd72f1f17c4240dd85f556a58e28c9",
+    "layers": [
+      {
+        "source": "90297",
+        "start_s": 5.967
+      }
+    ]
+  },
+  "SW_Pos_PuddleHit_03.wav": {
+    "seconds": 0.25104,
+    "lufs": -14.01,
+    "dBTP": -1.16,
+    "sha256": "171d00c1b9f5f943beda3ce3d36b672cae33c043bf7fba833636feb938711c2b",
+    "layers": [
+      {
+        "source": "50623",
+        "start_s": 7.28
+      }
+    ]
+  },
+  "SW_Pos_PuddleHit_04.wav": {
+    "seconds": 0.26923,
+    "lufs": -13.99,
+    "dBTP": -1.74,
+    "sha256": "5a179213cdd98dbda97f556a017a8c18ef6f88b23f68d31782f9d8b428b0b16f",
+    "layers": [
+      {
+        "source": "109083",
+        "start_s": 18.738
+      }
+    ]
+  },
+  "SW_Door_AutoGlass_Open_01.wav": {
+    "seconds": 0.7739,
+    "lufs": -14.03,
+    "dBTP": -2.28,
+    "sha256": "29eda8f240ad5a6332594561fff8dd35b6910dc117a38b02da10abe8d217a1aa",
+    "layers": [
+      {
+        "source": "273651",
+        "start_s": 1.071
+      }
+    ]
+  },
+  "SW_Door_AutoGlass_Open_02.wav": {
+    "seconds": 0.78448,
+    "lufs": -14.01,
+    "dBTP": -1.42,
+    "sha256": "490a676b2d49af4d8c19c1b3d4fbf08de02bd113279266f9f060c4f8c899890f",
+    "layers": [
+      {
+        "source": "365241",
+        "start_s": 1.434
+      }
+    ]
+  },
+  "SW_Door_AutoGlass_Open_03.wav": {
+    "seconds": 0.95658,
+    "lufs": -14.01,
+    "dBTP": -1.15,
+    "sha256": "101a57759b9a1d8e6a1dafed9f49c96252445e49531440f802a75b2dbeb32676",
+    "layers": [
+      {
+        "source": "414454",
+        "start_s": 3.243
+      }
+    ]
+  },
+  "SW_Door_AutoGlass_Open_04.wav": {
+    "seconds": 0.9286,
+    "lufs": -14.0,
+    "dBTP": -1.65,
+    "sha256": "76d995f423525a7ddb433b78573779b301b3e252cf10dd11a34d2bf6bc07208e",
+    "layers": [
+      {
+        "source": "368084",
+        "start_s": 5.895
+      }
+    ]
+  },
+  "SW_Door_AutoGlass_Close_01.wav": {
+    "seconds": 0.89781,
+    "lufs": -14.0,
+    "dBTP": -1.63,
+    "sha256": "8193c74640fe22f3301384e76cbbaaef6f24e51a2f3140b31d9a0ac5c1d5b414",
+    "layers": [
+      {
+        "source": "365241",
+        "start_s": 7.503
+      }
+    ]
+  },
+  "SW_Door_AutoGlass_Close_02.wav": {
+    "seconds": 0.96313,
+    "lufs": -14.02,
+    "dBTP": -1.54,
+    "sha256": "6be1828af5b1ca67e8b2351fcef04f9b014fd3b204c1a5a30a144b193912f6dd",
+    "layers": [
+      {
+        "source": "273651",
+        "start_s": 15.021
+      }
+    ]
+  },
+  "SW_Door_AutoGlass_Close_03.wav": {
+    "seconds": 1.131,
+    "lufs": -14.19,
+    "dBTP": -1.1,
+    "sha256": "dea7a236b3c44cb370300d5541ec2b3d9f315cd35a36defe8c13a868ce00b2b4",
+    "layers": [
+      {
+        "source": "360491",
+        "start_s": 11.478
+      }
+    ]
+  },
+  "SW_Door_AutoGlass_Close_04.wav": {
+    "seconds": 1.11508,
+    "lufs": -13.98,
+    "dBTP": -1.5,
+    "sha256": "5d7f0f4bc2bedcb2cc638bfc0858f19944f399f754cc78e1269b958e4dc97b98",
+    "layers": [
+      {
+        "source": "405436",
+        "start_s": 9.594
+      }
+    ]
+  },
+  "SW_Door_Hangar_Open_01.wav": {
+    "seconds": 2.23285,
+    "lufs": -13.99,
+    "dBTP": -1.7,
+    "sha256": "7a3193cc342e8ad77eb2e326b41ab3c19465b68a56b3dcfe6f3587cffab07bba",
+    "layers": [
+      {
+        "source": "261087",
+        "start_s": 2.997
+      }
+    ]
+  },
+  "SW_Door_Hangar_Open_02.wav": {
+    "seconds": 2.45608,
+    "lufs": -14.0,
+    "dBTP": -1.4,
+    "sha256": "17d1db211bde3c9cc9eb60110c748d86211ea853878831fd98b25ce0ab9687bc",
+    "layers": [
+      {
+        "source": "345966",
+        "start_s": 3.381
+      }
+    ]
+  },
+  "SW_Door_Hangar_Open_03.wav": {
+    "seconds": 2.46402,
+    "lufs": -14.0,
+    "dBTP": -1.79,
+    "sha256": "c6e5d34021c83342aa8168d3b9a6ba3af47b1a690e966e291bb2c666696b9339",
+    "layers": [
+      {
+        "source": "152730",
+        "start_s": 1.449
+      }
+    ]
+  },
+  "SW_Door_Hangar_Open_04.wav": {
+    "seconds": 2.32848,
+    "lufs": -14.01,
+    "dBTP": -1.66,
+    "sha256": "c97b7c3f20c25deaaaddfffbed109be4c29734555af3de037f9970df9a63e7e1",
+    "layers": [
+      {
+        "source": "345966",
+        "start_s": 9.156
+      }
+    ]
+  },
+  "SW_Door_Hangar_Close_01.wav": {
+    "seconds": 1.66519,
+    "lufs": -14.27,
+    "dBTP": -1.1,
+    "sha256": "ea28b0fcdf312841013c51c74a9b0dc846729536dd2babfdb2926d4ae96bd137",
+    "layers": [
+      {
+        "source": "144241",
+        "start_s": 3.42
+      }
+    ]
+  },
+  "SW_Door_Hangar_Close_02.wav": {
+    "seconds": 2.70696,
+    "lufs": -14.0,
+    "dBTP": -1.34,
+    "sha256": "83b24618cfa11e8d99f3eebbd76ec3b7c0a24be09ff1e2ca4a5d111b86a3d4d7",
+    "layers": [
+      {
+        "source": "261087",
+        "start_s": 16.782
+      }
+    ]
+  },
+  "SW_Door_Hangar_Close_03.wav": {
+    "seconds": 2.73944,
+    "lufs": -14.23,
+    "dBTP": -1.1,
+    "sha256": "b5e2e860dc89507303b78e9a0a93a770bca711607284abb347d5431a7d64bbef",
+    "layers": [
+      {
+        "source": "345966",
+        "start_s": 20.265
+      }
+    ]
+  },
+  "SW_Door_Hangar_Close_04.wav": {
+    "seconds": 1.75948,
+    "lufs": -14.04,
+    "dBTP": -1.62,
+    "sha256": "805e1ce7b7ea82303c7767389f9fcb9c87cfa28ca8463b4e55a206dfd31db97e",
+    "layers": [
+      {
+        "source": "152730",
+        "start_s": 6.561
+      }
+    ]
+  },
+  "SW_Door_Wood_Open_01.wav": {
+    "seconds": 0.9766,
+    "lufs": -14.02,
+    "dBTP": -1.43,
+    "sha256": "5868729ae89d5f4c0d766c37fa9153942da9b3e6e67b34064b5bb2b8d09e586f",
+    "layers": [
+      {
+        "source": "381865",
+        "start_s": 0.102
+      }
+    ]
+  },
+  "SW_Door_Wood_Open_02.wav": {
+    "seconds": 1.12948,
+    "lufs": -13.99,
+    "dBTP": -2.18,
+    "sha256": "9b42dd7b6ed912cbd0db12651071b500172428eae4e200b240a24e60b43cbd89",
+    "layers": [
+      {
+        "source": "216881",
+        "start_s": 0.582
+      }
+    ]
+  },
+  "SW_Door_Wood_Open_03.wav": {
+    "seconds": 1.11452,
+    "lufs": -14.0,
+    "dBTP": -1.24,
+    "sha256": "22b2ea18ff58456c1de11b66017afaef5e584b7decbf93782d92cdabc086aed5",
+    "layers": [
+      {
+        "source": "402464",
+        "start_s": 1.557
+      }
+    ]
+  },
+  "SW_Door_Wood_Open_04.wav": {
+    "seconds": 1.06583,
+    "lufs": -14.0,
+    "dBTP": -1.28,
+    "sha256": "0a800942a0ef0885bd5c4da1efe9f78fe67fb722c4d85c0e79c5d92280214178",
+    "layers": [
+      {
+        "source": "261465",
+        "start_s": 2.274
+      }
+    ]
+  },
+  "SW_Door_Wood_Close_01.wav": {
+    "seconds": 0.6681,
+    "lufs": -14.01,
+    "dBTP": -1.43,
+    "sha256": "779e1e6b622edcf33d5be56cac2f2d488c7944b4c297bd72297995c1d3afb93f",
+    "layers": [
+      {
+        "source": "85887",
+        "start_s": 0.993
+      }
+    ]
+  },
+  "SW_Door_Wood_Close_02.wav": {
+    "seconds": 1.01729,
+    "lufs": -13.98,
+    "dBTP": -1.22,
+    "sha256": "e859015a7f70f306e127b54123b7ac20f38226b3ee08bda6d6f661b4fbb8abee",
+    "layers": [
+      {
+        "source": "367221",
+        "start_s": 0.304
+      }
+    ]
+  },
+  "SW_Door_Wood_Close_03.wav": {
+    "seconds": 0.98592,
+    "lufs": -13.99,
+    "dBTP": -1.49,
+    "sha256": "94af5e244b6c49b28780c57cf12060f71cefa8bbd7e4f890d7e8f1043f8250fe",
+    "layers": [
+      {
+        "source": "138320",
+        "start_s": 0.9281
+      }
+    ]
+  },
+  "SW_Door_Wood_Close_04.wav": {
+    "seconds": 0.6696,
+    "lufs": -14.16,
+    "dBTP": -1.1,
+    "sha256": "36807aec27e9b2882c889c9c11f19179dcf6bce30c44ab606a8f6ab4592b015a",
+    "layers": [
+      {
+        "source": "85889",
+        "start_s": 0.6806
+      }
+    ]
+  },
+  "SW_Step_Asphalt_01.wav": {
+    "seconds": 0.284,
+    "lufs": -14.0,
+    "dBTP": -1.29,
+    "sha256": "bcd52126f9df6395c8e3677d99d4aa22720324036b31a1d1e08c98b7eb4376dc",
+    "layers": [
+      {
+        "source": "72030",
+        "start_s": 1.164
+      }
+    ]
+  },
+  "SW_Step_Asphalt_02.wav": {
+    "seconds": 0.45081,
+    "lufs": -14.0,
+    "dBTP": -1.68,
+    "sha256": "1fa5355423f1bb4df839dd1ec12e94ba7a82fe85ec4e76450984511fbb21248d",
+    "layers": [
+      {
+        "source": "431902",
+        "start_s": 1.704
+      }
+    ]
+  },
+  "SW_Step_Asphalt_03.wav": {
+    "seconds": 0.323,
+    "lufs": -13.99,
+    "dBTP": -1.5,
+    "sha256": "4ab8772564e667919be4abddd8f0fec1ff4ca5be654e0183ec89a4542c3cabd5",
+    "layers": [
+      {
+        "source": "321543",
+        "start_s": 14.682
+      }
+    ]
+  },
+  "SW_Step_Asphalt_04.wav": {
+    "seconds": 0.37558,
+    "lufs": -13.99,
+    "dBTP": -1.23,
+    "sha256": "a9b996bdd31d31c264b6499454cd09d3af373e82c68c5af0990d7042f9a8d618",
+    "layers": [
+      {
+        "source": "72030",
+        "start_s": 7.62
+      }
+    ]
+  },
+  "SW_Step_Asphalt_05.wav": {
+    "seconds": 0.54683,
+    "lufs": -13.95,
+    "dBTP": -2.05,
+    "sha256": "a33bf0f7433a20d16d7f8b8dc6a4feb0b91e40d712a66e93e7a92559a8ee987d",
+    "layers": [
+      {
+        "source": "431902",
+        "start_s": 2.7872
+      }
+    ]
+  },
+  "SW_Step_Asphalt_06.wav": {
+    "seconds": 0.41623,
+    "lufs": -14.21,
+    "dBTP": -1.1,
+    "sha256": "ae780067ad214de581adbcdd3c00cc2ece89a194d3ead4d5b6159b0586331386",
+    "layers": [
+      {
+        "source": "321543",
+        "start_s": 3.015
+      }
+    ]
+  },
+  "SW_Step_WoodPier_01.wav": {
+    "seconds": 0.20579,
+    "lufs": -13.99,
+    "dBTP": -1.55,
+    "sha256": "00001fe2c38d2fb0eda40bb63d68ee41cf660b65e0c4ce678eb652c8070f3eae",
+    "layers": [
+      {
+        "source": "275252",
+        "start_s": 1.3622
+      }
+    ]
+  },
+  "SW_Step_WoodPier_03.wav": {
+    "seconds": 0.36033,
+    "lufs": -14.01,
+    "dBTP": -1.28,
+    "sha256": "ca95af40842c6e59ac3b10b80df21bcf49071efe5c42c251fd54068f934df4fd",
+    "layers": [
+      {
+        "source": "405112",
+        "start_s": 4.377
+      }
+    ]
+  },
+  "SW_Step_WoodPier_04.wav": {
+    "seconds": 0.21725,
+    "lufs": -13.99,
+    "dBTP": -1.47,
+    "sha256": "93c6e851e7e68925af8c783bf9f514f72c41ba67c317d5e7ec3d0d51db46020b",
+    "layers": [
+      {
+        "source": "t~wood02",
+        "start_s": 0.0244
+      }
+    ]
+  },
+  "SW_Step_WoodPier_05.wav": {
+    "seconds": 0.323,
+    "lufs": -14.0,
+    "dBTP": -1.41,
+    "sha256": "4d655c6639ce314f11d9fc840100c71287849c269de29dea1a6676ba5878257d",
+    "layers": [
+      {
+        "source": "275252",
+        "start_s": 6.54
+      }
+    ]
+  },
+  "SW_Step_WoodPier_06.wav": {
+    "seconds": 0.29492,
+    "lufs": -13.99,
+    "dBTP": -1.66,
+    "sha256": "68ec39ba94b8386739b031eed7e3bbbb0826efaf4026a77935dff999ab9e5182",
+    "layers": [
+      {
+        "source": "t~wood03",
+        "start_s": 0.023
+      }
+    ]
+  },
+  "SW_Step_Sand_01.wav": {
+    "seconds": 0.362,
+    "lufs": -14.01,
+    "dBTP": -1.33,
+    "sha256": "7ea966a5190761c7ce5afb7930aa9f1817cf889b23b53b824dc57b45a0ea3481",
+    "layers": [
+      {
+        "source": "376797",
+        "start_s": 5.349
+      }
+    ]
+  },
+  "SW_Step_Sand_02.wav": {
+    "seconds": 0.49565,
+    "lufs": -14.29,
+    "dBTP": -1.1,
+    "sha256": "995e76889ec8c7e7b2683dc11f23229c0cfe428e32d363e71e084f7d338ed912",
+    "layers": [
+      {
+        "source": "74924",
+        "start_s": 2.127
+      }
+    ]
+  },
+  "SW_Step_Sand_03.wav": {
+    "seconds": 0.48867,
+    "lufs": -14.0,
+    "dBTP": -1.28,
+    "sha256": "a75d0abcd6301fcc584230a4ccb9d2168e88ade3b5ba3d6b856b6b4a818d99aa",
+    "layers": [
+      {
+        "source": "321841",
+        "start_s": 1.908
+      }
+    ]
+  },
+  "SW_Step_Sand_04.wav": {
+    "seconds": 0.37542,
+    "lufs": -13.98,
+    "dBTP": -1.65,
+    "sha256": "600b98a7c997f79d9b38ff02a176ac66e6302f083a0d6318c71d6f889e467b26",
+    "layers": [
+      {
+        "source": "376797",
+        "start_s": 17.79
+      }
+    ]
+  },
+  "SW_Step_Sand_05.wav": {
+    "seconds": 0.52071,
+    "lufs": -14.04,
+    "dBTP": -1.67,
+    "sha256": "741dbd6ce9b447fd600ddf7fb2d43f9c5166cb9d211f6b28e6bb4670dcfd88d2",
+    "layers": [
+      {
+        "source": "74924",
+        "start_s": 6.264
+      }
+    ]
+  },
+  "SW_Step_Sand_06.wav": {
+    "seconds": 0.56448,
+    "lufs": -13.99,
+    "dBTP": -1.29,
+    "sha256": "66a9d365a2ad8b66d255d8108839755e88c6a6aebf5ff21866544591065d6069",
+    "layers": [
+      {
+        "source": "321841",
+        "start_s": 0.372
+      }
+    ]
+  },
+  "SW_Step_Grass_01.wav": {
+    "seconds": 0.40792,
+    "lufs": -14.0,
+    "dBTP": -1.94,
+    "sha256": "795fb1daaf5f3f1faac5cc5f7fdf3e94e88eb12793aeada0e6a4c01482e04f95",
+    "layers": [
+      {
+        "source": "362249",
+        "start_s": 1.62
+      }
+    ]
+  },
+  "SW_Step_Grass_02.wav": {
+    "seconds": 0.53919,
+    "lufs": -14.02,
+    "dBTP": -1.32,
+    "sha256": "6f76f24ea3eb97272f822d569dd1afde50eabcd13b59377d82b5dccd51ee106f",
+    "layers": [
+      {
+        "source": "48248",
+        "start_s": 1.8305
+      }
+    ]
+  },
+  "SW_Step_Grass_03.wav": {
+    "seconds": 0.419,
+    "lufs": -14.01,
+    "dBTP": -1.76,
+    "sha256": "d012258d9a0b958c180388a169aa1a8dde171de20dc0c8ae7164f040770a73d6",
+    "layers": [
+      {
+        "source": "274679",
+        "start_s": 0.006
+      }
+    ]
+  },
+  "SW_Step_Grass_04.wav": {
+    "seconds": 0.356,
+    "lufs": -14.15,
+    "dBTP": -1.1,
+    "sha256": "331d95bef4549bcfc631258a7b967f45c81811e943335779bb8b514729d2c38b",
+    "layers": [
+      {
+        "source": "370931",
+        "start_s": 1.677
+      }
+    ]
+  },
+  "SW_Step_Grass_05.wav": {
+    "seconds": 0.36388,
+    "lufs": -14.15,
+    "dBTP": -1.1,
+    "sha256": "bf10a341f4f1299e682da1b022ed76c21e653ac767e610b8ca6fa8bdeb86b714",
+    "layers": [
+      {
+        "source": "48248",
+        "start_s": 4.689
+      }
+    ]
+  },
+  "SW_Step_Grass_06.wav": {
+    "seconds": 0.52527,
+    "lufs": -13.99,
+    "dBTP": -1.44,
+    "sha256": "a63499c88f88a34d937214e1cbf63b3d1a5c08cd43cfa0335cf470c07fbba767",
+    "layers": [
+      {
+        "source": "362249",
+        "start_s": 1.278
+      }
+    ]
+  },
+  "SW_Step_InteriorTile_01.wav": {
+    "seconds": 0.55154,
+    "lufs": -14.21,
+    "dBTP": -1.11,
+    "sha256": "05e1e2a443b646f7268687c7b99c33e3d13da689302c84ef8741698220383ebb",
+    "layers": [
+      {
+        "source": "50725",
+        "start_s": 4.0747
+      }
+    ]
+  },
+  "SW_Step_InteriorTile_02.wav": {
+    "seconds": 0.3639,
+    "lufs": -14.3,
+    "dBTP": -1.1,
+    "sha256": "15fff508eb149b01481f7d955d0447fc55f4d4a9a86e52d865ec3c5d86d6ab1d",
+    "layers": [
+      {
+        "source": "170501",
+        "start_s": 5.4055
+      }
+    ]
+  },
+  "SW_Step_InteriorTile_03.wav": {
+    "seconds": 0.43827,
+    "lufs": -14.0,
+    "dBTP": -1.41,
+    "sha256": "7070e6526a42909f732dea770f99bcb86c81bf2b293de07bd2e280b7c7e1c00a",
+    "layers": [
+      {
+        "source": "218291",
+        "start_s": 8.1956
+      }
+    ]
+  },
+  "SW_Step_InteriorTile_04.wav": {
+    "seconds": 0.32521,
+    "lufs": -14.01,
+    "dBTP": -1.41,
+    "sha256": "4efc2c83769be40bc5dbbb0b90c437991bd74234b6b45da122a66001c81cc4e8",
+    "layers": [
+      {
+        "source": "138093",
+        "start_s": 5.5808
+      }
+    ]
+  },
+  "SW_Step_InteriorTile_05.wav": {
+    "seconds": 0.53185,
+    "lufs": -14.05,
+    "dBTP": -1.42,
+    "sha256": "86d76ebcda5ddcd13dc11ded58f8815d50cc05b968d2d54b6804d1afd84ca09d",
+    "layers": [
+      {
+        "source": "170505",
+        "start_s": 10.4024
+      }
+    ]
+  },
+  "SW_Step_InteriorTile_06.wav": {
+    "seconds": 0.2275,
+    "lufs": -14.01,
+    "dBTP": -1.46,
+    "sha256": "039270dd6049413266f60cbefe9cdb5b23855293f076e9bbf1e37b9b19b84777",
+    "layers": [
+      {
+        "source": "403167",
+        "start_s": 1.006
+      }
+    ]
+  },
+  "SW_Step_Metal_01.wav": {
+    "seconds": 0.19696,
+    "lufs": -14.0,
+    "dBTP": -1.6,
+    "sha256": "bcea47bdf935029b9d897fe33ebd9be5ad24875792967fd48e3bd512249aa254",
+    "layers": [
+      {
+        "source": "421134",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_Step_Metal_02.wav": {
+    "seconds": 0.18208,
+    "lufs": -13.99,
+    "dBTP": -1.88,
+    "sha256": "4256e8e666af59107739e10ecf0283dd9b5b9ea3a4ad87f040f6b62e3db76ff1",
+    "layers": [
+      {
+        "source": "421147",
+        "start_s": 0.0239
+      }
+    ]
+  },
+  "SW_Step_Metal_03.wav": {
+    "seconds": 0.356,
+    "lufs": -14.0,
+    "dBTP": -1.56,
+    "sha256": "c4b57a2d14ea4873710139a5e4cddd92f2e7cb5eb9939f4d50ba50e6dba2192a",
+    "layers": [
+      {
+        "source": "422687",
+        "start_s": 0.51
+      }
+    ]
+  },
+  "SW_Step_Metal_04.wav": {
+    "seconds": 0.18,
+    "lufs": -14.09,
+    "dBTP": -1.11,
+    "sha256": "5c2281bde1594e146e9eae6b86ee0252c098165b8f3827df664d2874df2c9aa2",
+    "layers": [
+      {
+        "source": "152792",
+        "start_s": 5.8367
+      }
+    ]
+  },
+  "SW_Step_Metal_05.wav": {
+    "seconds": 0.323,
+    "lufs": -14.01,
+    "dBTP": -1.9,
+    "sha256": "0bf56e68f28bca004533c72fc11041dbf568e2fae2882137af615ddf3f5aa6c7",
+    "layers": [
+      {
+        "source": "50724",
+        "start_s": 3.537
+      }
+    ]
+  },
+  "SW_Step_Metal_06.wav": {
+    "seconds": 0.29046,
+    "lufs": -14.11,
+    "dBTP": -1.1,
+    "sha256": "7afe7b04043d889a64fddd4b48eb95d781c9d906702fedca7cc226780fb487b7",
+    "layers": [
+      {
+        "source": "152796",
+        "start_s": 0.096
+      }
+    ]
+  },
+  "SW_Move_Jump_01.wav": {
+    "seconds": 0.28502,
+    "lufs": -14.14,
+    "dBTP": -1.1,
+    "sha256": "ad342bdc66b75f85858e852867fdfbdb6f4af696a240e8f211d2e5cd1e9cddc2",
+    "layers": [
+      {
+        "source": "148796",
+        "start_s": 0.654
+      }
+    ]
+  },
+  "SW_Move_Jump_02.wav": {
+    "seconds": 0.405,
+    "lufs": -14.0,
+    "dBTP": -1.69,
+    "sha256": "9e8861c88bf6e16fad853ad490d60ef9b9415393f42501dd65d7498b904c9642",
+    "layers": [
+      {
+        "source": "161415",
+        "start_s": 0.63
+      }
+    ]
+  },
+  "SW_Move_Jump_03.wav": {
+    "seconds": 0.30673,
+    "lufs": -14.2,
+    "dBTP": -1.1,
+    "sha256": "f7656c8ce7d3b714458ced817f95ec59677bbc112c1c4e666f98c74f7eddf822",
+    "layers": [
+      {
+        "source": "148796",
+        "start_s": 2.4639
+      }
+    ]
+  },
+  "SW_Move_Jump_04.wav": {
+    "seconds": 0.23756,
+    "lufs": -14.0,
+    "dBTP": -1.56,
+    "sha256": "dbc33bd62222f815774ff79d120886e351635d8bb70d9e3d39a9891a59934e6a",
+    "layers": [
+      {
+        "source": "369834",
+        "start_s": 6.4694
+      }
+    ]
+  },
+  "SW_Move_Land_01.wav": {
+    "seconds": 0.68302,
+    "lufs": -14.0,
+    "dBTP": -1.2,
+    "sha256": "19dd656885b4e2953b280204837a00d9f8e29469c18bb5c9ad4cbd55aef0af6d",
+    "layers": [
+      {
+        "source": "148796",
+        "start_s": 0.654
+      }
+    ]
+  },
+  "SW_Move_Land_02.wav": {
+    "seconds": 0.50754,
+    "lufs": -14.24,
+    "dBTP": -1.1,
+    "sha256": "cccf2d4e7cd2fc0aac9ce1717b670784691a35fef3448ecb2044ed714160306d",
+    "layers": [
+      {
+        "source": "152785",
+        "start_s": 2.8691
+      }
+    ]
+  },
+  "SW_Move_Land_03.wav": {
+    "seconds": 0.69217,
+    "lufs": -14.17,
+    "dBTP": -1.1,
+    "sha256": "ddb5999829999a5f9dfe27ab4241cbc8845ec0c7d4085e85f9a9fba7ad3f7a0f",
+    "layers": [
+      {
+        "source": "72030",
+        "start_s": 5.817
+      }
+    ]
+  },
+  "SW_Move_Land_04.wav": {
+    "seconds": 0.61481,
+    "lufs": -13.98,
+    "dBTP": -1.59,
+    "sha256": "5d90e3570d97672d6975534dd858a53ef521eb41bbc5bc4c1b68315ba01f9044",
+    "layers": [
+      {
+        "source": "170501",
+        "start_s": 13.2836
+      }
+    ]
+  },
+  "SW_Move_Land_05.wav": {
+    "seconds": 0.25,
+    "lufs": -14.12,
+    "dBTP": -1.1,
+    "sha256": "9c6c0f5be898cf184dc4d8cb20458bd5eb69a627d6d4a79d9bbb9537e28ae7ba",
+    "layers": [
+      {
+        "source": "405112",
+        "start_s": 7.3325
+      }
+    ]
+  },
+  "SW_Move_WaterEntry_01.wav": {
+    "seconds": 0.83265,
+    "lufs": -14.01,
+    "dBTP": -1.54,
+    "sha256": "a3d8b08bc468c0608a8713a55cd06bfe2598f763758a59a74c576bb91326fe1a",
+    "layers": [
+      {
+        "source": "425873",
+        "start_s": 0.933
+      }
+    ]
+  },
+  "SW_Move_WaterEntry_02.wav": {
+    "seconds": 0.90546,
+    "lufs": -14.0,
+    "dBTP": -1.22,
+    "sha256": "1b97131ab51e67a071ab6991beecc413f52ed4619ff10b788016c20e72d184a8",
+    "layers": [
+      {
+        "source": "50623",
+        "start_s": 5.411
+      }
+    ]
+  },
+  "SW_Move_WaterEntry_03.wav": {
+    "seconds": 0.75665,
+    "lufs": -13.99,
+    "dBTP": -1.32,
+    "sha256": "d959e3b1cd310d4a0683161403237e4d5db598cb5f9e112f26152f79f7e75de6",
+    "layers": [
+      {
+        "source": "109083",
+        "start_s": 11.826
+      }
+    ]
+  },
+  "SW_Move_WaterEntry_04.wav": {
+    "seconds": 0.4,
+    "lufs": -14.05,
+    "dBTP": -1.23,
+    "sha256": "7b6728d1fcdc04feedc8b5ad362f85a70fe0d8139418f2ce5f639de4b52977ae",
+    "layers": [
+      {
+        "source": "387949",
+        "start_s": 9.8957
+      }
+    ]
+  },
+  "SW_Move_SwimStroke_01.wav": {
+    "seconds": 1.11804,
+    "lufs": -13.97,
+    "dBTP": -1.27,
+    "sha256": "f5bd565295eb0dc9487600f52e8d4bcd4704f251ed675ca4e417eb44156c66ec",
+    "layers": [
+      {
+        "source": "425873",
+        "start_s": 0.933
+      }
+    ]
+  },
+  "SW_Move_SwimStroke_02.wav": {
+    "seconds": 1.08344,
+    "lufs": -14.05,
+    "dBTP": -1.1,
+    "sha256": "368d7710d1ca4d3de1f1f4f4751eb1394bb71d074ad1cee56b3bcad5b29441a5",
+    "layers": [
+      {
+        "source": "273223",
+        "start_s": 7.8606
+      }
+    ]
+  },
+  "SW_Move_SwimStroke_03.wav": {
+    "seconds": 0.85537,
+    "lufs": -13.99,
+    "dBTP": -1.21,
+    "sha256": "c2e98aab3b803c53c011fa826578550970db43b339c5221f5c1a1c171fd12a07",
+    "layers": [
+      {
+        "source": "109083",
+        "start_s": 11.826
+      }
+    ]
+  },
+  "SW_Move_SwimStroke_04.wav": {
+    "seconds": 0.72831,
+    "lufs": -14.12,
+    "dBTP": -1.1,
+    "sha256": "243835a88ccd635c5672f33f490bcb059d3cacba6ea30266b0397e2c3f50a595",
+    "layers": [
+      {
+        "source": "50623",
+        "start_s": 10.0591
+      }
+    ]
+  },
+  "SW_Move_SwimStroke_05.wav": {
+    "seconds": 0.5,
+    "lufs": -14.69,
+    "dBTP": -1.1,
+    "sha256": "125daf8539757a945b2eba158a9ea010cef2442f4dadb89c1f5909a413ce008e",
+    "layers": [
+      {
+        "source": "387949",
+        "start_s": 13.1187
+      }
+    ]
+  },
+  "SW_Move_SwimStroke_06.wav": {
+    "seconds": 1.05494,
+    "lufs": -14.0,
+    "dBTP": -1.49,
+    "sha256": "7b1a84b837d8f1bf03b15936c6f33f25352ec58f726ae6707acd093985d7ca71",
+    "layers": [
+      {
+        "source": "425873",
+        "start_s": 0.567
+      }
+    ]
+  },
+  "SW_Engine_Sport_Idle_Loop.wav": {
+    "seconds": 5.42521,
+    "lufs": -23.01,
+    "dBTP": -11.21,
+    "sha256": "ea4e8b61bbe9f4c17f390a4ab889377967a5c5e55e6f17378e5e12dcb0b12800",
+    "layers": [
+      {
+        "source": "113216",
+        "start_s": 9.1542
+      }
+    ],
+    "join_delta": 0.007477
+  },
+  "SW_Engine_Sport_Low_Loop.wav": {
+    "seconds": 6.25092,
+    "lufs": -22.99,
+    "dBTP": -10.45,
+    "sha256": "4fa59e6140f3784da17a6059bd267f313d6c5d0cedc10d634da5b13c9c45b60d",
+    "layers": [
+      {
+        "source": "339703",
+        "start_s": 7.289
+      }
+    ],
+    "join_delta": 0.001221
+  },
+  "SW_Engine_Sport_High_Loop.wav": {
+    "seconds": 5.14717,
+    "lufs": -23.01,
+    "dBTP": -1.82,
+    "sha256": "fbf4d6b34412e19ef614e9c61b9a2388666a0c44b29a4e93e82a38be99660ccf",
+    "layers": [
+      {
+        "source": "62934",
+        "start_s": 6.3427
+      }
+    ],
+    "join_delta": 0.001617
+  },
+  "SW_Engine_Sport_Start_01.wav": {
+    "seconds": 1.56862,
+    "lufs": -14.02,
+    "dBTP": -1.64,
+    "sha256": "db32c2a22750a4e0cbd9b52aed5b2561de5efe03c1912d98c127e828e65e1767",
+    "layers": [
+      {
+        "source": "325098",
+        "start_s": 5.508
+      }
+    ]
+  },
+  "SW_Engine_Sport_Start_02.wav": {
+    "seconds": 1.79621,
+    "lufs": -13.99,
+    "dBTP": -1.59,
+    "sha256": "361b70544cc8bf78e815d449963e1fe4d092f23f073e5475aab573556ebc3a90",
+    "layers": [
+      {
+        "source": "425493",
+        "start_s": 1.275
+      }
+    ]
+  },
+  "SW_Engine_Sport_Start_03.wav": {
+    "seconds": 1.3381,
+    "lufs": -14.01,
+    "dBTP": -2.0,
+    "sha256": "d40523609bc8077ff5a6a003c2f7096781bd1b2df3438068f298387f037d8d6b",
+    "layers": [
+      {
+        "source": "57939",
+        "start_s": 5.697
+      }
+    ]
+  },
+  "SW_Engine_Sport_Start_04.wav": {
+    "seconds": 1.67658,
+    "lufs": -13.99,
+    "dBTP": -1.47,
+    "sha256": "bf8e524d86f22cbc7042a0cc8b7239c40b616ae2f5e668ca89deb7ef91d7afc0",
+    "layers": [
+      {
+        "source": "143601",
+        "start_s": 3.252
+      }
+    ]
+  },
+  "SW_Engine_Sport_Accel_01.wav": {
+    "seconds": 1.02758,
+    "lufs": -14.0,
+    "dBTP": -2.78,
+    "sha256": "d2087c62b3e7d96179a12d160ee4f19ee595d324fecc94aabdd2125ccc640428",
+    "layers": [
+      {
+        "source": "339703",
+        "start_s": 1.989
+      }
+    ]
+  },
+  "SW_Engine_Sport_Accel_02.wav": {
+    "seconds": 1.23681,
+    "lufs": -13.99,
+    "dBTP": -1.48,
+    "sha256": "8e274a5c6e4f438f9d764f90664cb9316e3483f98a28dd6b1e146ad6f5c4a17e",
+    "layers": [
+      {
+        "source": "62931",
+        "start_s": 4.638
+      }
+    ]
+  },
+  "SW_Engine_Sport_Accel_03.wav": {
+    "seconds": 1.09015,
+    "lufs": -14.03,
+    "dBTP": -1.54,
+    "sha256": "246cd79d3ed375e308563c91d9e9a9dab5168d6aac8ede40dd7aba4ed4830884",
+    "layers": [
+      {
+        "source": "48989",
+        "start_s": 9.507
+      }
+    ]
+  },
+  "SW_Engine_Sport_Accel_04.wav": {
+    "seconds": 1.39669,
+    "lufs": -14.0,
+    "dBTP": -2.12,
+    "sha256": "89ea651bda06d146e5ad23a33b66831be1228d8f94c06dfe4e1fd57e4c233f92",
+    "layers": [
+      {
+        "source": "59444",
+        "start_s": 11.724
+      }
+    ]
+  },
+  "SW_Engine_Offroad_Idle_Loop.wav": {
+    "seconds": 5.04717,
+    "lufs": -22.99,
+    "dBTP": -9.38,
+    "sha256": "536dfabefb9790f79a5f6e7e851f0227ad30f1f18f731f1df5f73bf3678c5673",
+    "layers": [
+      {
+        "source": "332850",
+        "start_s": 10.0161
+      }
+    ],
+    "join_delta": 0.001648
+  },
+  "SW_Engine_Offroad_Low_Loop.wav": {
+    "seconds": 5.47881,
+    "lufs": -23.01,
+    "dBTP": -1.66,
+    "sha256": "714b4bbb6981802534249e48cbb10fac0fc79eaffa50eae4b1d28634b4e12c4b",
+    "layers": [
+      {
+        "source": "195455",
+        "start_s": 6.406
+      }
+    ],
+    "join_delta": 0.043701
+  },
+  "SW_Engine_Offroad_High_Loop.wav": {
+    "seconds": 6.07983,
+    "lufs": -23.01,
+    "dBTP": -11.37,
+    "sha256": "8283554da09c814693d66a7215a1d5529b1fa83cf2d92e59c59674c17cd958f4",
+    "layers": [
+      {
+        "source": "425528",
+        "start_s": 8.6985
+      }
+    ],
+    "join_delta": 0.000793
+  },
+  "SW_Engine_Offroad_Start_01.wav": {
+    "seconds": 1.26054,
+    "lufs": -14.0,
+    "dBTP": -1.3,
+    "sha256": "cd6ce9aab695855f58dd6ef1a36755e0c16398100412246b62fa96673c60dfa6",
+    "layers": [
+      {
+        "source": "425386",
+        "start_s": 0.747
+      }
+    ]
+  },
+  "SW_Engine_Offroad_Start_02.wav": {
+    "seconds": 1.68479,
+    "lufs": -13.98,
+    "dBTP": -1.25,
+    "sha256": "ff82ef4e2c2590df969bae9788b18a26af148edf136f474f2f31db0d67e4d2ba",
+    "layers": [
+      {
+        "source": "75362",
+        "start_s": 1.359
+      }
+    ]
+  },
+  "SW_Engine_Offroad_Start_03.wav": {
+    "seconds": 1.54667,
+    "lufs": -13.99,
+    "dBTP": -1.68,
+    "sha256": "d04e3dde310c48acd15045cbe04e6b736286d06f14885ab4cad7175b6f69e5f8",
+    "layers": [
+      {
+        "source": "387674",
+        "start_s": 2.79
+      }
+    ]
+  },
+  "SW_Engine_Offroad_Start_04.wav": {
+    "seconds": 1.50858,
+    "lufs": -14.09,
+    "dBTP": -1.1,
+    "sha256": "21f48295b1e2f38170c0a21e74d325d15b24009b53fad282b6d29f54318a4557",
+    "layers": [
+      {
+        "source": "362944",
+        "start_s": 2.631
+      }
+    ]
+  },
+  "SW_Engine_Offroad_Accel_01.wav": {
+    "seconds": 1.33277,
+    "lufs": -13.96,
+    "dBTP": -1.74,
+    "sha256": "de2d1d16cb8b17834785a30909ffb96e3f3511f1e43e05f8dd83ac0b5c5de548",
+    "layers": [
+      {
+        "source": "425528",
+        "start_s": 9.453
+      }
+    ]
+  },
+  "SW_Engine_Offroad_Accel_02.wav": {
+    "seconds": 0.88248,
+    "lufs": -13.98,
+    "dBTP": -1.52,
+    "sha256": "ac5b38a9179357bde25b95456e6d4bdc2cdb8a08acadbddb78a376ba31de6be5",
+    "layers": [
+      {
+        "source": "195455",
+        "start_s": 2.856
+      }
+    ]
+  },
+  "SW_Engine_Offroad_Accel_03.wav": {
+    "seconds": 1.39856,
+    "lufs": -14.0,
+    "dBTP": -1.39,
+    "sha256": "0d7daa2df1e78549945a993a0957eb8d4e8e3ec507fe71107674f2b2741d7fb2",
+    "layers": [
+      {
+        "source": "195456",
+        "start_s": 5.019
+      }
+    ]
+  },
+  "SW_Engine_Offroad_Accel_04.wav": {
+    "seconds": 0.85802,
+    "lufs": -14.01,
+    "dBTP": -4.85,
+    "sha256": "4e4b08440ed6a7afce0c0cd3d7d9156b2545f061ca477590a53d8b5406622a19",
+    "layers": [
+      {
+        "source": "425849",
+        "start_s": 13.506
+      }
+    ]
+  },
+  "SW_Engine_Buggy_Idle_Loop.wav": {
+    "seconds": 6.58715,
+    "lufs": -22.99,
+    "dBTP": -9.66,
+    "sha256": "2420cfbf81ee62ac283f66d40d43d118b88cf6218aa43f268f7f3e108e469ee0",
+    "layers": [
+      {
+        "source": "379915",
+        "start_s": 12.611
+      }
+    ],
+    "join_delta": 0.014679
+  },
+  "SW_Engine_Buggy_Low_Loop.wav": {
+    "seconds": 6.65798,
+    "lufs": -23.01,
+    "dBTP": -8.45,
+    "sha256": "9ecddd1d6405313f27b16b3d614a1c4b239c243da78c48fe25caa639624588f5",
+    "layers": [
+      {
+        "source": "155396",
+        "start_s": 4.8245
+      }
+    ],
+    "join_delta": 0.002075
+  },
+  "SW_Engine_Buggy_High_Loop.wav": {
+    "seconds": 5.58631,
+    "lufs": -23.01,
+    "dBTP": -7.45,
+    "sha256": "47e4638241ff0b4ea32dddef73b9c8167035053e645231abdae670254af40903",
+    "layers": [
+      {
+        "source": "413908",
+        "start_s": 11.6684
+      }
+    ],
+    "join_delta": 0.026825
+  },
+  "SW_Engine_Buggy_Start_01.wav": {
+    "seconds": 1.88452,
+    "lufs": -14.0,
+    "dBTP": -1.68,
+    "sha256": "0a92e9591b09e4104ca06e38007a3bf0ea3c1c43f98264703f413e82e8ad73e0",
+    "layers": [
+      {
+        "source": "216379",
+        "start_s": 1.005
+      }
+    ]
+  },
+  "SW_Engine_Buggy_Start_02.wav": {
+    "seconds": 1.42285,
+    "lufs": -14.0,
+    "dBTP": -1.43,
+    "sha256": "2c3a3eb5cb0da0ae962da0e9c9e985f4a85e1e2eec15c19c4261f2e45c8d105b",
+    "layers": [
+      {
+        "source": "133731",
+        "start_s": 2.367
+      }
+    ]
+  },
+  "SW_Engine_Buggy_Start_03.wav": {
+    "seconds": 1.43946,
+    "lufs": -13.98,
+    "dBTP": -1.66,
+    "sha256": "cf15c425207a8a6a421d687ca9407224a904b7e8a6a756c1e25545dfd6b4165e",
+    "layers": [
+      {
+        "source": "68710",
+        "start_s": 2.193
+      }
+    ]
+  },
+  "SW_Engine_Buggy_Start_04.wav": {
+    "seconds": 1.39106,
+    "lufs": -14.11,
+    "dBTP": -1.1,
+    "sha256": "a2ca0f1678c10d42d6e1ff1117285a7d4cd9271f0460de80183bf9e82f82dff0",
+    "layers": [
+      {
+        "source": "119774",
+        "start_s": 0.759
+      }
+    ]
+  },
+  "SW_Engine_Buggy_Accel_01.wav": {
+    "seconds": 1.04448,
+    "lufs": -14.0,
+    "dBTP": -1.14,
+    "sha256": "3e02931aad479481c2e201c0c4de8f57ee57387f5e472c80425601385e671c34",
+    "layers": [
+      {
+        "source": "379915",
+        "start_s": 2.487
+      }
+    ]
+  },
+  "SW_Engine_Buggy_Accel_02.wav": {
+    "seconds": 0.90858,
+    "lufs": -14.23,
+    "dBTP": -1.1,
+    "sha256": "8269615582a0852a7c9e9938a2972478d25ef4d7ccdf2b95ad3cffc8e28124ff",
+    "layers": [
+      {
+        "source": "413908",
+        "start_s": 6.981
+      }
+    ]
+  },
+  "SW_Engine_Buggy_Accel_03.wav": {
+    "seconds": 1.2106,
+    "lufs": -14.01,
+    "dBTP": -1.66,
+    "sha256": "08f875b7ba5c7d23cdbd67452dedb26aaf86aa910ae8599f7cd9fe2235d65ad1",
+    "layers": [
+      {
+        "source": "361406",
+        "start_s": 6.354
+      }
+    ]
+  },
+  "SW_Engine_Buggy_Accel_04.wav": {
+    "seconds": 1.28019,
+    "lufs": -14.08,
+    "dBTP": -1.1,
+    "sha256": "6ab3bffc3e3b1502ca212e0a5fb86de2f89011478418efef3b36c0cf7d3d0d19",
+    "layers": [
+      {
+        "source": "168768",
+        "start_s": 8.178
+      }
+    ]
+  },
+  "SW_Engine_Truck_Idle_Loop.wav": {
+    "seconds": 6.04896,
+    "lufs": -23.0,
+    "dBTP": -10.95,
+    "sha256": "56260409ec2bee9c0fdffc36e35321ec8cda247f630acadec747defb4f8a196f",
+    "layers": [
+      {
+        "source": "268526",
+        "start_s": 5.3601
+      }
+    ],
+    "join_delta": 0.02478
+  },
+  "SW_Engine_Truck_Low_Loop.wav": {
+    "seconds": 6.20496,
+    "lufs": -23.01,
+    "dBTP": -5.58,
+    "sha256": "f55a2834c2afe1a986462bc315a4c434810f56547fae408ab61a38265cad9ed0",
+    "layers": [
+      {
+        "source": "433866",
+        "start_s": 2.2078
+      }
+    ],
+    "join_delta": 0.001099
+  },
+  "SW_Engine_Truck_High_Loop.wav": {
+    "seconds": 5.15883,
+    "lufs": -23.0,
+    "dBTP": -9.77,
+    "sha256": "8fe6c9dc3ac895561966894995a147884113d86dd9a365bd3fa61cf1b2278ed7",
+    "layers": [
+      {
+        "source": "406194",
+        "start_s": 8.8805
+      }
+    ],
+    "join_delta": 0.005219
+  },
+  "SW_Engine_Truck_Start_01.wav": {
+    "seconds": 1.08819,
+    "lufs": -13.99,
+    "dBTP": -1.06,
+    "sha256": "8eceb9eae497ed2d2f0f3afaf50eb3f6aaebad00b47f08ad6b50c6b935163b02",
+    "layers": [
+      {
+        "source": "340720",
+        "start_s": 0.492
+      }
+    ]
+  },
+  "SW_Engine_Truck_Start_02.wav": {
+    "seconds": 1.92452,
+    "lufs": -14.02,
+    "dBTP": -1.47,
+    "sha256": "a0aaffc2fffdf71848870335bb407cd84b9dd7f021169a86dea054744c2cd1ce",
+    "layers": [
+      {
+        "source": "405062",
+        "start_s": 1.194
+      }
+    ]
+  },
+  "SW_Engine_Truck_Start_03.wav": {
+    "seconds": 1.56354,
+    "lufs": -13.98,
+    "dBTP": -1.11,
+    "sha256": "ca680496bc9659deabad1eb744d0152f9b58d493f7e8ed66f7b4f67c87a577d3",
+    "layers": [
+      {
+        "source": "328224",
+        "start_s": 0.411
+      }
+    ]
+  },
+  "SW_Engine_Truck_Start_04.wav": {
+    "seconds": 1.39877,
+    "lufs": -13.98,
+    "dBTP": -1.99,
+    "sha256": "953be8887767a536dc915f4be973938ac672893d742dcc186d661be838bdb744",
+    "layers": [
+      {
+        "source": "340630",
+        "start_s": 0.696
+      }
+    ]
+  },
+  "SW_Engine_Truck_Accel_01.wav": {
+    "seconds": 1.15088,
+    "lufs": -13.99,
+    "dBTP": -1.56,
+    "sha256": "9b0a8e4661b77f7442451f8334aee654fd4b00b1925a5fe90c85d4acd259168b",
+    "layers": [
+      {
+        "source": "406194",
+        "start_s": 7.035
+      }
+    ]
+  },
+  "SW_Engine_Truck_Accel_02.wav": {
+    "seconds": 0.93592,
+    "lufs": -14.0,
+    "dBTP": -2.92,
+    "sha256": "e63d5e68de7941621b4e580825d6b210d0323f615c7c22d4e2d87e7662618c31",
+    "layers": [
+      {
+        "source": "406889",
+        "start_s": 6.153
+      }
+    ]
+  },
+  "SW_Engine_Truck_Accel_03.wav": {
+    "seconds": 1.1721,
+    "lufs": -14.0,
+    "dBTP": -1.37,
+    "sha256": "ae0cf052bb67027e0313c2dfecde414bd0a9b7f893f5615037fd9fbc32832093",
+    "layers": [
+      {
+        "source": "433866",
+        "start_s": 5.919
+      }
+    ]
+  },
+  "SW_Engine_Truck_Accel_04.wav": {
+    "seconds": 0.81071,
+    "lufs": -13.97,
+    "dBTP": -2.34,
+    "sha256": "d4bc9eb8e484e5809894a6acf39256f3525d56d470f3bf8df4bb648c0cb3b91c",
+    "layers": [
+      {
+        "source": "340635",
+        "start_s": 2.952
+      }
+    ]
+  },
+  "SW_Veh_Brake_01.wav": {
+    "seconds": 0.69942,
+    "lufs": -13.95,
+    "dBTP": -1.62,
+    "sha256": "131e0b1777b11d79ef41b858a63b59af8f69e1367ac4f290ae7b8aa3f80ac37f",
+    "layers": [
+      {
+        "source": "425861",
+        "start_s": 5.106
+      }
+    ]
+  },
+  "SW_Veh_Brake_02.wav": {
+    "seconds": 0.90463,
+    "lufs": -14.0,
+    "dBTP": -1.17,
+    "sha256": "1e2f8cee6fe8951168a21438e424d9fb05fec3858035dd13cb1966c32a22b4a8",
+    "layers": [
+      {
+        "source": "244782",
+        "start_s": 12.813
+      }
+    ]
+  },
+  "SW_Veh_Brake_03.wav": {
+    "seconds": 0.8239,
+    "lufs": -14.04,
+    "dBTP": -1.57,
+    "sha256": "b4de37f0d45ebbd36d0f10d4ab045bcc54dcc9b6a985b00574771874734dc39c",
+    "layers": [
+      {
+        "source": "71737",
+        "start_s": 6.519
+      }
+    ]
+  },
+  "SW_Veh_Brake_04.wav": {
+    "seconds": 0.78535,
+    "lufs": -13.99,
+    "dBTP": -1.61,
+    "sha256": "71543f0c787e00b6c5e93e06ce64b23fbf4b779fb292e9ac0be659a1cddbb3a6",
+    "layers": [
+      {
+        "source": "71736",
+        "start_s": 6.45
+      }
+    ]
+  },
+  "SW_Veh_TyreSqueal_01.wav": {
+    "seconds": 0.72315,
+    "lufs": -13.99,
+    "dBTP": -2.65,
+    "sha256": "7b9094239aae6a487f1ac4715563aa5670f66136e54306aaa65352dcf406da17",
+    "layers": [
+      {
+        "source": "71739",
+        "start_s": 3.549
+      }
+    ]
+  },
+  "SW_Veh_TyreSqueal_02.wav": {
+    "seconds": 1.06935,
+    "lufs": -14.08,
+    "dBTP": -1.1,
+    "sha256": "34172545edf701d791c48b06acb395a0c5a062e14da26f0046829094e2bcb37d",
+    "layers": [
+      {
+        "source": "71738",
+        "start_s": 3.897
+      }
+    ]
+  },
+  "SW_Veh_TyreSqueal_03.wav": {
+    "seconds": 0.92379,
+    "lufs": -13.97,
+    "dBTP": -1.36,
+    "sha256": "717dadf50dc33c33d5b95324505c61587bb0db3875ece0cadf57afeae1b26ddb",
+    "layers": [
+      {
+        "source": "71737",
+        "start_s": 6.519
+      }
+    ]
+  },
+  "SW_Veh_TyreSqueal_04.wav": {
+    "seconds": 0.95958,
+    "lufs": -14.0,
+    "dBTP": -1.55,
+    "sha256": "09c12c0a16a2aaf8cba6f47f4097298878808206d1081531d7d5a05bfb364a28",
+    "layers": [
+      {
+        "source": "369783",
+        "start_s": 5.331
+      }
+    ]
+  },
+  "SW_Veh_TyreSqueal_05.wav": {
+    "seconds": 1.21929,
+    "lufs": -14.0,
+    "dBTP": -3.07,
+    "sha256": "429e712e7379fcb8476d8cb3797f5c3777872d5b6a0a60a24120b68d38246d49",
+    "layers": [
+      {
+        "source": "71739",
+        "start_s": 13.131
+      }
+    ]
+  },
+  "SW_Veh_Honk_01.wav": {
+    "seconds": 0.54177,
+    "lufs": -14.04,
+    "dBTP": -2.26,
+    "sha256": "335c366cad788d29860543ea423631283aaebb936f4c08b5791888d0c59b5a10",
+    "layers": [
+      {
+        "source": "331542",
+        "start_s": 2.682
+      }
+    ]
+  },
+  "SW_Veh_Honk_02.wav": {
+    "seconds": 0.56429,
+    "lufs": -13.98,
+    "dBTP": -2.56,
+    "sha256": "6af9d32f72246e40ed2d444d190c02e67a63e4fee01c95d9e242d3e53aaad046",
+    "layers": [
+      {
+        "source": "255699",
+        "start_s": 6.123
+      }
+    ]
+  },
+  "SW_Veh_Honk_03.wav": {
+    "seconds": 0.75387,
+    "lufs": -14.02,
+    "dBTP": -5.95,
+    "sha256": "3f6552e3c5b20fb206ca498f3837641de1535093fdb822d7a80ebae6164f18b7",
+    "layers": [
+      {
+        "source": "255700",
+        "start_s": 8.337
+      }
+    ]
+  },
+  "SW_Veh_Honk_04.wav": {
+    "seconds": 0.6886,
+    "lufs": -13.98,
+    "dBTP": -3.37,
+    "sha256": "4cbd61691323bc5f475e8c6d951a180515cca610a78976d27a275f1c05b7962b",
+    "layers": [
+      {
+        "source": "255252",
+        "start_s": 11.598
+      }
+    ]
+  },
+  "SW_Veh_DoorSlam_01.wav": {
+    "seconds": 0.58475,
+    "lufs": -14.09,
+    "dBTP": -1.1,
+    "sha256": "c801795a82cb207f9e0076691b96c26247f85d979ccd96a443fd053be5fc67fd",
+    "layers": [
+      {
+        "source": "315733",
+        "start_s": 1.1132
+      }
+    ]
+  },
+  "SW_Veh_DoorSlam_02.wav": {
+    "seconds": 0.39704,
+    "lufs": -14.02,
+    "dBTP": -1.27,
+    "sha256": "a248af93e7491e000e5f11ef1863db4e9faeb7db94199a9b29c6fc0975e7ffa2",
+    "layers": [
+      {
+        "source": "147244",
+        "start_s": 3.1111
+      }
+    ]
+  },
+  "SW_Veh_DoorSlam_03.wav": {
+    "seconds": 0.39744,
+    "lufs": -14.04,
+    "dBTP": -1.1,
+    "sha256": "fd3e967d58af589335659bf8676f3c0289214087905cef6b18a8494318ed2536",
+    "layers": [
+      {
+        "source": "404300",
+        "start_s": 4.023
+      }
+    ]
+  },
+  "SW_Veh_DoorSlam_04.wav": {
+    "seconds": 0.39244,
+    "lufs": -13.99,
+    "dBTP": -1.7,
+    "sha256": "10652fef4a29377e1123bf51b9a64519671ff40227aeb966fed4d688a7f6a8c5",
+    "layers": [
+      {
+        "source": "379916",
+        "start_s": 3.918
+      }
+    ]
+  },
+  "SW_Veh_DoorSlam_05.wav": {
+    "seconds": 0.57375,
+    "lufs": -14.02,
+    "dBTP": -1.49,
+    "sha256": "307c1ad2f993c1733b78c8f8c552b60978a061fa71c6b802dbe2e4868156d798",
+    "layers": [
+      {
+        "source": "315733",
+        "start_s": 1.482
+      }
+    ]
+  },
+  "SW_Veh_RollDirt_Loop.wav": {
+    "seconds": 7.07956,
+    "lufs": -23.0,
+    "dBTP": -3.3,
+    "sha256": "6a4909f652708ddd45c52fc47acb26d5b6c5f079fb851bbc5e14d091227f60b1",
+    "layers": [
+      {
+        "source": "336847",
+        "start_s": 5.4482
+      },
+      {
+        "source": "253286",
+        "start_s": 2.7065
+      }
+    ],
+    "join_delta": 0.013611
+  },
+  "SW_Veh_RollWet_Loop.wav": {
+    "seconds": 6.12298,
+    "lufs": -23.01,
+    "dBTP": -10.66,
+    "sha256": "089792cbca871025c615386dc0b3c5eeac8e764bda9dc666f43f377a29066636",
+    "layers": [
+      {
+        "source": "425528",
+        "start_s": 8.4869
+      },
+      {
+        "source": "249920",
+        "start_s": 0.9744
+      }
+    ],
+    "join_delta": 0.000702
+  },
+  "SW_Veh_MoorLine_01.wav": {
+    "seconds": 1.12098,
+    "lufs": -14.29,
+    "dBTP": -1.1,
+    "sha256": "8179668181d7eac1e04e94738261a550b56971ffb220315639e0c8968fe565ac",
+    "layers": [
+      {
+        "source": "68160",
+        "start_s": 0.0593
+      }
+    ]
+  },
+  "SW_Veh_MoorLine_02.wav": {
+    "seconds": 0.97579,
+    "lufs": -14.01,
+    "dBTP": -1.58,
+    "sha256": "440a20eac185e4c484853b729616ba74c2b56c20b2bb43af00daba6003ec925b",
+    "layers": [
+      {
+        "source": "249159",
+        "start_s": 3.0
+      }
+    ]
+  },
+  "SW_Veh_MoorLine_03.wav": {
+    "seconds": 1.13608,
+    "lufs": -14.01,
+    "dBTP": -2.07,
+    "sha256": "5ca2d77f7e1cb5a2fde5106f43f0c689dcd4b877c7475b18b8a2c7155042e301",
+    "layers": [
+      {
+        "source": "76006",
+        "start_s": 13.38
+      }
+    ]
+  },
+  "SW_Veh_MoorLine_04.wav": {
+    "seconds": 0.95237,
+    "lufs": -14.02,
+    "dBTP": -1.28,
+    "sha256": "aaa7cade819ceefce90993f6ed80f7290e4d269895ebc2ea88e6adba5e3931f7",
+    "layers": [
+      {
+        "source": "68160",
+        "start_s": 0.0062
+      }
+    ]
+  },
+  "SW_Veh_MoorLine_05.wav": {
+    "seconds": 1.16194,
+    "lufs": -14.23,
+    "dBTP": -1.1,
+    "sha256": "95bb2d9cf231199931899b3271d113a6b8f1b5150f909b1dd07d4268a73038b4",
+    "layers": [
+      {
+        "source": "68160",
+        "start_s": 0.0619
+      }
+    ]
+  },
+  "SW_Veh_CastOff_01.wav": {
+    "seconds": 0.44638,
+    "lufs": -14.09,
+    "dBTP": -1.1,
+    "sha256": "4415ddef891e8f3ef3fe3069149c9d42c81e1ab0daccf551aa65c800437c5414",
+    "layers": [
+      {
+        "source": "77936",
+        "start_s": 0.648
+      }
+    ]
+  },
+  "SW_Veh_CastOff_02.wav": {
+    "seconds": 1.20533,
+    "lufs": -13.99,
+    "dBTP": -1.52,
+    "sha256": "1b0aeb03e7b45b35f5b4fea7cf84663c61a664fc5a53acb4aac5221fcdc753a5",
+    "layers": [
+      {
+        "source": "249159",
+        "start_s": 3.0
+      }
+    ]
+  },
+  "SW_Veh_CastOff_03.wav": {
+    "seconds": 0.9149,
+    "lufs": -14.2,
+    "dBTP": -1.1,
+    "sha256": "bb5809f711bbfb0a49526a1b8eafe7c9b2ffca09ec6e96c9110ecbd2ea9ce172",
+    "layers": [
+      {
+        "source": "77937",
+        "start_s": 0.1129
+      }
+    ]
+  },
+  "SW_Veh_CastOff_04.wav": {
+    "seconds": 1.19869,
+    "lufs": -14.27,
+    "dBTP": -1.1,
+    "sha256": "fbd3eb1c9221b916b9a9d9c10c10835dde40122f468b231f97fd46a7b05bdaa4",
+    "layers": [
+      {
+        "source": "68160",
+        "start_s": 0.0674
+      }
+    ]
+  },
+  "SW_Veh_DavitWinch_Loop.wav": {
+    "seconds": 7.13652,
+    "lufs": -23.0,
+    "dBTP": -4.3,
+    "sha256": "8392094cc93f59d2272dacad3868f0c3bd5c5b05b31bf7a928d4366e128453fd",
+    "layers": [
+      {
+        "source": "76006",
+        "start_s": 2.17
+      },
+      {
+        "source": "340637",
+        "start_s": 4.5474
+      }
+    ],
+    "join_delta": 0.011658
+  },
+  "SW_Veh_DavitLatch_01.wav": {
+    "seconds": 0.7986,
+    "lufs": -14.01,
+    "dBTP": -1.53,
+    "sha256": "8b2e0a270e40e4f21df079262cb16e590a251ee44f88563db2207093787baf23",
+    "layers": [
+      {
+        "source": "197306",
+        "start_s": 0.0039
+      }
+    ]
+  },
+  "SW_Veh_DavitLatch_02.wav": {
+    "seconds": 0.72781,
+    "lufs": -14.21,
+    "dBTP": -1.1,
+    "sha256": "7eaee68a7fb214d333b1adbec57cc09687ffdb0c96b2103ed1b4b7528f09c039",
+    "layers": [
+      {
+        "source": "125343",
+        "start_s": 2.349
+      }
+    ]
+  },
+  "SW_Veh_DavitLatch_03.wav": {
+    "seconds": 0.4,
+    "lufs": -14.05,
+    "dBTP": -1.13,
+    "sha256": "af83514748fd2aa28bc061a0a1fc315824380ede785c3b797bdc4179f811e683",
+    "layers": [
+      {
+        "source": "386213",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_Veh_DavitLatch_04.wav": {
+    "seconds": 0.4,
+    "lufs": -14.05,
+    "dBTP": -1.1,
+    "sha256": "0d9edf7d852129ccb8c3120f98a83b32479dc0255b29921b5e64ab4d16874990",
+    "layers": [
+      {
+        "source": "340534",
+        "start_s": 0.1333
+      }
+    ]
+  },
+  "SW_Veh_SubLaunch_01.wav": {
+    "seconds": 1.61102,
+    "lufs": -14.0,
+    "dBTP": -1.79,
+    "sha256": "8d9a8c6e5ce7ee3ccfff629c204563a6a0e38e88ad80d6437bd9e485d0853695",
+    "layers": [
+      {
+        "source": "364654",
+        "start_s": 1.125
+      }
+    ]
+  },
+  "SW_Veh_SubLaunch_02.wav": {
+    "seconds": 2.24306,
+    "lufs": -14.0,
+    "dBTP": -1.42,
+    "sha256": "c156c579130fa6e8f66e25483d4359568a9bf3f622bf3b3ced41b292e2d48603",
+    "layers": [
+      {
+        "source": "425873",
+        "start_s": 2.22
+      }
+    ]
+  },
+  "SW_Veh_SubLaunch_03.wav": {
+    "seconds": 1.79281,
+    "lufs": -13.99,
+    "dBTP": -1.41,
+    "sha256": "fa552f2399d915209d4afd55f7e878ff845c4fceded9e7ef3e02c2edacbbd08c",
+    "layers": [
+      {
+        "source": "50623",
+        "start_s": 7.278
+      }
+    ]
+  },
+  "SW_Veh_SubLaunch_04.wav": {
+    "seconds": 1.76575,
+    "lufs": -14.29,
+    "dBTP": -1.1,
+    "sha256": "2c86b9b9cff559ed1c9e1290be181b6683fa818df592120a2c010cfeb64a7d2e",
+    "layers": [
+      {
+        "source": "364654",
+        "start_s": 3.492
+      }
+    ]
+  },
+  "SW_Veh_Workboat_Loop.wav": {
+    "seconds": 7.93683,
+    "lufs": -23.01,
+    "dBTP": -1.5,
+    "sha256": "4356533af85b5dd0f6aedfd559dadbfc5f667ad5c76589c67644ec1a9bc5b91a",
+    "layers": [
+      {
+        "source": "263159",
+        "start_s": 0.4807
+      },
+      {
+        "source": "58503",
+        "start_s": 7.4977
+      }
+    ],
+    "join_delta": 0.001648
+  },
+  "SW_NPC_Greet_01.wav": {
+    "seconds": 0.4206,
+    "lufs": -13.98,
+    "dBTP": -1.38,
+    "sha256": "3debfe3c9909647c8b3d646273ec32926a3ee4c18edb5609450c065df6c11129",
+    "layers": [
+      {
+        "source": "238819",
+        "start_s": 0.945
+      }
+    ]
+  },
+  "SW_NPC_Greet_02.wav": {
+    "seconds": 0.91921,
+    "lufs": -14.01,
+    "dBTP": -1.54,
+    "sha256": "f739ab5a3c11c3758172f40327e0771cc65e69b3032106425e29cb287a8fd68a",
+    "layers": [
+      {
+        "source": "65920",
+        "start_s": 3.111
+      }
+    ]
+  },
+  "SW_NPC_Greet_03.wav": {
+    "seconds": 0.903,
+    "lufs": -13.99,
+    "dBTP": -1.14,
+    "sha256": "4533a74ff911e1d4decbb85250765f4e996c1a8970f1478f50448af31cf89cdb",
+    "layers": [
+      {
+        "source": "399638",
+        "start_s": 1.503
+      }
+    ]
+  },
+  "SW_NPC_Greet_04.wav": {
+    "seconds": 0.72785,
+    "lufs": -14.0,
+    "dBTP": -3.61,
+    "sha256": "a58811544fce6bd5bd7744ccf10d7c86c5152c7f763f77490aca3e2c30ceabb5",
+    "layers": [
+      {
+        "source": "404919",
+        "start_s": 1.044
+      }
+    ]
+  },
+  "SW_NPC_Greet_05.wav": {
+    "seconds": 0.95929,
+    "lufs": -14.05,
+    "dBTP": -1.1,
+    "sha256": "8daebd08e89419fb1ea52158dcc8099860cc0a7986657e80b62356d2a0902245",
+    "layers": [
+      {
+        "source": "238819",
+        "start_s": 15.945
+      }
+    ]
+  },
+  "SW_NPC_Greet_06.wav": {
+    "seconds": 1.09854,
+    "lufs": -13.99,
+    "dBTP": -2.56,
+    "sha256": "51600116ffc3e66f579fc6a4deb6ced8de30e12aa6f08645aad6b91d0a2a61b6",
+    "layers": [
+      {
+        "source": "65920",
+        "start_s": 0.831
+      }
+    ]
+  },
+  "SW_NPC_Acknowledge_01.wav": {
+    "seconds": 0.57344,
+    "lufs": -14.02,
+    "dBTP": -3.32,
+    "sha256": "ae258f6bbd971cd1e87ae644d9d55e3bb045f883c73635b900645b6cc7bdbd98",
+    "layers": [
+      {
+        "source": "101027",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_NPC_Acknowledge_02.wav": {
+    "seconds": 0.78185,
+    "lufs": -14.0,
+    "dBTP": -2.17,
+    "sha256": "32f2ee6f9f60d264749d9dbbb9fdcef5408065a2c34169e820f50f0aedc89126",
+    "layers": [
+      {
+        "source": "275808",
+        "start_s": 0.051
+      }
+    ]
+  },
+  "SW_NPC_Acknowledge_03.wav": {
+    "seconds": 0.42906,
+    "lufs": -14.25,
+    "dBTP": -1.1,
+    "sha256": "37d442fa9eb4f25d665471dc0365b3162c14bf351c5876b3665990fff3a27bae",
+    "layers": [
+      {
+        "source": "426906",
+        "start_s": 0.1066
+      }
+    ]
+  },
+  "SW_NPC_Acknowledge_04.wav": {
+    "seconds": 0.41756,
+    "lufs": -14.05,
+    "dBTP": -1.1,
+    "sha256": "ca56cf3e5b6e0ad4bce48499347d78f76be864223ea04239d1ba1ed830cc6914",
+    "layers": [
+      {
+        "source": "155892",
+        "start_s": 0.0145
+      }
+    ]
+  },
+  "SW_NPC_Acknowledge_05.wav": {
+    "seconds": 0.37821,
+    "lufs": -14.0,
+    "dBTP": -1.21,
+    "sha256": "2adcc2293ebdf8eb6a30974641a2984f229f2fad5fce69dc29981fcb05b62495",
+    "layers": [
+      {
+        "source": "402020",
+        "start_s": 0.639
+      }
+    ]
+  },
+  "SW_NPC_Acknowledge_06.wav": {
+    "seconds": 0.80742,
+    "lufs": -14.02,
+    "dBTP": -1.1,
+    "sha256": "28d0929b66d378f0f95c9c1ea00f5a80b0bc8965ec941c20b8536619dfbf30e0",
+    "layers": [
+      {
+        "source": "351173",
+        "start_s": 0.42
+      }
+    ]
+  },
+  "SW_NPC_DockWork_01.wav": {
+    "seconds": 0.5,
+    "lufs": -14.25,
+    "dBTP": -1.1,
+    "sha256": "c277129d28d2909899838473d4e4f6ca5b62d8bbf198a039f7627bbe392db60f",
+    "layers": [
+      {
+        "source": "99964",
+        "start_s": 1.9112
+      }
+    ]
+  },
+  "SW_NPC_DockWork_02.wav": {
+    "seconds": 1.52885,
+    "lufs": -14.29,
+    "dBTP": -1.1,
+    "sha256": "ce15a4b06b14f73b744868ec084f726c9edc4f3cb48c377e7a63f12ecfa22e11",
+    "layers": [
+      {
+        "source": "166448",
+        "start_s": 0.9718
+      }
+    ]
+  },
+  "SW_NPC_DockWork_03.wav": {
+    "seconds": 1.20269,
+    "lufs": -14.0,
+    "dBTP": -1.4,
+    "sha256": "5baa66dfb368ea4d5ad5021cd9086c3884241ec4617a100e690b0f540c1dfdc8",
+    "layers": [
+      {
+        "source": "273975",
+        "start_s": 8.9712
+      }
+    ]
+  },
+  "SW_NPC_DockWork_04.wav": {
+    "seconds": 0.5,
+    "lufs": -14.0,
+    "dBTP": -1.26,
+    "sha256": "9b4c70f783142ae06d0e8c2e60f0f8d1f933d3091b7d35542b3cc77c39eb742b",
+    "layers": [
+      {
+        "source": "386213",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_NPC_DockWork_05.wav": {
+    "seconds": 1.64981,
+    "lufs": -13.95,
+    "dBTP": -1.46,
+    "sha256": "c345990bf8f70943f72ea3b93fcf527024c83ca05fe872a4cc56da9087c73547",
+    "layers": [
+      {
+        "source": "182821",
+        "start_s": 5.922
+      }
+    ]
+  },
+  "SW_NPC_CrowdMarket_01_Loop.wav": {
+    "seconds": 18.61871,
+    "lufs": -23.0,
+    "dBTP": -1.87,
+    "sha256": "7e9a05bf781a9530d93304041049b71a35fa628a3cebee59f977803ba55304c4",
+    "layers": [
+      {
+        "source": "72006",
+        "start_s": 0.0
+      },
+      {
+        "source": "60688",
+        "start_s": 10.6382
+      }
+    ],
+    "join_delta": 0.011383
+  },
+  "SW_NPC_CrowdMarket_02_Loop.wav": {
+    "seconds": 20.41719,
+    "lufs": -23.01,
+    "dBTP": -4.93,
+    "sha256": "c6ee0cbfb0139cbbd883110b564adf7863aa0ef3399b20a5c1c8d245db6008d9",
+    "layers": [
+      {
+        "source": "72009",
+        "start_s": 5.8002
+      },
+      {
+        "source": "260123",
+        "start_s": 0.4587
+      }
+    ],
+    "join_delta": 0.003479
+  },
+  "SW_NPC_CrowdQuay_01_Loop.wav": {
+    "seconds": 18.65798,
+    "lufs": -23.0,
+    "dBTP": -1.6,
+    "sha256": "5518e04bd1d1749320644fe7d0cac47cbeb47a4e5dc794a95c5253c1ca62bdf2",
+    "layers": [
+      {
+        "source": "222993",
+        "start_s": 3.1048
+      },
+      {
+        "source": "58504",
+        "start_s": 1.7281
+      }
+    ],
+    "join_delta": 0.012604
+  },
+  "SW_NPC_CrowdQuay_02_Loop.wav": {
+    "seconds": 17.33229,
+    "lufs": -22.99,
+    "dBTP": -1.17,
+    "sha256": "2d2e2d4c39b8ae61946f1815742738d78e28d2ef7f5e24089f9101044970681a",
+    "layers": [
+      {
+        "source": "60688",
+        "start_s": 14.9039
+      },
+      {
+        "source": "388970",
+        "start_s": 4.069
+      }
+    ],
+    "join_delta": 0.008667
+  },
+  "SW_NPC_CrowdBar_01_Loop.wav": {
+    "seconds": 18.62417,
+    "lufs": -23.0,
+    "dBTP": -7.07,
+    "sha256": "302d0364194e75c4aea9dba9cc07c3d376242c8793d639a21009f874e8aeae86",
+    "layers": [
+      {
+        "source": "338964",
+        "start_s": 0.0413
+      },
+      {
+        "source": "260124",
+        "start_s": 0.1167
+      }
+    ],
+    "join_delta": 0.003448
+  },
+  "SW_NPC_CrowdBar_02_Loop.wav": {
+    "seconds": 16.46063,
+    "lufs": -23.01,
+    "dBTP": -6.36,
+    "sha256": "5065b285451c55324c3105d372567cd5f13299c95abe05fe0a01fd5416cef3a1",
+    "layers": [
+      {
+        "source": "246117",
+        "start_s": 5.1698
+      },
+      {
+        "source": "260122",
+        "start_s": 1.3402
+      }
+    ],
+    "join_delta": 0.001984
+  },
+  "SW_Gadget_GrappleCast_01.wav": {
+    "seconds": 0.36104,
+    "lufs": -14.01,
+    "dBTP": -1.25,
+    "sha256": "a8eeda5245f1dfc9c467324b44e805051ab7407e6c9f4e9da0e6cbc8248b108b",
+    "layers": [
+      {
+        "source": "77936",
+        "start_s": 0.648
+      }
+    ]
+  },
+  "SW_Gadget_GrappleCast_02.wav": {
+    "seconds": 0.33804,
+    "lufs": -14.01,
+    "dBTP": -1.54,
+    "sha256": "9d62af94804188c610bdd5ff54ac5f1bf9234688762ec4505af831a7d05e053c",
+    "layers": [
+      {
+        "source": "77937",
+        "start_s": 0.495
+      }
+    ]
+  },
+  "SW_Gadget_GrappleCast_03.wav": {
+    "seconds": 0.51748,
+    "lufs": -13.99,
+    "dBTP": -1.74,
+    "sha256": "694062bca902d6a100f8c3fc6e16ecc67868d0a949774a550e133d2997911111",
+    "layers": [
+      {
+        "source": "394099",
+        "start_s": 0.108
+      }
+    ]
+  },
+  "SW_Gadget_GrappleCast_04.wav": {
+    "seconds": 0.48944,
+    "lufs": -14.0,
+    "dBTP": -1.19,
+    "sha256": "53c091ff96c563deb025b6ed2fffd79619d306f3906cba70df004ecaf7dc1f2f",
+    "layers": [
+      {
+        "source": "402238",
+        "start_s": 0.522
+      }
+    ]
+  },
+  "SW_Gadget_GrappleCatch_01.wav": {
+    "seconds": 0.24879,
+    "lufs": -14.01,
+    "dBTP": -1.1,
+    "sha256": "8604b3082d8ef9935ea44c14aa2c85e865c2a87430c5cd3f3b3eda2bd9abb956",
+    "layers": [
+      {
+        "source": "386213",
+        "start_s": 0.036
+      }
+    ]
+  },
+  "SW_Gadget_GrappleCatch_02.wav": {
+    "seconds": 0.45819,
+    "lufs": -13.99,
+    "dBTP": -1.47,
+    "sha256": "2e4e1f3d99eecf986551fcebd172a4cbde78d38d9dbe7bab0090cdaa7ba04e4c",
+    "layers": [
+      {
+        "source": "386172",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_Gadget_GrappleCatch_03.wav": {
+    "seconds": 0.23996,
+    "lufs": -14.25,
+    "dBTP": -1.1,
+    "sha256": "7e71309bdf5ae45c39d6fc55fffc65c7182297f4711c619c41b7366dd31e03ee",
+    "layers": [
+      {
+        "source": "340534",
+        "start_s": 0.1333
+      }
+    ]
+  },
+  "SW_Gadget_GrappleCatch_04.wav": {
+    "seconds": 0.53181,
+    "lufs": -13.96,
+    "dBTP": -1.41,
+    "sha256": "2b06d2f27a708ebbfd2e15a834546edc40fa1923f0b4cd2695a0edd4dd02a2c1",
+    "layers": [
+      {
+        "source": "319529",
+        "start_s": 0.0195
+      }
+    ]
+  },
+  "SW_Gadget_GrappleTaut_Loop.wav": {
+    "seconds": 4.03065,
+    "lufs": -23.0,
+    "dBTP": -1.65,
+    "sha256": "10e2a6d59309c4d2608ace0acc551644d59915665c8b1b0088c03fa175a583b3",
+    "layers": [
+      {
+        "source": "249159",
+        "start_s": 3.2782
+      },
+      {
+        "source": "235667",
+        "start_s": 0.4535
+      }
+    ],
+    "join_delta": 0.012878
+  },
+  "SW_Gadget_GliderAir_Loop.wav": {
+    "seconds": 9.97758,
+    "lufs": -23.0,
+    "dBTP": -6.02,
+    "sha256": "547a5bbec6768bd560a5b2adb9d7dac00658de48a43e9733e8329ffdfa1c5329",
+    "layers": [
+      {
+        "source": "407013",
+        "start_s": 1.6989
+      },
+      {
+        "source": "268928",
+        "start_s": 3.7128
+      }
+    ],
+    "join_delta": 0.008484
+  },
+  "SW_Gadget_SonarPing_01.wav": {
+    "seconds": 0.65046,
+    "lufs": -14.0,
+    "dBTP": -1.1,
+    "sha256": "9ffeec268cd24aae86509fc29297a97563a628381326ae9f79c4f651fd64a832",
+    "layers": [
+      {
+        "source": "k~glass_003",
+        "start_s": 0.0226
+      }
+    ]
+  },
+  "SW_Gadget_SonarPing_02.wav": {
+    "seconds": 1.08567,
+    "lufs": -13.98,
+    "dBTP": -1.42,
+    "sha256": "d31839c7f75d2146e0ee2282099c3d02703193bce35b1ceeff32ad6bf582ac11",
+    "layers": [
+      {
+        "source": "k~glass_004",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_Gadget_SonarPing_03.wav": {
+    "seconds": 0.74025,
+    "lufs": -14.05,
+    "dBTP": -1.1,
+    "sha256": "71877080170bb6a67747e527147b44ed62c8f39bb8452c2d2c85403acde16066",
+    "layers": [
+      {
+        "source": "k~glass_005",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_Gadget_SonarPing_04.wav": {
+    "seconds": 0.56346,
+    "lufs": -13.96,
+    "dBTP": -1.2,
+    "sha256": "a84203a9e880257469b9024bb9d6caa2709eba083e24d12814abe6963e74c144",
+    "layers": [
+      {
+        "source": "k~glass_006",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_Gadget_CacheReturn_01.wav": {
+    "seconds": 0.7491,
+    "lufs": -13.95,
+    "dBTP": -1.5,
+    "sha256": "87c7b925fc5e057de3c45193ad687fbda984255034660e5ecd667b8c65f7bd45",
+    "layers": [
+      {
+        "source": "k~confirmation_001",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_Gadget_CacheReturn_02.wav": {
+    "seconds": 0.63367,
+    "lufs": -13.99,
+    "dBTP": -2.35,
+    "sha256": "31c5cc0824094855321d210d9f51df7d3069008f3efbab750f1520e2a02484e6",
+    "layers": [
+      {
+        "source": "k~confirmation_002",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_Gadget_CacheReturn_03.wav": {
+    "seconds": 0.68129,
+    "lufs": -14.02,
+    "dBTP": -1.4,
+    "sha256": "7e0c8691094b99e3f9bcd13ecd506499fe518711506385f185880f902644aeca",
+    "layers": [
+      {
+        "source": "k~confirmation_003",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_Gadget_CacheReturn_04.wav": {
+    "seconds": 0.81667,
+    "lufs": -14.02,
+    "dBTP": -2.18,
+    "sha256": "61efa6d4db1f39f8438a9af864ccc908d43e566d46daffd4ce662f7cf93ad3f4",
+    "layers": [
+      {
+        "source": "k~confirmation_004",
+        "start_s": 0.0029
+      }
+    ]
+  },
+  "SW_Gadget_ScubaBubbles_01.wav": {
+    "seconds": 1.25952,
+    "lufs": -14.0,
+    "dBTP": -1.25,
+    "sha256": "9c267f7c0504e375197b8ff734177c705858e021d21ea76ba584f614eced7401",
+    "layers": [
+      {
+        "source": "121895",
+        "start_s": 0.816
+      }
+    ]
+  },
+  "SW_Gadget_ScubaBubbles_02.wav": {
+    "seconds": 1.71229,
+    "lufs": -14.0,
+    "dBTP": -1.23,
+    "sha256": "fdf7499ada667bf667d63f13a9b3c2174b19ded0493bfbde60f55f1846341b7b",
+    "layers": [
+      {
+        "source": "263951",
+        "start_s": 2.4493
+      }
+    ]
+  },
+  "SW_Gadget_ScubaBubbles_03.wav": {
+    "seconds": 1.33275,
+    "lufs": -14.0,
+    "dBTP": -1.15,
+    "sha256": "952dc4c3da3f33c03f7e522f33ef1033b33895025307dbcdfd718315757d89a7",
+    "layers": [
+      {
+        "source": "263947",
+        "start_s": 2.148
+      }
+    ]
+  },
+  "SW_Gadget_ScubaBubbles_04.wav": {
+    "seconds": 1.63602,
+    "lufs": -14.01,
+    "dBTP": -1.1,
+    "sha256": "085ff32469c3e61461f376decfdbdcc06080391e6032ef881ac771b5deffe09d",
+    "layers": [
+      {
+        "source": "411761",
+        "start_s": 14.103
+      }
+    ]
+  },
+  "SW_Gadget_ScubaBubbles_05.wav": {
+    "seconds": 1.05948,
+    "lufs": -14.0,
+    "dBTP": -1.23,
+    "sha256": "25826aaf5e1fb7127f96a446d0b2aa7d49d9461e319234d18b4fddb79d979a58",
+    "layers": [
+      {
+        "source": "263949",
+        "start_s": 2.5048
+      }
+    ]
+  },
+  "SW_Gadget_ScubaBubbles_06.wav": {
+    "seconds": 1.69579,
+    "lufs": -13.97,
+    "dBTP": -1.24,
+    "sha256": "55b6ca753582eef2dbe65aaeb4582971bad62db4f2b10652dd8c3dade59c0a32",
+    "layers": [
+      {
+        "source": "121895",
+        "start_s": 0.816
+      }
+    ]
+  },
+  "SW_Gadget_CameraShutter_01.wav": {
+    "seconds": 0.19404,
+    "lufs": -14.0,
+    "dBTP": -1.44,
+    "sha256": "1a5d427ce258ca1b291d420d2706634046b95b092266637b7bf287928f61872a",
+    "layers": [
+      {
+        "source": "118201",
+        "start_s": 1.566
+      }
+    ]
+  },
+  "SW_Gadget_CameraShutter_02.wav": {
+    "seconds": 0.12912,
+    "lufs": -14.09,
+    "dBTP": -1.1,
+    "sha256": "39851f665ec2fd07a80c6ea7c96a0e93940dd7eb5eabd0e9271efe0433e62cf1",
+    "layers": [
+      {
+        "source": "155385",
+        "start_s": 2.7384
+      }
+    ]
+  },
+  "SW_Gadget_CameraShutter_03.wav": {
+    "seconds": 0.362,
+    "lufs": -14.01,
+    "dBTP": -1.58,
+    "sha256": "eb7afc3408e98d57cede759b20ded7322c48d0fc517e3d14018d70ccce0dc229",
+    "layers": [
+      {
+        "source": "116609",
+        "start_s": 10.143
+      }
+    ]
+  },
+  "SW_Gadget_CameraShutter_04.wav": {
+    "seconds": 0.13931,
+    "lufs": -14.03,
+    "dBTP": -1.1,
+    "sha256": "a210ff1c901a79143be15d740a2ddcca1800528f4e5da82e6004249096139456",
+    "layers": [
+      {
+        "source": "155758",
+        "start_s": 8.448
+      }
+    ]
+  },
+  "SW_Gadget_CameraShutter_05.wav": {
+    "seconds": 0.27475,
+    "lufs": -14.0,
+    "dBTP": -1.18,
+    "sha256": "6976d107f433bbe0c32af287f691fb3900b0a0467ba5499bd6da07629093472d",
+    "layers": [
+      {
+        "source": "261578",
+        "start_s": 11.718
+      }
+    ]
+  },
+  "SW_Gadget_DroneRotors_Loop.wav": {
+    "seconds": 6.21654,
+    "lufs": -23.0,
+    "dBTP": -6.67,
+    "sha256": "54cc4e97fc20d0be2b6a6817a019b4dbd6ef3086fcb1073a65e03d95f5c52fc5",
+    "layers": [
+      {
+        "source": "416418",
+        "start_s": 4.5665
+      }
+    ],
+    "join_delta": 0.016449
+  },
+  "SW_Gadget_SubThruster_Loop.wav": {
+    "seconds": 7.04835,
+    "lufs": -23.0,
+    "dBTP": -3.14,
+    "sha256": "fc89651e87522e3a279171cb243656a5667610740540d410c3a7e2ef304df678",
+    "layers": [
+      {
+        "source": "345357",
+        "start_s": 0.6437
+      },
+      {
+        "source": "45435",
+        "start_s": 10.0961
+      }
+    ],
+    "join_delta": 0.002197
+  },
+  "SW_UI_Hover_01.wav": {
+    "seconds": 0.03562,
+    "lufs": -14.31,
+    "dBTP": -1.1,
+    "sha256": "6b9e9efce32764906ff572d017d0fbc29a30905a33f7b96f7e1ea9c05f1bff68",
+    "layers": [
+      {
+        "source": "k~tick_001",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_Hover_02.wav": {
+    "seconds": 0.035,
+    "lufs": -14.01,
+    "dBTP": -1.88,
+    "sha256": "b4e5e816eb2b6e8a41223cdd57fdc0b61eb489edd46026147a45f456e97b814b",
+    "layers": [
+      {
+        "source": "k~tick_002",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_Hover_03.wav": {
+    "seconds": 0.035,
+    "lufs": -13.99,
+    "dBTP": -5.97,
+    "sha256": "e2fdc69aa29bafae9f1a06292dfd115d47cdb77cf73d149fbc712b2780a90b60",
+    "layers": [
+      {
+        "source": "k~tick_004",
+        "start_s": 0.023
+      }
+    ]
+  },
+  "SW_UI_Hover_04.wav": {
+    "seconds": 0.0404,
+    "lufs": -14.0,
+    "dBTP": -2.5,
+    "sha256": "2ab2f3d975af905a514813b3da79433cd35af48b7598e6c159abaf042e1228a0",
+    "layers": [
+      {
+        "source": "k~select_002",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_Click_02.wav": {
+    "seconds": 0.05,
+    "lufs": -14.15,
+    "dBTP": -1.1,
+    "sha256": "44fd248ad4102bef15a3f06ca0ec56aa698b4aab986f8742d354c76af8598bb5",
+    "layers": [
+      {
+        "source": "k~click_002",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_Click_03.wav": {
+    "seconds": 0.05,
+    "lufs": -14.05,
+    "dBTP": -1.07,
+    "sha256": "8c905f890cb566e61d961e634af22d48e91664088786d3b05ca6b7e675bcda02",
+    "layers": [
+      {
+        "source": "k~click_003",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_Click_04.wav": {
+    "seconds": 0.05,
+    "lufs": -14.05,
+    "dBTP": -1.22,
+    "sha256": "31601fa6e837d4f9560674acc8374626f826027ddec01fc70f2c47985b484a46",
+    "layers": [
+      {
+        "source": "k~click_004",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_Click_05.wav": {
+    "seconds": 0.05,
+    "lufs": -13.95,
+    "dBTP": -1.11,
+    "sha256": "80bdabb48c46944cae9873e6193b8b6f9340dd6f75716e8c097661bf29c2bd54",
+    "layers": [
+      {
+        "source": "k~click_005",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_Tab_01.wav": {
+    "seconds": 0.09,
+    "lufs": -14.0,
+    "dBTP": -1.14,
+    "sha256": "5daf4387c1247aa5e19800c3c8274f998dcb31a5313ac1c2c715ea839d139471",
+    "layers": [
+      {
+        "source": "k~switch_001",
+        "start_s": 0.1054
+      }
+    ]
+  },
+  "SW_UI_Tab_02.wav": {
+    "seconds": 0.09,
+    "lufs": -13.99,
+    "dBTP": -1.26,
+    "sha256": "f70b686aac223646a84363f57937a030bed7ff62d027cc58b45f5f6efe9a7de6",
+    "layers": [
+      {
+        "source": "k~switch_002",
+        "start_s": 0.1053
+      }
+    ]
+  },
+  "SW_UI_Tab_03.wav": {
+    "seconds": 0.15506,
+    "lufs": -14.02,
+    "dBTP": -1.85,
+    "sha256": "3f33d1672accd60a70e7b967de24a7296ac03b21dcb7483b2f3b3c140cfe964d",
+    "layers": [
+      {
+        "source": "k~switch_003",
+        "start_s": 0.096
+      }
+    ]
+  },
+  "SW_UI_Tab_04.wav": {
+    "seconds": 0.09,
+    "lufs": -14.01,
+    "dBTP": -1.22,
+    "sha256": "7bc77394e6fce2e34354121cf0ec73699522eb0264132d22eeeef2e4645cd3ec",
+    "layers": [
+      {
+        "source": "k~switch_004",
+        "start_s": 0.1052
+      }
+    ]
+  },
+  "SW_UI_Insufficient_01.wav": {
+    "seconds": 0.37433,
+    "lufs": -14.01,
+    "dBTP": -1.24,
+    "sha256": "13670a2af92ec1dac4f32fcb1690e7f136c5185b673a6a7d99e513dfe93603e2",
+    "layers": [
+      {
+        "source": "k~error_002",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_Insufficient_02.wav": {
+    "seconds": 0.32785,
+    "lufs": -14.01,
+    "dBTP": -1.11,
+    "sha256": "f0b39702bb766e7e2a52fb95551b04cd43292573765042f316a8cf6fc0849f6b",
+    "layers": [
+      {
+        "source": "k~error_003",
+        "start_s": 0.0094
+      }
+    ]
+  },
+  "SW_UI_Insufficient_03.wav": {
+    "seconds": 0.3311,
+    "lufs": -14.03,
+    "dBTP": -3.09,
+    "sha256": "214ab93904a14de817e6c9bdb3dc766d6e076af9f7cf333b59f6c1e378411a50",
+    "layers": [
+      {
+        "source": "k~error_006",
+        "start_s": 0.0214
+      }
+    ]
+  },
+  "SW_UI_Insufficient_04.wav": {
+    "seconds": 0.37696,
+    "lufs": -14.16,
+    "dBTP": -1.1,
+    "sha256": "1eb6acb838e4192c13055e7f1728db05d4b777e93ca0372ec6343fe49bfa1995",
+    "layers": [
+      {
+        "source": "k~error_008",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_BigIncome_01.wav": {
+    "seconds": 0.82377,
+    "lufs": -13.98,
+    "dBTP": -1.06,
+    "sha256": "c1fc69f5a2ab15dda20e75fdb6d5518c530395eca7a616fbd1d2c7b0adcec604",
+    "layers": [
+      {
+        "source": "k~confirmation_001",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~glass_001",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_BigIncome_02.wav": {
+    "seconds": 0.85146,
+    "lufs": -14.0,
+    "dBTP": -1.92,
+    "sha256": "c896e14dfa72be8c1b7d61f6ff972f107a354b3304bbbca0f8acecec1d5e8ecf",
+    "layers": [
+      {
+        "source": "k~confirmation_002",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~glass_002",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_BigIncome_03.wav": {
+    "seconds": 0.8999,
+    "lufs": -14.04,
+    "dBTP": -1.99,
+    "sha256": "a466734fd7f09529632e796b9e7a3563c64369ac826674f1715c7cdc0af40f1d",
+    "layers": [
+      {
+        "source": "k~confirmation_003",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~glass_003",
+        "start_s": 0.0226
+      }
+    ]
+  },
+  "SW_UI_BigIncome_04.wav": {
+    "seconds": 0.78158,
+    "lufs": -14.01,
+    "dBTP": -1.94,
+    "sha256": "9c0f1b6bb196dd1fc06b7de2bcab5f259b25e5c9cf27816207e434d24ef41e34",
+    "layers": [
+      {
+        "source": "k~confirmation_004",
+        "start_s": 0.0029
+      },
+      {
+        "source": "k~glass_006",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_PassiveIncome_01.wav": {
+    "seconds": 0.21394,
+    "lufs": -14.18,
+    "dBTP": -1.1,
+    "sha256": "9bbe252cd95b485168a74d0dd8eeaf70f5a0d4e3e3a0fb77c6bcc36548d2d678",
+    "layers": [
+      {
+        "source": "k~pluck_001",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_PassiveIncome_02.wav": {
+    "seconds": 0.22585,
+    "lufs": -13.99,
+    "dBTP": -1.35,
+    "sha256": "de609a271abe4f4891880b6fc8ef38150d88e53c62aa6a8c05131b8cd5c4c27f",
+    "layers": [
+      {
+        "source": "k~pluck_002",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_PassiveIncome_03.wav": {
+    "seconds": 0.29744,
+    "lufs": -14.0,
+    "dBTP": -9.38,
+    "sha256": "cc06942854f26194b603049a296e92dbafd67f00cbca1d1fcd414090313e6b33",
+    "layers": [
+      {
+        "source": "k~glass_004",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_PassiveIncome_04.wav": {
+    "seconds": 0.27675,
+    "lufs": -14.14,
+    "dBTP": -1.1,
+    "sha256": "274d8f99716a9d8d2dafdb8d28ace85185a3514ee0deddc80b98481209a79938",
+    "layers": [
+      {
+        "source": "k~glass_005",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_BuyVessel_01.wav": {
+    "seconds": 0.64112,
+    "lufs": -14.03,
+    "dBTP": -4.14,
+    "sha256": "f16acd3b04ab9b98a842fc4d41f5ca2c68bb826b0a4e10ca0039e72ac59645ab",
+    "layers": [
+      {
+        "source": "k~open_001",
+        "start_s": 0.0024
+      },
+      {
+        "source": "k~confirmation_001",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_BuyVessel_02.wav": {
+    "seconds": 0.56588,
+    "lufs": -14.05,
+    "dBTP": -4.46,
+    "sha256": "cb3049e11918662f4fed92e20f958ef1e70677ea9d97be1a276982288b020e74",
+    "layers": [
+      {
+        "source": "k~open_002",
+        "start_s": 0.0079
+      },
+      {
+        "source": "k~confirmation_002",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_BuyVessel_03.wav": {
+    "seconds": 0.77669,
+    "lufs": -13.96,
+    "dBTP": -2.1,
+    "sha256": "98d98cceafbadb24f820c554d8c9d3aa86943f76b2b344cb1a304ce22dd1d300",
+    "layers": [
+      {
+        "source": "k~open_003",
+        "start_s": 0.0063
+      },
+      {
+        "source": "k~confirmation_003",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_BuyVessel_04.wav": {
+    "seconds": 0.71348,
+    "lufs": -14.03,
+    "dBTP": -3.88,
+    "sha256": "875c99eeaa36a6f49b79b8adc66e8f38fa024ac53ad4b0afbc85acec95730120",
+    "layers": [
+      {
+        "source": "k~open_004",
+        "start_s": 0.013
+      },
+      {
+        "source": "k~confirmation_004",
+        "start_s": 0.0029
+      }
+    ]
+  },
+  "SW_UI_BuyCar_01.wav": {
+    "seconds": 0.55037,
+    "lufs": -13.95,
+    "dBTP": -2.09,
+    "sha256": "7df1c956d2bfb6e7f70e196e9b1f717d8a5485ea9b2b7249c802bbcc940c85f6",
+    "layers": [
+      {
+        "source": "k~toggle_001",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~select_005",
+        "start_s": 0.0123
+      }
+    ]
+  },
+  "SW_UI_BuyCar_02.wav": {
+    "seconds": 0.70981,
+    "lufs": -14.02,
+    "dBTP": -3.6,
+    "sha256": "1c3cd0efcc3085e5ac2bd0a21968960ab14484cb3c4e13f3d3dcf03c94c30608",
+    "layers": [
+      {
+        "source": "k~toggle_002",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~select_006",
+        "start_s": 0.0305
+      }
+    ]
+  },
+  "SW_UI_BuyCar_03.wav": {
+    "seconds": 0.48935,
+    "lufs": -14.06,
+    "dBTP": -1.1,
+    "sha256": "1a88aa85ae19f54ff4030ad255942631cd7cd3224584aa8815e3ba8269794269",
+    "layers": [
+      {
+        "source": "k~toggle_003",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~select_007",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_BuyCar_04.wav": {
+    "seconds": 0.51823,
+    "lufs": -13.97,
+    "dBTP": -1.26,
+    "sha256": "05cb2554d944b58be15aa67438f6a2eb1c9f2f035b6f8fbd5d58ba5200ffd7c9",
+    "layers": [
+      {
+        "source": "k~toggle_004",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~select_008",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_BuyStake_01.wav": {
+    "seconds": 0.64775,
+    "lufs": -14.0,
+    "dBTP": -5.11,
+    "sha256": "0875f42a4bec9bd6a070540c07fec21e79f0850c9e32f4da44199ed3a752c6f4",
+    "layers": [
+      {
+        "source": "k~glass_001",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~confirmation_002",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_BuyStake_02.wav": {
+    "seconds": 0.72046,
+    "lufs": -13.97,
+    "dBTP": -4.05,
+    "sha256": "7aeec270249b61a994e90389c4c31f4963661bd527e54ecfcca706752723c4a8",
+    "layers": [
+      {
+        "source": "k~glass_002",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~confirmation_003",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_BuyStake_03.wav": {
+    "seconds": 0.86681,
+    "lufs": -14.05,
+    "dBTP": -5.11,
+    "sha256": "a08ad6f7e0b1ac9dfe7296cc3b1b7cd201b9b0f5e112aa4fa33b658305b8f5b3",
+    "layers": [
+      {
+        "source": "k~glass_003",
+        "start_s": 0.0226
+      },
+      {
+        "source": "k~confirmation_004",
+        "start_s": 0.0029
+      }
+    ]
+  },
+  "SW_UI_BuyStake_04.wav": {
+    "seconds": 0.68921,
+    "lufs": -13.97,
+    "dBTP": -1.57,
+    "sha256": "242c778898329ea3d54f61bb695fe859e90a317605a81a3d7fb9e9f4a9a394bd",
+    "layers": [
+      {
+        "source": "k~glass_006",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~confirmation_001",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_RouteStart_01.wav": {
+    "seconds": 0.50129,
+    "lufs": -14.0,
+    "dBTP": -1.91,
+    "sha256": "9ef9d16070dc1d5a9bb124903449756b11edf87d1b4d557d9157de8a0d82d4cb",
+    "layers": [
+      {
+        "source": "k~maximize_001",
+        "start_s": 0.0064
+      },
+      {
+        "source": "k~select_001",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_RouteStart_02.wav": {
+    "seconds": 0.69148,
+    "lufs": -13.99,
+    "dBTP": -2.35,
+    "sha256": "513fa6fdf3e2ff49a97111e58aca0ba4c59e281d4f72b375366831a00e97cf4f",
+    "layers": [
+      {
+        "source": "k~maximize_003",
+        "start_s": 0.006
+      },
+      {
+        "source": "k~select_003",
+        "start_s": 0.012
+      }
+    ]
+  },
+  "SW_UI_RouteStart_03.wav": {
+    "seconds": 0.63238,
+    "lufs": -13.98,
+    "dBTP": -3.15,
+    "sha256": "e1b97decfad00654fe7c23d22b085de21ad8de7e7e78f1714ea048b1ebfdfba2",
+    "layers": [
+      {
+        "source": "k~maximize_004",
+        "start_s": 0.0255
+      },
+      {
+        "source": "k~select_002",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_RouteStart_04.wav": {
+    "seconds": 0.62754,
+    "lufs": -14.0,
+    "dBTP": -1.39,
+    "sha256": "8030b9c2213461cd631fb6c942172543fe4cc94ebd386bf10ce8ab159944b9ac",
+    "layers": [
+      {
+        "source": "k~maximize_006",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~select_004",
+        "start_s": 0.0118
+      }
+    ]
+  },
+  "SW_UI_AuctionOpen_01.wav": {
+    "seconds": 0.71431,
+    "lufs": -13.98,
+    "dBTP": -5.79,
+    "sha256": "11e92d5d3d79edb7926a05a9083fba8d102ff25c484eb3e96d828e5f9127b4f3",
+    "layers": [
+      {
+        "source": "k~scratch_001",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~open_001",
+        "start_s": 0.0024
+      }
+    ]
+  },
+  "SW_UI_AuctionOpen_02.wav": {
+    "seconds": 0.96946,
+    "lufs": -14.02,
+    "dBTP": -3.34,
+    "sha256": "cb59e04dbb6f5412b24ebad4dcd7da325624ca046dabc7512004b0ea6c45f19f",
+    "layers": [
+      {
+        "source": "k~scratch_002",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~open_002",
+        "start_s": 0.0079
+      }
+    ]
+  },
+  "SW_UI_AuctionOpen_03.wav": {
+    "seconds": 0.75098,
+    "lufs": -14.0,
+    "dBTP": -2.36,
+    "sha256": "e425a0fc80ae7c46ab5ccfcb7eea8ba1eea616ce78e67cc9d6ac2972c0afabbd",
+    "layers": [
+      {
+        "source": "k~scratch_003",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~open_003",
+        "start_s": 0.0063
+      }
+    ]
+  },
+  "SW_UI_AuctionOpen_04.wav": {
+    "seconds": 0.78502,
+    "lufs": -14.0,
+    "dBTP": -1.72,
+    "sha256": "6d547e1fd5912580405363b951147f7032f76e6eb58f8f0ab012e916707f8d17",
+    "layers": [
+      {
+        "source": "k~scratch_004",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~open_004",
+        "start_s": 0.013
+      }
+    ]
+  },
+  "SW_UI_BlueprintRare_01.wav": {
+    "seconds": 1.10571,
+    "lufs": -14.0,
+    "dBTP": -2.68,
+    "sha256": "a145e50ef43ec37609b63d5c8cfff38fc66baca3dd611d530256654b64606c6d",
+    "layers": [
+      {
+        "source": "k~glass_003",
+        "start_s": 0.0226
+      },
+      {
+        "source": "k~maximize_005",
+        "start_s": 0.0562
+      }
+    ]
+  },
+  "SW_UI_BlueprintRare_02.wav": {
+    "seconds": 1.02388,
+    "lufs": -14.0,
+    "dBTP": -2.77,
+    "sha256": "603966a8ee4ed1e15cbb4303b61b82d22eef98e368894a271d15eacdb0c2e516",
+    "layers": [
+      {
+        "source": "k~glass_004",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~maximize_007",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_BlueprintRare_03.wav": {
+    "seconds": 1.02817,
+    "lufs": -14.12,
+    "dBTP": -1.1,
+    "sha256": "f9232ab95288c054d6be07bd59d73faa35b2623d0580e73c21ec2a816acc53d2",
+    "layers": [
+      {
+        "source": "k~glass_005",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~maximize_008",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_BlueprintRare_04.wav": {
+    "seconds": 0.96571,
+    "lufs": -13.98,
+    "dBTP": -1.54,
+    "sha256": "65d50014ce3641c30d079e4c6e1a5d7cc639aa0a40dbc41d93cec829dfe47320",
+    "layers": [
+      {
+        "source": "k~glass_006",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~maximize_009",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_WorldEvent_01.wav": {
+    "seconds": 0.74587,
+    "lufs": -13.99,
+    "dBTP": -3.27,
+    "sha256": "ff180df9a580ebc5e25126178eec13aabf3c8b42e7449815db5b9cb4fd7b5ece",
+    "layers": [
+      {
+        "source": "k~question_001",
+        "start_s": 0.0026
+      },
+      {
+        "source": "k~select_005",
+        "start_s": 0.0123
+      }
+    ]
+  },
+  "SW_UI_WorldEvent_02.wav": {
+    "seconds": 0.69517,
+    "lufs": -14.03,
+    "dBTP": -4.09,
+    "sha256": "ec25dc2e30cbba811e75329fa6a6954bd0778fd82a7c09d9997949903450854d",
+    "layers": [
+      {
+        "source": "k~question_002",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~select_006",
+        "start_s": 0.0305
+      }
+    ]
+  },
+  "SW_UI_WorldEvent_03.wav": {
+    "seconds": 0.62427,
+    "lufs": -13.98,
+    "dBTP": -2.11,
+    "sha256": "491c7334b2051226e80b9fa5868400f1878bc364c1475ec856332c0a396fe2b7",
+    "layers": [
+      {
+        "source": "k~question_003",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~select_007",
+        "start_s": 0.0
+      }
+    ]
+  },
+  "SW_UI_WorldEvent_04.wav": {
+    "seconds": 0.59729,
+    "lufs": -14.02,
+    "dBTP": -1.35,
+    "sha256": "09705788d1f614a9af18379e4a83f35486e8cca1f86bc513be6565c0032e15f9",
+    "layers": [
+      {
+        "source": "k~question_004",
+        "start_s": 0.0
+      },
+      {
+        "source": "k~select_008",
+        "start_s": 0.0
+      }
+    ]
+  }
+}

@@ -14,8 +14,11 @@ public:
     using FStack = Sailing::Cargo::FStack;
     USailingWallet();
     void Initialize(FSubsystemCollectionBase& Collection) override;
-    int32 Balance() const { return Coins; }
+    int64 Balance() const { return Coins; }
     bool Spend(int32 Price);
+    bool Credit(int64 Amount);
+    void ReadSnapshot(TArray<int32>& Cargo) const;
+    bool RestoreSnapshot(int64 Balance, TConstArrayView<int32> Cargo);
     const FStack& Slot(int32 Index) const { check(Index >= 0 && Index < Sailing::Cargo::SlotCount); return Hold[Index]; }
     int32 Occupied() const;
     int32 Find(EItem Item) const;
@@ -35,6 +38,6 @@ public:
     int32 CrabSaleValue() const;
     int32 SellCrabs();
 private:
-    int32 Coins = 0;
+    int64 Coins = 0;
     FStack Hold[Sailing::Cargo::SlotCount];
 };
