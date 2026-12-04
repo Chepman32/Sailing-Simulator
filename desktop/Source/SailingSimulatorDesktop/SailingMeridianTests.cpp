@@ -235,7 +235,7 @@ bool FMeridianSkylineTest::RunTest(const FString&)
             TestTrue(TEXT("Every visible architectural slot has a skyline finish"),Slot.MaterialInterface &&
                 Slot.MaterialInterface->GetName().StartsWith(TEXT("M_sky_")));
     }
-    TestEqual(TEXT("Eight downtown and sixteen waterfront designs each occupy one lot"),Placed.Num(),24);
+    TestEqual(TEXT("Sixteen imported towers and sixteen waterfront designs each occupy one lot"),Placed.Num(),32);
     return true;
 }
 

@@ -75,7 +75,8 @@ build_dmg() (
   /usr/bin/ditto --clone "$app" "$payload/$bundle"
   ln -s /Applications "$payload/Applications"
   awk '/^## Unreal Engine desktop assets/ { desktop_assets=1 }
-       desktop_assets { gsub("../../assets/world-surfaces/README.md","World%20Surface%20Credits.md"); print }' \
+       desktop_assets { gsub("../../assets/world-surfaces/README.md","World%20Surface%20Credits.md");
+                        gsub("../../desktop/Content/MegaIsland/Credits/Meridian%20Skyline%20Credits.md","Meridian%20Skyline%20Credits.md"); print }' \
     "$repository/public/models/README.md" > "$payload/Asset Credits.md"
   /usr/bin/ditto "$desktop/Content/Audio/MegaIsland/Credits/Meridian Audio Credits.md" "$payload/Meridian Audio Credits.md"
   /usr/bin/ditto "$desktop/Content/MegaIsland/Credits/Meridian Motion Credits.md" "$payload/Meridian Motion Credits.md"

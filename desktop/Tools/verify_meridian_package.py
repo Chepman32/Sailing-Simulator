@@ -38,7 +38,8 @@ def verify(content, listing):
             expected.update(f"MegaIsland/People/Motion/{model}/{action}/A_{action}_{take:02}.uasset"
                             for take in range(1,count+1))
     for pattern in ("Audio/MegaIsland/**/*.uasset", "MegaIsland/People/Motion/**/*.uasset",
-                    "MegaIsland/People/Street/**/*.uasset", "MegaIsland/Materials/M_sky_*.uasset"):
+                    "MegaIsland/People/Street/**/*.uasset", "MegaIsland/Materials/M_sky_*.uasset",
+                    "MegaIsland/Textures/Sky_*.uasset"):
         assets = {path.relative_to(content).as_posix() for path in content.glob(pattern)}
         if not assets:
             raise SystemExit(f"No source assets matched {pattern}")

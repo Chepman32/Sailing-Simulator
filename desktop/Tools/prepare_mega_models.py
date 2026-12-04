@@ -79,10 +79,12 @@ def fit_skyline_geometry(mesh, bounds, skyline_size):
     # Stock rail bevels can be 40 m long and only millimetres wide.
     # Isolate each such triangle with the long edge along U; compression
     # and tangent averaging can otherwise cancel opposite bevel normals.
+    rail_finishes={"Sky_Steel","Sky_Stone_Plain","Sky_Spire","Sky_Gold_Trim","Sky_Canopy","Sky_Concrete","Sky_Roof"}
+    if not any(material.name in rail_finishes for material in mesh.materials):
+        return
     normals = [corner.vector.copy() for corner in mesh.corner_normals]
     for face in mesh.polygons:
-        if mesh.materials[face.material_index].name not in (
-                "Sky_Steel","Sky_Stone_Plain","Sky_Spire","Sky_Gold_Trim","Sky_Canopy","Sky_Concrete","Sky_Roof"):
+        if mesh.materials[face.material_index].name not in rail_finishes:
             continue
         loops = list(face.loop_indices)
         points = [mesh.vertices[mesh.loops[i].vertex_index].co for i in loops]
@@ -116,6 +118,10 @@ def convert(name, source, skyline_size=None):
     if name == "Sky_London":
         meshes = [obj for obj in meshes if all(m and m.name in finishes for m in obj.data.materials)
                   and not obj.name.startswith(("Building_Facade.007", "Building_Facade.008"))]
+    if name == "Sky_Singapore":
+        # The opaque window material renders the pane backing and room lights.
+        # Omit the source's overlapping interior and night-only window shells.
+        meshes = [obj for obj in meshes if all(m.name in finishes for m in obj.data.materials)]
     if not meshes or bool(rigs) != (name in PEOPLE):
         raise RuntimeError(f"Unexpected scene for {name}")
     model_data = {}
@@ -148,6 +154,8 @@ def convert(name, source, skyline_size=None):
                         roughness=pbr.get("roughnessFactor",1.),metal=pbr.get("metallicFactor",1.))
         if finishes:
             data["finish"] = finish
+            if finish == "glass" and not pbr.get("baseColorTexture") and data["tint"] == [1.,1.,1.]:
+                data["tint"]=[.074,.126,.149]
             orm = pbr.get("metallicRoughnessTexture", {})
             occ = original.get("occlusionTexture", {})
             data["packed_ao"] = bool(occ) and occ["index"] == orm.get("index")
@@ -160,10 +168,13 @@ def convert(name, source, skyline_size=None):
                     data.update(tint=[.79,.82,.83],roughness=.22)
             if "glazing" in original_name or original_name in {"blinn6","blinn7","blinn13"}:
                 data.update(tint=[.31,.44,.48],roughness=.09,opacity=.38)
-        for role, pin in (("color","Base Color"),("normal","Normal"),("roughness_map","Roughness")):
+        maps = [("color","Base Color"),("normal","Normal"),("roughness_map","Roughness")]
+        if finishes and original.get("emissiveTexture"):
+            maps.append(("emission","Emission Color"))
+        for role, pin in maps:
             if original:
                 ref={"color":pbr.get("baseColorTexture"),"normal":original.get("normalTexture"),
-                     "roughness_map":pbr.get("metallicRoughnessTexture")}[role]
+                     "roughness_map":pbr.get("metallicRoughnessTexture"),"emission":original.get("emissiveTexture")}[role]
                 if not ref:
                     continue
                 image_id=gltf["textures"][ref["index"]]["source"]
@@ -177,6 +188,11 @@ def convert(name, source, skyline_size=None):
                     (OUT/file).write_bytes(binary[start:start+view["byteLength"]])
                     images[identity]=file
                 data[role]=images[identity]
+                if finishes:
+                    transform=ref.get("extensions",{}).get("KHR_texture_transform",{})
+                    uv=int(transform.get("texCoord",ref.get("texCoord",0)))
+                    if uv or transform:
+                        data.setdefault("mapping",{})[role]=[uv,transform.get("scale",[1.,1.]),transform.get("offset",[0.,0.])]
                 if marina and role=="color":
                     transform=ref.get("extensions",{}).get("KHR_texture_transform",{})
                     data["uv_scale"]=transform.get("scale",[1.,1.])
@@ -199,7 +215,9 @@ def convert(name, source, skyline_size=None):
                 images[identity] = file + suffix
             data[role] = images[identity]
         signature = json.dumps(data,sort_keys=True)
-        if not skyline_size and signature in appearances:
+        # The glazed court repeats the same finish on individually named door,
+        # stair and railing parts. Share their draw sections after joining.
+        if (not skyline_size or name == "Sky_Glass_Court") and signature in appearances:
             material.user_remap(appearances[signature])
         else:
             appearances[signature] = material
@@ -221,6 +239,22 @@ def convert(name, source, skyline_size=None):
         bpy.ops.object.join()
         combined = bpy.context.view_layer.objects.active
         mesh = combined.data
+        if name == "Sky_Shard":
+            # The scan is tiled across six overlapping bounds. Clip in the
+            # common survey frame after joining, above the surrounding roofs.
+            import bmesh
+            shell=bmesh.new()
+            shell.from_mesh(mesh)
+            for point,normal in [((.34,0,0),(1,0,0)),((2.5,0,0),(-1,0,0)),
+                                 ((0,-10.42,0),(0,1,0)),((0,-8.46,0),(0,-1,0)),
+                                 ((0,0,1.50),(0,0,1))]:
+                bmesh.ops.bisect_plane(shell,geom=[*shell.verts,*shell.edges,*shell.faces],
+                                       plane_co=point,plane_no=normal,clear_inner=True,dist=.000001)
+            bmesh.ops.triangulate(shell,faces=[f for f in shell.faces if len(f.verts)>3])
+            shell.to_mesh(mesh)
+            shell.free()
+            mesh.update()
+            bpy.context.view_layer.update()
         if skyline_size:
             fit_skyline_geometry(mesh, bpy.context.view_layer.objects.active.dimensions, skyline_size)
         unique = list(dict.fromkeys(mesh.materials))

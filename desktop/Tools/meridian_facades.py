@@ -157,6 +157,13 @@ def mapped_finish(asset, desc, texture):
     images={role:texture(desc[key],role) for key,role in
             (("color","color"),("normal","normal"),("roughness_map","roughness")) if key in desc}
     samples=mat.texture_nodes(asset,images)
+    if "emission" in desc:
+        samples["emission"]=mat.texture_nodes(asset,{"color":texture(desc["emission"],"color")})["color"]
+    for role,(channel,scale,offset) in desc.get("mapping",{}).items():
+        uv=mat.expression(asset,unreal.MaterialExpressionTextureCoordinate,coordinate_index=channel)
+        mapped=mat.shader(asset,"return UV * Scale.xy + Offset.xy;",
+                          {"UV":uv,"Scale":mat.number(asset,(*scale,0.)),"Offset":mat.number(asset,(*offset,0.))},OUT.CMOT_FLOAT2)
+        mat.link(mapped,samples["roughness" if role=="roughness_map" else role],"UVs")
     tint=mat.number(asset,tuple(desc["tint"]))
     pigment=vector(asset,"return Pigment*Tint;",{"Pigment":samples["color"],"Tint":tint}) if "color" in samples else tint
     rough=mat.number(asset,desc["roughness"])
@@ -186,6 +193,9 @@ def mapped_finish(asset, desc, texture):
         else:
             mask=mat.number(asset,1.)
         clear_glazing(asset,world,pigment,normal,rough,metal,mask,wet,profile)
+        if "emission" in samples:
+            mat.assign(vector(asset,"return E * Night * 2.7;",{"E":samples["emission"],"Night":night_level(asset)}),
+                       PROP.MP_EMISSIVE_COLOR)
         return
 
     source=SCANS[profile]
@@ -202,6 +212,9 @@ def mapped_finish(asset, desc, texture):
     mat.assign(scans.combine_normal(asset,normal,scan["normal"],mat.number(asset,.27),tile,world),PROP.MP_NORMAL)
     if profile=="metal":
         mat.assign(mat.number(asset,.28),PROP.MP_ANISOTROPY)
+    if "emission" in samples:
+        mat.assign(vector(asset,"return E * Night * 2.7;",{"E":samples["emission"],"Night":night_level(asset)}),
+                   PROP.MP_EMISSIVE_COLOR)
 
 
 def clear_glazing(asset, world, pigment, normal, rough, metal, mask, wet, profile):

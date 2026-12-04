@@ -1792,6 +1792,14 @@ inline const FBuilding Buildings[] = {
     {TEXT("bay-pavilion"), {495.000, 76.000}, {44.000, 27.000}, 41, 10, TEXT("Bay_Pavilion")},
     {TEXT("bay-palmera"), {268.000, -190.000}, {36.000, 24.000}, 38, 10, TEXT("Bay_Palmera")},
     {TEXT("bay-tideway"), {-470.000, 82.000}, {40.000, 31.000}, 35, 9, TEXT("Bay_Tideway")},
+    {TEXT("tower-singapore"), {-112.000, -28.000}, {55.000, 53.000}, 100, 26, TEXT("Sky_Singapore")},
+    {TEXT("tower-shard"), {-136.000, -171.000}, {46.000, 47.000}, 176, 43, TEXT("Sky_Shard")},
+    {TEXT("tower-cityscape"), {254.000, -32.000}, {39.000, 39.000}, 192, 49, TEXT("Sky_Cityscape")},
+    {TEXT("tower-exchange-office"), {-327.000, -151.000}, {34.000, 27.000}, 83, 20, TEXT("Sky_Exchange_Office")},
+    {TEXT("tower-pinnacle"), {43.000, 67.000}, {17.000, 17.000}, 178, 47, TEXT("Sky_Pinnacle")},
+    {TEXT("tower-glass-court"), {157.000, 62.000}, {25.000, 30.000}, 20.4, 6, TEXT("Sky_Glass_Court")},
+    {TEXT("tower-studio"), {-313.000, -44.000}, {25.000, 40.000}, 42, 12, TEXT("Sky_Studio")},
+    {TEXT("tower-glass-arc"), {-250.000, 90.000}, {48.000, 34.000}, 99, 25, TEXT("Sky_Glass_Arc")},
 };
 inline const FPlaza Plazas[] = {
     {{-178.000, -125.000}, {58.000, 44.000}, 9},

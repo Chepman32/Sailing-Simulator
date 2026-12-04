@@ -433,7 +433,8 @@ void USailingViewportClient::UpdateWaterView()
         {TEXT("meridian-rain"),{114,-98},61.f,-5.f}, {TEXT("meridian-dust"),{-8,-328},138.f,-4.f},
         {TEXT("meridian-crosswalk"),{132.,-93.},144.f,-15.f}, {TEXT("meridian-lawn"),{108.,-177.},87.f,-18.f},
         {TEXT("meridian-conversation"),{129.,-175.5},110.f,-4.f},
-        {TEXT("meridian-footbridge"),{353.,-274.},68.f,2.f}
+        {TEXT("meridian-footbridge"),{353.,-274.},68.f,2.f},
+        {TEXT("meridian-market-skyline"),{-231.,-103.},-33.f,31.f}
     };
     struct FBedView { const TCHAR* Name; FVector2D Eye, Look; double Standoff; bool bMeridian; };
     static const FBedView BedViews[]={
