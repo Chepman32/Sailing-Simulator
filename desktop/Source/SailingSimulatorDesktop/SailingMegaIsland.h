@@ -48,6 +48,7 @@ public:
     FBox NearestRainShelter(FVector WorldCm) const;
     FMeridianSoundLevels SoundAt(FVector WorldCm) const;
     bool FreeArrival(FVector Position) const;
+    TOptional<FVector2D> ChartedWreckM() const;
     bool ArrivalSceneryReady() const;
     int32 PendingDistricts(FVector2D CameraM, double LookAheadM=0.) const;
     void OnTravel(USailingWallet& Wallet);
@@ -73,6 +74,10 @@ public:
     void StopDriving();
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FMeridianStreetLifeTest;
+    friend class FPirateDiscoveryTest;
+#endif
     friend class USailingMeridianAudio;
     UPROPERTY() TObjectPtr<class USailingMeridianAudio> Audio;
     using FBuilding = Sailing::Meridian::FBuilding;
@@ -88,13 +93,19 @@ private:
     struct FDoor { TWeakObjectPtr<UStaticMeshComponent> Mesh; FVector CenterCm; float Open = 0; bool bOpening = false; FName SoundType=TEXT("AutoGlass"); bool bSoundOpening=false; };
     struct FPath
     {
+        struct FJunction { double Along, Arrival; int32 Other; };
         TArray<FVector> Points;
         TArray<double> Ends;
+        TArray<FJunction> Junctions;
         double Length=0;
+        double StartDistance=0.;
+        double HalfWidth=1.2;
         bool bLoop=false;
         int32 Crossing=INDEX_NONE;
         void Build(const Sailing::Meridian::FRoad& Road, double Offset, bool bReverse=false);
         FVector At(double Distance, FVector& Direction) const;
+        double DistanceAlong(double Phase) const;
+        double CycleLength() const { return Length*(bLoop ? 1. : 2.); }
     };
     struct FWalker
     {
@@ -111,7 +122,12 @@ private:
         double Started=0., NextPhrase=0., GreetingUntil=0.;
         int32 Appearance=0;
         double Pace=0.;
+        double Offset=0., PassOffset=0., PassUntil=0.;
+        double ChangeRouteAfter=0., NextPause=0., PauseUntil=0.;
+        int32 Partner=INDEX_NONE, Gathering=INDEX_NONE;
+        bool bFollower=false;
     };
+    struct FGathering { int32 First, Count; double Timing; };
     struct FResident
     {
         USkeletalMeshComponent* Mesh=nullptr;
@@ -122,6 +138,7 @@ private:
         double FootOffset=0.;
         UAnimSequence* Playing=nullptr;
         UCapsuleComponent* Body=nullptr;
+        double FloorOffset=0.;
     };
     struct FCar
     {
@@ -147,16 +164,18 @@ private:
 
     UStaticMesh* Asset(FName Name);
     UMaterialInterface* Finish(FName Name);
-    UHierarchicalInstancedStaticMeshComponent* Batch(FName Name, FName Material, bool bSolid, int32 DrawDistance, bool bExplorerObstacle=false);
+    UHierarchicalInstancedStaticMeshComponent* Batch(FName Name, FName Material, bool bSolid, int32 DrawDistance,
+        bool bExplorerObstacle=false, FName Tag=NAME_None);
     void Model(FName Name, FVector Position, FVector Size, double Yaw=0, bool bSolid=false, int32 DrawDistance=40000);
     void Box(FName FinishName, FVector CenterM, FVector SizeM, bool bSolid=false, double Yaw=0, int32 DrawDistance=0);
-    void Bar(FName FinishName, FVector StartM, FVector EndM, double Width, double Height, bool bSolid=false);
+    void Bar(FName FinishName, FVector StartM, FVector EndM, double Width, double Height, bool bSolid=false, FName Tag=NAME_None);
     UStaticMeshComponent* MovingMesh(FName Name, FName FinishName, bool bSolid);
     void Sign(const FString& Text, FVector Local, float Size, double Yaw=-90.);
     void Terrain();
     void BuildRoads();
+    void BuildLawns();
     void Waterfront();
-    void AddPierLadder(FVector EdgeM,FVector2D Inland,USceneComponent* Float=nullptr);
+    void AddPierLadder(FVector EdgeM,FVector2D Inland);
     USceneComponent* NearbyPierLadder(const USailingExplorer& Explorer) const;
     UPROPERTY() TArray<TObjectPtr<class UProceduralMeshComponent>> PierLadders;
     void BuildBayfront();
@@ -170,9 +189,10 @@ private:
     void Building(const FBuilding& Building, int32 Index);
     void Room(const FBuilding& Building, EMeridianService Service, double BaseM);
     void BuildLife();
+    void ConnectFootpaths(int32 Count);
     void StreamPerformances();
     void AnimateResident(FResident& Resident,FWalker& Agent,bool bWalk);
-    void MovePedestrian(FWalker& Agent,double Dt,bool bPlayerOnLand,const FVector& PlayerFeet);
+    void MovePedestrian(int32 Index,double Dt,const TOptional<FVector>& PlayerFeet,bool bNear);
     void StreamDistricts();
     void AdvanceLife(const ASailingYachtPawn& Yacht, float Seconds);
     void AdvanceCar(ASailingYachtPawn& Yacht, float Seconds);
@@ -213,7 +233,7 @@ private:
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PontoonRamps;
     struct FBayBerth
     {
-        FVector2D Position, Finger, Seaward;
+        FVector2D Position, NearCleat, FarCleat, Seaward;
         FVector Size; // Hull length, beam and topsides height in metres, excluding the mast.
         double Yaw, Draft;
         bool bSailingYacht=false;
@@ -245,14 +265,18 @@ private:
     UPROPERTY() TObjectPtr<UStaticMeshComponent> ProjectSign;
     UPROPERTY() TObjectPtr<UTextRenderComponent> ProjectText;
     UPROPERTY() TObjectPtr<class USailingPortSave> Economy;
+    TWeakObjectPtr<class ASailingCastaway> Castaway;
+    double NextWreckLook=0.;
     TArray<FDoor> Doors;
     TArray<FBox> InteriorVolumes;
     TArray<FPoint> Points;
     TArray<FPath> Paths;
     TArray<FWalker> Walkers;
+    TArray<FGathering> Gatherings;
     TArray<FResident> Residents;
     TArray<FCar> Cars;
     TArray<FDistrictProps> DistrictProps;
+    TArray<FBox2D> LawnExclusions;
     TArray<TOptional<FVector>> SurveyPoints;
     bool bEconomyLoaded=false;
     bool bLifeBuilt=false;

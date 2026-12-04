@@ -12,7 +12,7 @@ class UWorld;
 struct FSailingChart
 {
     void Open(UWorld& World, const ASailingYachtPawn& Yacht);
-    void Track(FVector YachtPosition);
+    void Track(const ASailingYachtPawn& Yacht);
     void Recenter(const ASailingYachtPawn& Yacht);
     void Fit(FVector2D PlotSize, const ASailingYachtPawn& Yacht);
     void Pan(FVector2D Pixels);
@@ -40,6 +40,8 @@ private:
     struct FIsland { FString Name; FVector2D Center; TArray<FVector2D> Coast, Shoal; TArray<FIntVector> Faces; };
     struct FMark { FString Name; FVector2D Position; };
     bool bSurveyed = false;
+    bool bWreckMarked = false;
+    void UpdateWreckMark(const ASailingYachtPawn& Yacht);
     void RefreshArrivalAt(FVector2D Pin, const ASailingYachtPawn& Yacht);
     TOptional<FVector2D> Waypoint;
     TOptional<FVector> Landing;

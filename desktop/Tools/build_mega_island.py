@@ -13,7 +13,7 @@ import coastal_materials as mat
 import world_surfaces as surfaces
 import meridian_facades
 from meridian_skyline import bay_buildings, towers
-from world_surface_bindings import STREETS
+from world_surface_bindings import BUILDING_FINISHES, STREETS
 
 DESKTOP = Path(__file__).resolve().parents[1]
 WORK = DESKTOP / "Saved/MegaIsland"
@@ -87,6 +87,10 @@ def texture(file, kind):
 
 def surface(name, desc, skeletal=False):
     asset = material(name)
+    profile = BUILDING_FINISHES.get(name.removeprefix("M_"))
+    if profile:
+        meridian_facades.mapped_finish(asset,dict(desc,finish=profile),texture)
+        return finish(asset)
     if "opacity" in desc:
         settings(asset,blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT,
                  translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
@@ -117,43 +121,74 @@ def surface(name, desc, skeletal=False):
     return finish(asset,skeletal=skeletal)
 
 
-def street_surface(asset, name, world):
-    source = STREETS[name]
-    samples = surfaces.street_samples(asset,source,world)
-    packed = surfaces.record(source)["maps"]["surface"]["channel"] == "arm"
+def street_surface(asset, name, world, samples=None):
+    if samples is None:
+        source = STREETS[name]
+        samples = surfaces.street_samples(asset,source,world)
+        packed = surfaces.record(source)["maps"]["surface"]["channel"] == "arm"
+    else:
+        packed = True
     channel = "G" if packed else "R"
-    if name in ("Asphalt","Paving"):
+    if name in ("Asphalt","Paving","Roadway","Sidewalk"):
         rain=mat.parameter(asset,"RainAmount",0.)
         wet=mat.parameter(asset,"RainFilm",0.)
         film=mat.shader(asset,"""
-            float2 p=World.xy*.01;
-            float basins=.44+.23*sin(p.x*.89+p.y*.29)+.19*cos(p.y*1.28-p.x*.54);
-            return Wet*smoothstep(.78-.54*Wet,.94-.52*Wet,basins);
-            """,{"World":world,"Wet":wet},mat.OUTPUT.CMOT_FLOAT1)
+            struct Depressions {
+                float hash(float2 v) {
+                    float3 q=frac(v.xyx*float3(.1031,.1030,.0973));
+                    q+=dot(q,q.yzx+33.33);
+                    return frac((q.x+q.y)*q.z);
+                }
+                float height(float2 p) {
+                    float2 i=floor(p), f=frac(p);
+                    f=f*f*(3.-2.*f);
+                    return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),
+                                lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);
+                }
+            };
+            Depressions ground;
+            float3 p=World*.01;
+            float terrain=.62*ground.height(p.xy*.37)+.28*ground.height(p.xy*.93+17.)+.10*Grain;
+            float3 normal=cross(ddx(p),ddy(p));
+            float grade=length(normal.xy)/max(1.e-8,abs(normal.z));
+            float collect=1.-smoothstep(.045,.145,grade);
+            float depth=.15+.43*Wet-terrain;
+            float edge=clamp(fwidth(depth),.008,.065);
+            return Wet*collect*smoothstep(-edge,.095+edge,depth);
+            """,{"World":world,"Wet":wet,"Grain":(samples["roughness"],channel)},mat.OUTPUT.CMOT_FLOAT1)
         clock=mat.expression(asset,unreal.MaterialExpressionTime)
         ripples=mat.shader(asset,"""
-            float2 p=World.xy*.019;
-            float2 cell=floor(p), uv=frac(p);
-            float seed=frac(sin(dot(cell,float2(43.219,27.183)))*11489.2);
-            float2 delta=uv-(.24+.52*frac(seed*float2(43.12,88.92)));
-            float radius=length(delta);
-            float t=frac(T*(1.45+seed*.52)+seed*77.);
-            float band=(radius-.43*t)*46.;
-            float wave=sin(band)*exp(-abs(band)*.34)*(1.-t)*smoothstep(.04,.20,t);
-            return normalize(float3(N.xy*(1.-.55*Film)+Rain*Film*wave*delta/max(.03,radius)*.34,max(.2,N.z)));
+            float2 p=World.xy*.020;
+            float visible=1.-smoothstep(.034,.165,max(fwidth(p.x),fwidth(p.y)));
+            float2 rings=0.;
+            [unroll] for (int i=0;i<2;++i) {
+                float2 grid=p+float(i)*float2(.47,.53);
+                float2 cell=floor(grid);
+                float seed=frac(dot(frac(cell*float2(.1031,.0973)),float2(19.19,41.73)));
+                float2 delta=frac(grid)-(.31+.38*frac((seed+.07)*float2(43.12,88.92)));
+                float r=length(delta);
+                float t=frac(T*(1.38+seed*.63)+seed*77.+.39*i);
+                float band=(r-.31*t)*55.;
+                float pulse=sin(band)*exp(-abs(band)*.32)*(1.-t)*(1.-t)*smoothstep(.025,.16,t);
+                rings+=pulse*delta/max(.028,r);
+            }
+            return normalize(float3(N.xy*(1.-.87*Film)+.16*Rain*Film*visible*rings,max(.24,N.z)));
             """,{"World":world,"T":clock,"N":samples["normal"],"Rain":rain,"Film":film},mat.OUTPUT.CMOT_FLOAT3)
         mat.assign(ripples,PROP.MP_NORMAL)
-        mat.assign(mat.shader(asset,"return Base*(1.-Wet*.20-Film*.26);",
+        mat.assign(mat.shader(asset,"return Base*(1.-Wet*.18-Film*.19);",
             {"Base":samples["color"],"Wet":wet,"Film":film},mat.OUTPUT.CMOT_FLOAT3),PROP.MP_BASE_COLOR)
-        mat.assign(mat.shader(asset,"return lerp(R*(1.-Wet*.26),.095,Film);",
-            {"R":(samples["roughness"],channel),"Wet":wet,"Film":film},mat.OUTPUT.CMOT_FLOAT1),PROP.MP_ROUGHNESS)
+        mat.assign(mat.shader(asset,"return lerp(clamp(R*(1.-Wet*.20),.36,.96),.118+.076*Rain+.045*R,Film);",
+            {"R":(samples["roughness"],channel),"Wet":wet,"Film":film,"Rain":rain},mat.OUTPUT.CMOT_FLOAT1),PROP.MP_ROUGHNESS)
+        mat.assign(mat.shader(asset,"return lerp(.36,.255,Film);",{"Film":film},mat.OUTPUT.CMOT_FLOAT1),PROP.MP_SPECULAR)
+        mat.assign(mat.number(asset,0.),PROP.MP_METALLIC)
     else:
         mat.assign(samples["color"],PROP.MP_BASE_COLOR)
         mat.assign(samples["normal"],PROP.MP_NORMAL)
         mat.assign(samples["roughness"],PROP.MP_ROUGHNESS,channel)
     if packed:
         mat.assign(samples["roughness"],PROP.MP_AMBIENT_OCCLUSION,"R")
-        mat.assign(samples["roughness"],PROP.MP_METALLIC,"B")
+        if name not in ("Asphalt","Paving"):
+            mat.assign(samples["roughness"],PROP.MP_METALLIC,"B")
 
 
 def harbour_particles():
@@ -265,17 +300,23 @@ def freight_apron():
     finish(asset)
 
 
-def city_materials():
+def city_materials(only=None):
+    if only is None or "Window" in only:
+        glass = material("M_Window")
+        meridian_facades.window(glass)
+        finish(glass)
     palette = {
         "Concrete":((.51,.49,.42),.68,0), "Stucco":((.66,.63,.52),.76,0),
         "Coral":((.52,.24,.16),.72,0), "Blue":((.12,.32,.41),.61,0),
         "Asphalt":((.058,.066,.067),.91,0), "Paving":((.32,.30,.26),.84,0),
         "Marble":((.50,.54,.55),.32,0), "Timber":((.24,.133,.065),.63,0),
-        "Rail":((.075,.098,.102),.36,.62), "Window":((.034,.091,.108),.21,.51),
+        "Rail":((.075,.098,.102),.38,0),
         "White":((.86,.82,.74),.63,0), "Yellow":((.78,.44,.069),.62,0),
         "Olive":((.25,.32,.20),.76,0), "Brick":((.36,.139,.098),.75,0),
     }
     for name,(color,rough,metal) in palette.items():
+        if only is not None and name not in only:
+            continue
         asset = material(f"M_{name}")
         world = mat.expression(asset,unreal.MaterialExpressionWorldPosition)
         if name in STREETS:
@@ -287,24 +328,13 @@ def city_materials():
             float fade=saturate(1.-length(fwidth(p))*12.);
             return Finish*(1.+.045*fade*sin(dot(floor(p*27.),float3(9.17,13.21,25.14))));
             """
-        if name=="Window":
-            code = """
-                float3 p=World*.01;
-                float3 n=abs(cross(ddx(p),ddy(p)));
-                float2 uv=float2((n.x>n.y ? p.y : p.x)/1.72,p.z/3.48);
-                float2 edge=.5-abs(frac(uv)-.5);
-                float2 aa=max(fwidth(uv)*.62,.006);
-                float2 pane=smoothstep(float2(.029,.048)-aa,float2(.029,.048)+aa,edge);
-                float variation=frac(sin(dot(floor(uv),float2(26.73,9.71)))*12289.);
-                float shade=smoothstep(.08,.63,frac(uv.y));
-                float3 glass=lerp(float3(.025,.081,.105),float3(.14,.245,.27),.40*variation+.60*shade);
-                return n.z>max(n.x,n.y) ? Finish : lerp(float3(.34,.36,.33),glass,pane.x*pane.y);
-                """
         base = mat.shader(asset,code,{"World":world,"Finish":mat.number(asset,color)},mat.OUTPUT.CMOT_FLOAT3)
         mat.assign(base,PROP.MP_BASE_COLOR)
         mat.assign(mat.number(asset,rough),PROP.MP_ROUGHNESS)
         mat.assign(mat.number(asset,metal),PROP.MP_METALLIC)
         finish(asset)
+    if only is not None:
+        return
     for name,color in {"Warm":(1.,.56,.24),"Red":(1.,.04,.023),"Green":(.025,.75,.28)}.items():
         asset = material(f"M_Light{name}")
         mat.assign(mat.number(asset,color),PROP.MP_BASE_COLOR)
@@ -338,20 +368,30 @@ def island_ground():
     terrain_normal=surfaces.vector_space(asset,mat.number(asset,(0.,0.,1.)),True)
     cover=mat.shader(asset,"""
         float2 m=P.xy*.01;
-        float pockets=.5+.24*sin(m.x*.047+m.y*.019)+.15*cos(m.y*.096-m.x*.023)+.11*sin(m.x*.14+m.y*.08);
+        float2 q=m+2.1*float2(sin(m.y*.052),cos(m.x*.071));
+        float pockets=.5+.22*sin(q.x*.047+q.y*.019)+.15*cos(q.y*.096-q.x*.023)+.11*sin(q.x*.14+q.y*.08);
         float ledge=1.-smoothstep(.59,.89,abs(normalize(N).z));
         float rock=saturate(Paint.r*(.07+.64*ledge+.32*smoothstep(.60,.92,pockets)));
         return float3(saturate(Paint.g*1.92),rock,pockets);
         """,{"P":world,"Paint":paint,"N":terrain_normal},mat.OUTPUT.CMOT_FLOAT3)
     base = mat.shader(asset,"""
         float3 sand = Beach*float3(.96,.91,.73)*lerp(.74,1.12,smoothstep(-500.,120.,P.z));
-        float3 turf=lerp(float3(.159,.117,.050),Grass,Detail);
-        float pigment=dot(turf,float3(.24,.58,.18));
-        float3 meadow=lerp(float3(.32,.61,.27),float3(.52,.71,.32),Cover.z);
-        float3 grass=lerp(turf*float3(.45,.72,.34),pigment*meadow,.68)*(.81+.31*Cover.z);
+        float2 m=P.xy*.01;
+        float city=(1.-smoothstep(23.,68.,P.z*.01))*smoothstep(2.5,4.3,P.z*.01);
+        float blade=lerp(.124,dot(Grass,float3(.24,.61,.15)),Detail);
+        float3 meadow=lerp(float3(.034,.069,.022),float3(.064,.109,.036),Cover.z);
+        float3 lawn=lerp(float3(.023,.056,.018),float3(.047,.096,.028),Cover.z);
+        float stripe=sin(dot(m,float2(1.33,.24)));
+        float mow=1.+.085*stripe*(1.-smoothstep(.4,1.5,fwidth(stripe)))*city;
+        float2 q=m+1.67*float2(cos(m.y*.31),sin(m.x*.20));
+        float worn=smoothstep(.40,.87,.46+.22*sin(q.x*.36+q.y*.33)+.19*cos(q.x*.59-q.y*.47)+.10*sin(q.x*1.27+q.y*.89));
+        float3 grass=lerp(lerp(meadow,lawn,city)*mow,float3(.082,.059,.031),.39*worn);
+        float3 individual=clamp(Grass/float3(.104,.130,.056),.42,1.67);
+        grass*=lerp(1.,individual,.61*Detail)*lerp(.74,1.22,saturate(blade*5.1));
         return lerp(lerp(sand,grass,Cover.x),Stone*float3(.74,.78,.72),Cover.y);
         """,{"P":world,"Cover":cover,"Detail":grass_detail,**layer("color")},mat.OUTPUT.CMOT_FLOAT3)
     mat.assign(base,PROP.MP_BASE_COLOR)
+    mat.assign(mat.shader(asset,"return lerp(.34,.18,Cover.x);",{"Cover":cover},mat.OUTPUT.CMOT_FLOAT1),PROP.MP_SPECULAR)
     mat.assign(mat.shader(asset,"return lerp(lerp(Beach.r,lerp(.939,Grass.g,Detail),Cover.x),Stone.r,Cover.y);",
                           {"Cover":cover,"Detail":grass_detail,**layer("surface")},mat.OUTPUT.CMOT_FLOAT1),PROP.MP_ROUGHNESS)
     mat.assign(mat.shader(asset,"""
@@ -457,7 +497,11 @@ def import_model(name, zone, desc=None, terrain=None):
                 asset = skyline_material(finish_key,desc["materials"][key])
                 skyline_finishes.append(asset)
             else:
-                asset = surface(f"M_{key}",desc["materials"][key],skeletal=bool(skeletal))
+                mapped = desc["materials"][key]
+                asset = ASSETS.load_asset(f"{ROOT}/Materials/{mapped['asset']}") if "asset" in mapped else surface(
+                    f"M_{key}",mapped,skeletal=bool(skeletal))
+                if not asset:
+                    raise RuntimeError(f"Missing material for {name} / {key}")
             if not skeletal and not skyline:
                 mesh.set_material(index,asset)
         if skeletal:
@@ -500,8 +544,23 @@ def import_model(name, zone, desc=None, terrain=None):
     unreal.log(f"Meridian imported {target}")
 
 
+def refresh_building_finishes():
+    city_materials({"Window"})
+    manifest=WORK/"models.json"
+    if manifest.is_file():
+        models=json.loads(manifest.read_text())
+        for name in ("Apartment","TownHall","Warehouse"):
+            for key,desc in models[name]["materials"].items():
+                if key in BUILDING_FINISHES:
+                    surface(f"M_{key}",desc)
+
+
 def main():
     unreal.SystemLibrary.execute_console_command(None,"Interchange.FeatureFlags.Import.FBX 0")
+    if os.environ.get("SAILING_STREETS_ONLY")=="1":
+        from import_meridian_streets import build_streets
+        build_streets()
+        return
     from import_world_surfaces import import_maps
     import_maps()
     skyline = json.loads((WORK/"skyline.json").read_text())
@@ -516,9 +575,12 @@ def main():
         import_model(name,"Meshes",desc=desc)
     skyline_material("sky_basin",{})
     if os.environ.get("SAILING_SKYLINE_ONLY")=="1":
+        refresh_building_finishes()
         unreal.log(f"Meridian skyline import complete: {len(skyline)} distinct meshes")
         return
     terrain = city_materials()
+    from import_meridian_streets import build_streets
+    build_streets(refresh_ground=False)
     harbour_particles()
     brazier_coals()
     freight_apron()

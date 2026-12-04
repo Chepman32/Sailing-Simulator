@@ -14,7 +14,7 @@ constexpr double HomeRangeCm=200.;
 constexpr double AnimationRadiusCm=1350.;
 bool Habitat(int32 Kind,double Z)
 {
-    return Kind==0 ? Z>=-16 && Z<=315 : Z< -40 && Z>=-4150;
+    return Kind==0 ? Z>=-16 && Z<=315 : Z< -40 && Z>Sailing::Seabed::TraceFloorCm;
 }
 }
 USailingCrabs::USailingCrabs()
@@ -49,10 +49,6 @@ void USailingCrabs::Populate()
     }
 }
 
-bool USailingCrabs::Ground(FVector2D XY,FVector& Point,FVector& Normal) const
-{
-    return SailingCoastalGround(*GetOwner(), XY, Point, Normal);
-}
 void USailingCrabs::Place(FCrab& C,FIntPoint Cell)
 {
     C={};
@@ -60,7 +56,7 @@ void USailingCrabs::Place(FCrab& C,FIntPoint Cell)
     if (CollectedCells.Contains(Cell)) return;
     FRandomStream R(HashCombineFast(GetTypeHash(Cell.X),GetTypeHash(Cell.Y))^0x7d93ce1b);
     const FVector2D XY((Cell.X+R.FRandRange(.15f,.85f))*PatchCm,(Cell.Y+R.FRandRange(.15f,.85f))*PatchCm);
-    if (!Ground(XY,C.Home,C.Normal)) return;
+    if (!Sailing::Seabed::HabitatGround(*GetOwner(),XY,C.Home,C.Normal)) return;
     const bool Land=Habitat(0,C.Home.Z);
     if (!Land && !Habitat(1,C.Home.Z)) return;
     C.Species=Land ? 0 : 1;
@@ -127,7 +123,7 @@ void USailingCrabs::Advance(const ASailingYachtPawn& Yacht,float Dt)
                 FVector Next,Up;
                 const FVector2D NextXY=FVector2D(C.Position)+Heading*Travel;
                 if (FVector2D::DistSquared(NextXY,FVector2D(C.Home))<=FMath::Square(HomeRangeCm) &&
-                    Ground(NextXY,Next,Up) &&
+                    SailingCoastalGround(*GetOwner(),NextXY,Next,Up,C.Position.Z+30.) &&
                     Habitat(C.Species,Next.Z) && FMath::Abs(Next.Z-C.Position.Z)<10.)
                 {
                     C.Position=Next; C.Normal=Up;

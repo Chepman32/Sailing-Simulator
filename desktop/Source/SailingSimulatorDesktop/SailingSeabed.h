@@ -5,6 +5,10 @@
 #include "SailingSeabed.generated.h"
 
 class UStaticMesh;
+class UInstancedStaticMeshComponent;
+
+bool SailingCoastalGround(const AActor& Owner, FVector2D XY, FVector& Point, FVector& Normal,
+                         double TraceTopCm = 420., FName* MeshName = nullptr);
 
 namespace Sailing::Seabed
 {
@@ -19,6 +23,7 @@ FTransform TilePose(FIntPoint Tile);
 FIntPoint TileAt(FVector WorldPosition);
 FName MeshName(EKind Kind);
 bool IsTerrain(FName Name);
+bool HabitatGround(const AActor& Owner, FVector2D XY, FVector& Point, FVector& Normal);
 
 struct FDeposit
 {
@@ -36,10 +41,23 @@ class USailingSeabed : public UActorComponent
 
 public:
     USailingSeabed();
-    void Populate();
+    void Populate(bool bCoralPass);
+    void Advance(FVector Eye);
     void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
+    enum class EGrowth : uint8 { Fronds, Grass, Coral, Reef, Urchin, Count };
+    struct FPatch
+    {
+        TArray<FTransform,TInlineAllocator<2>> Poses;
+        TArray<EGrowth,TInlineAllocator<2>> Kinds;
+        void Add(EGrowth Kind, const FTransform& Pose) { Kinds.Add(Kind); Poses.Add(Pose); }
+    };
+    FPatch Plant(FIntPoint Cell) const;
     UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Models;
     UPROPERTY(Transient) TObjectPtr<AActor> Terrain;
+    UPROPERTY() TObjectPtr<UStaticMesh> GrowthModels[5];
+    UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Growth[5];
+    TMap<FIntPoint,FPatch> Patches;
+    TOptional<FIntPoint> LastBlock;
 };

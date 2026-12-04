@@ -210,13 +210,19 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
     Set(TEXT("r.DynamicRes.FrameTimeBudget"),BudgetMs);
     Set(TEXT("r.Water.SingleLayer.Reflection"),bFast ? 3 : bUltra ? 1 : bDetailedWater ? 3 : 2);
     Set(TEXT("r.AntiAliasingMethod"),bFast ? int32(AAM_TemporalAA) : bUltra ? int32(AAM_TSR) : PLATFORM_MAC ? int32(AAM_SMAA) : int32(AAM_TSR));
+    // SMAA can leave a spatial enlargement after antialiasing. Positive
+    // bilinear weights keep bright spray and dark masts within the sampled range.
+    Set(TEXT("r.Upscale.Quality"),1);
     Set(TEXT("r.TSR.History.ScreenPercentage"),bUltra ? (PLATFORM_MAC ? 125 : 150) : 100);
     Set(TEXT("r.TSR.History.SampleCount"),bUltra ? 24 : 8);
     Set(TEXT("r.TSR.History.UpdateQuality"),bUltra ? 3 : P.ScalabilityLevel);
     Set(TEXT("r.TSR.RejectionAntiAliasingQuality"),bUltra ? 2 : P.ScalabilityLevel > 0 ? 1 : 0);
     Set(TEXT("r.MaxAnisotropy"),bUltra ? 16 : bDetailedWater ? 8 : 4);
-    // Resolve water reflection rays against the full-resolution normal and depth.
+    // Reconstruct a glossy lobe from neighbouring rays on rough water and
+    // keep the cheaper screen traces for the frame-rate preset.
     Set(TEXT("r.Water.SingleLayer.Reflection.DownsampleFactor"),bUltra && !PLATFORM_MAC ? 1 : 2);
+    Set(TEXT("r.Water.SingleLayer.Reflection.ScreenSpaceReconstruction"),int32(bUltra && !bFast));
+    Set(TEXT("r.Water.SingleLayer.Reflection.Denoising"),int32(bUltra && !bFast));
     Set(TEXT("r.SSR.Quality"),bFast ? 2 : bUltra ? 4 : GraphicsChoice == 3 ? 3 : P.ScalabilityLevel > 0 ? 2 : 0);
     Set(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"),bUltra ? 6 : bDetailedWater ? 4 : 2);
     Set(TEXT("r.Lumen.ScreenProbeGather.RadianceCache.NumProbesToTraceBudget"),bFast ? 16 : bUltra ? 128 : GraphicsChoice == 3 ? 40 : 32);
@@ -968,7 +974,7 @@ void ASailingPlayerController::PostProcessInput(float DeltaTime, bool bGamePause
             if (Weather) Weather->SkipperSplash(*Yacht,Step.ContactCm,Step.VelocityCmS,Force,false);
         }
     }
-    Chart.Track(Yacht->GetActorLocation());
+    Chart.Track(*Yacht);
     if (SignalShot.IsValid() && SignalShot->Age() > 5.5f) EndSignalView(*Yacht);
     if (Panel == ESailingPanel::Chart)
     {

@@ -231,6 +231,9 @@ void ASailingTrialHUD::DrawHUD()
         case ESkipperMode::PierLadder:
             Mode = TEXT("On the pier ladder");
             break;
+        case ESkipperMode::PierMantle:
+            Mode = TEXT("Climbing onto the pier");
+            break;
         case ESkipperMode::RoadCar:
             Mode = TEXT("Driving");
             break;

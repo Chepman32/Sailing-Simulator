@@ -13,6 +13,8 @@
 #include "ImageUtils.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
+#include "Misc/ScopeExit.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "SailingCrowdMotion.h"
 #include "SailingExplorer.h"
 #include "SailingMegaIsland.h"
@@ -23,12 +25,60 @@
 using namespace Sailing::Meridian;
 namespace
 {
-const TCHAR* const Rigs[]={TEXT("Walker"),TEXT("Worker"),TEXT("Resident"),TEXT("Office")};
 UAnimSequence* Performance(int32 Rig,EPerformance Action,int32 Take)
 {
-    const TCHAR* Name=PerformanceName(Action);
-    return LoadObject<UAnimSequence>(nullptr,*FString::Printf(TEXT("/Game/MegaIsland/People/Motion/%s/%s/A_%s_%02d"),Rigs[Rig],Name,Name,Take+1));
+    return LoadObject<UAnimSequence>(nullptr,*ResidentClipPath(Rig,Action,Take));
 }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianStreetLifeTest,"Sailing.Meridian.StreetLife",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FMeridianStreetLifeTest::RunTest(const FString&)
+{
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* PC=World ? World->GetFirstPlayerController() : nullptr;
+    auto* Yacht=PC ? PC->GetPawn<ASailingYachtPawn>() : nullptr;
+    auto* City=Yacht ? Yacht->Meridian() : nullptr;
+    if (!TestNotNull(TEXT("Meridian city life"),City)) return false;
+    auto& Explorer=Yacht->Explorer();
+    if (!Explorer.Away()) Yacht->ToggleExplorer();
+    ON_SCOPE_EXIT { if (Explorer.Away()) Yacht->ToggleExplorer(); };
+    const FVector Place=At({129.,-175.5},8.67);
+    FHitResult Footing;
+    if (!TestTrue(TEXT("The player starts on the verge"),World->LineTraceSingleByChannel(Footing,Place+FVector(0,0,115.),
+        Place-FVector(0,0,100.),ECC_Visibility,FCollisionQueryParams(SCENE_QUERY_STAT(StreetLifeStart),true,Yacht)))) return false;
+    Explorer.Arrive(*Yacht,Footing.ImpactPoint,true);
+    City->Advance(*Yacht,.12f);
+    TArray<int32> OriginalRoutes;
+    for (const auto& Person : City->Walkers) OriginalRoutes.Add(Person.Path);
+    TSet<int32> Switched, Speakers, Pairs, Looked;
+    for (int32 Step=0; Step<480; ++Step)
+    {
+        City->Advance(*Yacht,.12f);
+        for (int32 I=0; I<City->Walkers.Num(); ++I)
+        {
+            const auto& Person=City->Walkers[I];
+            if (Person.Path!=OriginalRoutes[I]) Switched.Add(I);
+            if (Person.Gathering!=INDEX_NONE && Person.Action==EPerformance::Converse) Speakers.Add(I);
+            if (Person.bFollower && Person.Pace>.65)
+            {
+                const auto& Other=City->Walkers[Person.Partner];
+                if (Other.Pace>.65 && FVector::Dist2D(Person.Position,Other.Position)<2.3) Pairs.Add(I);
+            }
+        }
+        for (const auto& Resident : City->Residents)
+            if (Resident.Agent!=INDEX_NONE && City->Walkers[Resident.Agent].Pace>.65)
+                if (const auto* Motion=Cast<USailingCrowdMotion>(Resident.Mesh->GetAnimInstance()))
+                    if (FMath::Abs(Motion->HeadTurn().Yaw)>14.) Looked.Add(Resident.Agent);
+    }
+    AddInfo(FString::Printf(TEXT("%d route changes, %d walking pairs, %d speakers, %d walking glances"),
+        Switched.Num(),Pairs.Num(),Speakers.Num(),Looked.Num()));
+    TestTrue(TEXT("Pedestrians use connected sidewalks to choose new routes"),Switched.Num()>12);
+    TestTrue(TEXT("Walking companions remain in conversational range"),Pairs.Num()>12);
+    TestTrue(TEXT("Members of a standing group take turns speaking"),Speakers.Num()>=3);
+    TestTrue(TEXT("Multiple walking residents look away from their heading"),Looked.Num()>2);
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianMotionAssets,"Sailing.Meridian.MotionLibrary",
@@ -36,28 +86,55 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianMotionAssets,"Sailing.Meridian.MotionL
 bool FMeridianMotionAssets::RunTest(const FString&)
 {
     int32 Count=0;
+    USkeletalMesh* Bodies[StreetPersonCount]={};
+    for (int32 Rig=0;Rig<StreetPersonCount;++Rig)
+    {
+        auto* Body=LoadObject<USkeletalMesh>(nullptr,*ResidentMeshPath(Rig));
+        if (!Body) { AddError(TEXT("Missing street resident mesh"));return false; }
+        Bodies[Rig]=Body;
+        TestTrue(TEXT("Street mesh has four LODs and a shadow body"),Body->GetLODNum()==4 && Body->GetShadowPhysicsAsset());
+        const FReferenceSkeleton& Ref=Body->GetRefSkeleton();
+        const auto* Render=Body->GetResourceForRendering();
+        if (!Render || Render->LODRenderData.IsEmpty()) { AddError(TEXT("Missing street render geometry"));return false; }
+        TSet<int32> SkinJoints;
+        for (const auto& Section : Render->LODRenderData[0].RenderSections)
+            for (int32 Joint : Section.BoneMap) SkinJoints.Add(Joint);
+        for (const TCHAR* Name : {TEXT("head"),TEXT("forearm_L"),TEXT("forearm_R"),TEXT("calf_L"),TEXT("calf_R")})
+            TestTrue(FString::Printf(TEXT("%s skin follows %s"),StreetPeople[Rig],Name),SkinJoints.Contains(Ref.FindBoneIndex(Name)));
+        for (const TCHAR* Name : {TEXT("foot_L"),TEXT("foot_R")})
+        {
+            int32 Index=Ref.FindBoneIndex(Name);
+            if (Index==INDEX_NONE) { AddError(TEXT("Missing resident ankle"));return false; }
+            FTransform Ankle=Ref.GetRefBonePose()[Index];
+            while ((Index=Ref.GetParentIndex(Index))!=INDEX_NONE) Ankle*=Ref.GetRefBonePose()[Index];
+            TestTrue(TEXT("Retarget reference ankle matches the height of the mesh sole"),
+                FMath::IsWithin(Ankle.GetTranslation().Z-Body->GetBounds().GetBox().Min.Z,0.,23.));
+        }
+    }
     for (int32 Action=0;Action<PerformanceCount;++Action)
     {
+        const EPerformance Family=EPerformance(Action);
+        const int32 Takes=TakesFor(Family);
         for (int32 Agent=0;Agent<24;++Agent)
         {
-            int32 Last[TakesPerAction];for (int32& L : Last) L=-10000;
+            int32 Last[WalkAndWaitTakes];for (int32& L : Last) L=-10000;
             for (uint16 N=0;N<256;++N)
             {
-                const uint8 Take=NextPerformance(Agent,EPerformance(Action),N);
-                if (N-Last[Take]<17) { AddError(TEXT("A resident repeated a recent performance"));return false; }
+                const uint8 Take=NextPerformance(Agent,Family,N);
+                if (Take>=Takes || N-Last[Take]<=Takes/2)
+                { AddError(TEXT("A resident repeated a recent performance"));return false; }
                 Last[Take]=N;
             }
         }
-        for (int32 Rig=0;Rig<UE_ARRAY_COUNT(Rigs);++Rig)
+        for (int32 Rig=0;Rig<StreetPersonCount;++Rig)
         {
             TSet<uint32> Signatures;
-            auto* Body=LoadObject<USkeletalMesh>(nullptr,*FString::Printf(TEXT("/Game/MegaIsland/People/SK_%s"),Rigs[Rig]));
-            if (!Body) { AddError(TEXT("Missing resident mesh"));return false; }
-            for (int32 I=0;I<TakesPerAction;++I)
+            auto* Body=Bodies[Rig];
+            for (int32 I=0;I<Takes;++I)
             {
-                UAnimSequence* Seq=Performance(Rig,EPerformance(Action),I);
+                UAnimSequence* Seq=Performance(Rig,Family,I);
                 if (!Seq || Seq->GetSkeleton()!=Body->GetSkeleton() || Seq->GetPlayLength()<.55f)
-                { AddError(FString::Printf(TEXT("Invalid performance %s/%s/%d"),Rigs[Rig],PerformanceName(EPerformance(Action)),I));return false; }
+                { AddError(FString::Printf(TEXT("Invalid performance %s"),*ResidentClipPath(Rig,Family,I)));return false; }
                 if (Action==int32(EPerformance::Walk) && Seq->Notifies.Num()!=2)
                 { AddError(TEXT("A stride lost one of its heel contacts"));return false; }
                 uint32 Signature=0;
@@ -76,7 +153,7 @@ bool FMeridianMotionAssets::RunTest(const FString&)
                 }
                 Signatures.Add(Signature);++Count;
             }
-            TestEqual(TEXT("All 32 compressed joint trajectories are distinct on this rig"),Signatures.Num(),TakesPerAction);
+            TestEqual(TEXT("All compressed joint trajectories are distinct on this rig"),Signatures.Num(),Takes);
         }
     }
     AddInfo(FString::Printf(TEXT("Verified %d native sequences including all recorded gait contacts"),Count));
@@ -147,12 +224,12 @@ public:
         if (!SceneStarted)
         {
             TInlineComponentArray<USkeletalMeshComponent*> People(Yacht->Meridian());
-            bool InGame=false;
+            TSet<const USkeletalMesh*> InGame;
             for (auto* Person : People)
                 if (auto* Motion=Cast<USailingCrowdMotion>(Person->GetAnimInstance());Person->IsVisible() && Motion && Motion->GetCurrentActiveMontage())
-                { InGame=true;break; }
-            if (!InGame) return false;
-            Test.AddInfo(TEXT("A streamed street resident is playing a native montage in the actual city"));
+                    InGame.Add(Person->GetSkeletalMeshAsset());
+            if (InGame.Num()<StreetPersonCount) return false;
+            Test.AddInfo(TEXT("All seven street residents are playing native montages in the actual city"));
             Camera=World->SpawnActor<ACameraActor>();
             Camera->GetCameraComponent()->SetFieldOfView(43.f);
             const FVector Eye=Base+FVector(65,495,142);
@@ -172,17 +249,15 @@ public:
         {
             for (int32 I=0;I<2;++I)
             {
-                const int32 Rig=(Shot+2*I)%4;
+                const int32 Rig=(Shot+2*I)%StreetPersonCount;
                 auto* S=Players[I]->GetSkeletalMeshComponent();
-                S->SetSkeletalMeshAsset(LoadObject<USkeletalMesh>(nullptr,*FString::Printf(TEXT("/Game/MegaIsland/People/SK_%s"),Rigs[Rig])));
+                S->SetSkeletalMeshAsset(LoadObject<USkeletalMesh>(nullptr,*ResidentMeshPath(Rig)));
                 S->SetCollisionEnabled(ECollisionEnabled::NoCollision);
                 S->SetAnimInstanceClass(USailingCrowdMotion::StaticClass());
-                const float Scale=FMath::Min(1.15,172./FMath::Max(130.,S->GetSkeletalMeshAsset()->GetBounds().BoxExtent.Z*2.));
-                S->SetWorldScale3D(FVector(Scale));
-                S->SetWorldLocationAndRotation(Base+FVector(I ? 88. : -88.,I ? -18. : 0.,-S->GetSkeletalMeshAsset()->GetBounds().GetBox().Min.Z*Scale),
+                S->SetWorldLocationAndRotation(Base+FVector(I ? 88. : -88.,I ? -18. : 0.,-S->GetSkeletalMeshAsset()->GetBounds().GetBox().Min.Z),
                     FRotator(0,I ? 10. : -13.,0));
                 S->VisibilityBasedAnimTickOption=EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
-                const int32 Take=(Shot*3+I*9)%32;
+                const int32 Take=(Shot*3+I*9)%TakesFor(EPerformance(Shot));
                 auto* Clip=Performance(Rig,EPerformance(Shot),Take);
                 CastChecked<USailingCrowdMotion>(S->GetAnimInstance())->Perform(*Clip,Shot==0,1.15f,.08f,.18f);
             }

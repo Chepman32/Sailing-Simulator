@@ -150,6 +150,12 @@ def fields(layout, rim, roads):
     depth = depth*(1-passage) + dredge*passage
     shipping = smooth(-123,-105,u) * (1-smooth(104,124,u)) * smooth(-655,-545,v) * (1-smooth(-343,-325,v))
     depth = np.maximum(depth, 13.5*shipping)
+    # Shallow scour and sediment banks on the surveyed dredged bed. Keep the
+    # charted minimum clearance, and ease the relief away at the tidal edge.
+    scour = .5+.5*np.sin(.093*u+.051*v+1.4*np.sin(.036*v))*np.cos(.081*v-.037*u)
+    banks = .5+.5*np.sin(.21*v+.07*u+1.1*np.cos(.065*u))
+    cut = np.maximum(passage, shipping) * (1-smooth(-294,-274,v)) * smooth(.65,3.4,depth) * smooth(1.,6.,d)
+    depth += cut*(.13+.58*smooth(5.,7.5,depth))*(.73*scour+.27*banks)
     gain = 1 - smooth(-660,-515,v)*smooth(-445,-382,u)*(1-smooth(-135,-100,u)) * (.43 + .39*smooth(-520,-355,v))
     wave_distance = d + 39 * hard * smooth(-4,0,d)
     # Elevation, effective wave distance, wave transmission, field coverage.

@@ -11,8 +11,6 @@ class UStaticMesh;
 class UStaticMeshComponent;
 class USailingWallet;
 
-bool SailingCoastalGround(const AActor& Owner, FVector2D XY, FVector& Point, FVector& Normal,
-                         double TraceTopCm = 420., FName* MeshName = nullptr);
 bool SailingCaveFloor(const AActor& Owner, FVector2D XY, FVector& Point, FVector& Normal);
 
 UCLASS()

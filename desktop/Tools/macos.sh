@@ -57,7 +57,7 @@ build_dmg() (
     -archivedirectory="$archive" -NoP4 -unattended -utf8output -nodebuginfo -nocompileeditor | tee "$work/cook.log"
   # A successful cook can still substitute a flat default material in the game.
   if grep -Ei 'Failed to compile Material|missing usage flag .*Default Material' "$work/cook.log" |
-    grep -Ei '/(Coastal|MegaIsland)/Materials/|/Game/(WorldSurfaces|Materials)/|/Coastal/Meshes/JetSkis/' > /dev/null; then
+    grep -Ei '/(Coastal|MegaIsland)/Materials/|/Game/(WorldSurfaces|Materials)/|/Coastal/Meshes/JetSkis/|/MegaIsland/People/Street/Materials/' > /dev/null; then
     echo 'A required world or wildlife shader failed to compile.' >&2
     exit 1
   fi

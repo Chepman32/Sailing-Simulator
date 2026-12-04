@@ -13,6 +13,7 @@ PROP = unreal.MaterialProperty
 SOURCE = Path(__file__).resolve().parents[2] / "assets/world-surfaces"
 ROOT = "/Game/WorldSurfaces"
 MARK = "World surface detail"
+SEABED_MARK = "Sand, shell gravel and algal turf"
 SAMPLER = unreal.MaterialSamplerType
 EXISTING = {
     "wooden_planks": (250., .23, .72, {"color":"diff_4k", "normal":"nor_dx_4k", "surface":"rough_4k"}),
@@ -215,20 +216,33 @@ def detail(asset, finish, anchored=False):
 
 
 def seabed_sediment(asset):
-    """The same metric UVs, normal basis and submerged light across separate terrain meshes."""
+    """World-anchored tidal sand, algal turf and shell gravel across adjoining meshes."""
     world = position(asset)
     uv = mat.shader(asset,"return P.xy/450.;",{"P":world},mat.OUTPUT.CMOT_FLOAT2)
+    rubble_uv = mat.shader(asset,"return (P.xy + 11.*float2(sin(P.y*.0017),cos(P.x*.0023)))/200.;",
+                           {"P":world},mat.OUTPUT.CMOT_FLOAT2)
     flat = mat.number(asset,(0.,0.,1.))
     up = vector_space(asset,flat,True)
-    rock = mat.shader(asset,"return .08+.58*smoothstep(.14,.68,length(normalize(N).xy));",
-                      {"N":up},mat.OUTPUT.CMOT_FLOAT1)
-    def mixed(role, out):
-        return mat.shader(asset,"return lerp(Sand,Rock,Weight);",
-                          {"Sand":sample(asset,"aerial_beach_01",role,uv),
-                           "Rock":sample(asset,"rock_face",role,uv),"Weight":rock},out)
-    colour = mixed("color",mat.OUTPUT.CMOT_FLOAT3)
-    grain = mixed("normal",mat.OUTPUT.CMOT_FLOAT3)
-    rough = mixed("surface",mat.OUTPUT.CMOT_FLOAT1)
+    gravel = {k:sample(asset,"coral_ground_02",k,rubble_uv) for k in ("color","normal","surface")}
+    weights = mat.shader(asset,"""
+        float2 m=P.xy*.01;
+        float2 w=m+2.7*float2(sin(m.y*.15+m.x*.07),cos(m.x*.13-m.y*.04));
+        float bank=.48+.24*sin(dot(w,float2(.21,.17)))+.19*cos(w.y*.47-w.x*.08)
+                       +.12*sin(w.x*1.17+w.y*.91);
+        float turf=smoothstep(.26,.73,bank+.32*(Grain.g-.25));
+        float chips=smoothstep(.26,.82,bank+.36*length(normalize(N).xy)+.19*sin(w.x*.72-w.y*.31));
+        return float2(chips,turf*(1.-.58*smoothstep(2300.,4200.,-P.z)));
+        """,{"P":world,"N":up,"Grain":gravel["color"]},mat.OUTPUT.CMOT_FLOAT2)
+    colour = mat.shader(asset,"""
+        float3 sediment=lerp(Sand*float3(.74,.68,.54),Gravel*.89,Mask.x);
+        return sediment*lerp(1.,float3(.34,.49,.26),Mask.y);
+        """,{"Sand":sample(asset,"aerial_beach_01","color",uv),"Gravel":gravel["color"],
+             "Mask":weights},mat.OUTPUT.CMOT_FLOAT3)
+    grain = mat.shader(asset,"return normalize(lerp(Sand,Gravel,.12+.80*Mask.x));",
+                       {"Sand":sample(asset,"aerial_beach_01","normal",uv),"Gravel":gravel["normal"],
+                        "Mask":weights},mat.OUTPUT.CMOT_FLOAT3)
+    rough = mat.shader(asset,"return lerp(.81,Gravel.g,.6*Mask.x)+.06*Mask.y;",
+                       {"Gravel":gravel["surface"],"Mask":weights},mat.OUTPUT.CMOT_FLOAT1)
     water = mat.shader(asset,"""
         float day = .82*smoothstep(4.,400.,dot(Sun,float3(.21,.72,.07)));
         float cosine = saturate(Dir.z);
@@ -237,23 +251,29 @@ def seabed_sediment(asset):
         """,{"Sun":mat.expression(asset,unreal.MaterialExpressionSkyAtmosphereLightIlluminanceOnGround),
              "Dir":mat.expression(asset,unreal.MaterialExpressionSkyAtmosphereLightDirection),
              "Extinction":mat.number(asset,mat.WATER_EXTINCTION_CM),"P":world},mat.OUTPUT.CMOT_FLOAT4)
-    weight = mat.shader(asset,"return smoothstep(850.,1750.,-P.z);",{"P":world},mat.OUTPUT.CMOT_FLOAT1)
-    pigment = mat.shader(asset,"return Color*.75*Water.a;",{"Color":colour,"Water":water},mat.OUTPUT.CMOT_FLOAT3)
-    emission = mat.shader(asset,"return Color*.75*Water.rgb;",{"Color":colour,"Water":water},mat.OUTPUT.CMOT_FLOAT3)
-    normal = combine_normal(asset,flat,grain,mat.number(asset,.65),uv,world)
+    weight = mat.shader(asset,"return smoothstep(27.,115.,-P.z);",{"P":world},mat.OUTPUT.CMOT_FLOAT1)
+    # Keep shallow ground lit by the scene so sunlight is cut off under the pier.
+    deep = mat.shader(asset,"return smoothstep(820.,1750.,-P.z);",{"P":world},mat.OUTPUT.CMOT_FLOAT1)
+    pigment = mat.shader(asset,"return Color*.75*lerp(1.,Water.a,Deep);",
+                         {"Color":colour,"Water":water,"Deep":deep},mat.OUTPUT.CMOT_FLOAT3)
+    emission = mat.shader(asset,"return Color*.75*Water.rgb*Deep;",
+                          {"Color":colour,"Water":water,"Deep":deep},mat.OUTPUT.CMOT_FLOAT3)
+    normal = combine_normal(asset,flat,grain,mat.number(asset,.87),rubble_uv,world)
     for prop, new, default in ((PROP.MP_BASE_COLOR,pigment,(.18,.18,.18)),
                                (PROP.MP_NORMAL,normal,(0.,0.,1.)), (PROP.MP_ROUGHNESS,rough,.7),
                                (PROP.MP_SPECULAR,mat.number(asset,.018),.5),
                                (PROP.MP_EMISSIVE_COLOR,emission,(0.,0.,0.))):
-        original = input_pin(asset,prop,default)
-        blend = mat.expression(asset,unreal.MaterialExpressionLinearInterpolate)
-        if isinstance(original,tuple):
-            mat.link(original[0],blend,"A",original[1])
-        else:
-            mat.link(original,blend,"A")
+        blend = EDIT.get_material_property_input_node(asset,prop)
+        if not blend or blend.get_editor_property("desc") != "Continuous seabed sediment":
+            original = input_pin(asset,prop,default)
+            blend = mat.expression(asset,unreal.MaterialExpressionLinearInterpolate)
+            if isinstance(original,tuple):
+                mat.link(original[0],blend,"A",original[1])
+            else:
+                mat.link(original,blend,"A")
         mat.link(new,blend,"B")
         mat.link(weight,blend,"Alpha")
-        blend.set_editor_property("desc","Continuous seabed sediment")
+        blend.set_editor_property("desc",SEABED_MARK)
         mat.assign(blend,prop)
 
 
@@ -264,7 +284,7 @@ def apply(asset):
               or folder == "/Game/MegaIsland/Materials" and name == "Ground")
     if seabed:
         colour = EDIT.get_material_property_input_node(asset,PROP.MP_BASE_COLOR)
-        if colour and colour.get_editor_property("desc") == "Continuous seabed sediment":
+        if colour and colour.get_editor_property("desc") == SEABED_MARK:
             return False
     finish = finish_for(folder,name)
     changed = False

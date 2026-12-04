@@ -6,16 +6,25 @@ import bpy
 import numpy as np
 
 
-def image_at(socket):
+def image_node(socket):
     for link in socket.links:
         node = link.from_node
         if node.type == 'TEX_IMAGE':
-            return node.image
-        if node.type in {'NORMAL_MAP', 'BUMP'}:
+            return node
+        if node.type in {'NORMAL_MAP', 'BUMP', 'HUE_SAT', 'BRIGHTCONTRAST'}:
             for pin in node.inputs:
-                if image := image_at(pin):
-                    return image
+                if texture := image_node(pin):
+                    return texture
     return None
+
+
+def uv_transform(texture):
+    if texture:
+        for link in texture.inputs['Vector'].links:
+            mapping=link.from_node
+            if mapping.type=='MAPPING' and mapping.vector_type=='POINT':
+                return tuple(mapping.inputs['Location'].default_value[:2])+tuple(mapping.inputs['Scale'].default_value[:2])
+    return (0.,0.,1.,1.)
 
 
 def finish(material):
@@ -25,15 +34,17 @@ def finish(material):
         # The photogrammetry GLB authors its color as an unlit emission texture.
         color = next((node.image for node in nodes if node.type=='TEX_IMAGE' and node.image), None)
         tint = (1., 1., 1., 1.) if color else tuple(material.diffuse_color)
-        return color, None, tint, .66, .0, False
+        return color, None, tint, .66, .0, False, (0.,0.,1.,1.)
     inputs = shader.inputs
-    color = image_at(inputs['Base Color'])
-    normal = image_at(inputs['Normal'])
+    color_node = image_node(inputs['Base Color'])
+    normal_node = image_node(inputs['Normal'])
+    color = color_node.image if color_node else None
+    normal = normal_node.image if normal_node else None
     tint = (1., 1., 1., 1.) if color else tuple(inputs['Base Color'].default_value)
     rough = min(.90, max(.23, inputs['Roughness'].default_value))
     metal = inputs['Metallic'].default_value
     mask = bool(inputs['Alpha'].links) and any(word in material.name.lower() for word in ('hair', 'scalp', 'lash'))
-    return color, normal, tint, rough, metal, mask
+    return color, normal, tint, rough, metal, mask, uv_transform(color_node or normal_node)
 
 
 def fit_pixels(image, width, height):
@@ -61,6 +72,8 @@ def pack(mesh, name, output):
     finishes = [finish(material) for material in materials]
     sources = list(dict.fromkeys(row[:3] for row in finishes))
     tile = 2048 if len(sources)<=4 else 1024 if len(sources)<=16 else 768
+    if len(sources)==1 and sources[0][0] and min(sources[0][0].size)>=4096:
+        tile = 4096
     columns = math.ceil(math.sqrt(len(sources)))
     side = 2**math.ceil(math.log2(columns*tile))
     margin = 12
@@ -77,18 +90,18 @@ def pack(mesh, name, output):
         if normal:
             sample = fit_pixels(normal, block, block)
             normal_map[y:y+tile, x:x+tile] = np.pad(sample, ((margin,margin),(margin,margin),(0,0)), mode='edge')
-    flags = [False, True] if any(row[-1] for row in finishes) else [False]
+    flags = [False, True] if any(row[5] for row in finishes) else [False]
     albedo_image = write_image(name+'_BaseColor', output/f'{name}_BaseColor.png', albedo, True)
     normal_image = write_image(name+'_Normal', output/f'{name}_Normal.png', normal_map, False) if normal_map is not None else None
     paint = mesh.color_attributes.new(name='Surface', type='BYTE_COLOR', domain='CORNER')
     for poly in mesh.polygons:
         row = finishes[poly.material_index]
         x, y = slots[row[:3]]
-        rough, metal, mask = row[3:]
+        rough, metal, mask, (offset_u,offset_v,scale_u,scale_v) = row[3:]
         for loop in poly.loop_indices:
             uv = mesh.uv_layers.active.data[loop].uv
-            uv.x = (x+block*min(1.,max(0.,uv.x)))/side
-            uv.y = (y+block*min(1.,max(0.,uv.y)))/side
+            uv.x = (x+block*min(1.,max(0.,uv.x*scale_u+offset_u)))/side
+            uv.y = (y+block*min(1.,max(0.,uv.y*scale_v+offset_v)))/side
             paint.data[loop].color = (rough,metal,.5,1.)
         poly.material_index = flags.index(mask)
     # Clearing material slots resets polygon indices in Blender.

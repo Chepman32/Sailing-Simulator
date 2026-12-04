@@ -9,7 +9,8 @@
 namespace
 {
 // Ladder space is centimetres, facing inland. The origin is the top edge of the deck.
-constexpr double RailX=-18., RailY=29., CrownZ=57., Bend=22., LandingX=81., ClimbDuration=2.85;
+constexpr double RailX=-21., RailY=30.5, CrownZ=65., Bend=23., RailBottom=-385., RungSpace=30.;
+constexpr double LadderLandingX=81., MantleLandingX=73., StandingEye=162.;
 struct FRing { FVector Center; double Width, Depth; };
 
 struct FSurface
@@ -46,6 +47,22 @@ struct FSurface
         const FRing RodRings[]={{A,Radius,Radius},{B,Radius,Radius}};
         Loft(RodRings,Across,12);
     }
+    void Rounded(TConstArrayView<FRing> Shape,FVector Across,int32 Sides,FColor Color)
+    {
+        TArray<FRing,TInlineAllocator<24>> Smooth;
+        for (int32 I=1; I<Shape.Num(); ++I)
+        {
+            const auto& A=Shape[I-1];
+            const auto& B=Shape[I];
+            const FVector ADir=(B.Center-Shape[FMath::Max(0,I-2)].Center)*.5;
+            const FVector BDir=(Shape[FMath::Min(I+1,Shape.Num()-1)].Center-A.Center)*.5;
+            for (double U : {0.,.33,.67})
+                Smooth.Add({FMath::CubicInterp(A.Center,ADir,B.Center,BDir,U),
+                    FMath::Lerp(A.Width,B.Width,U),FMath::Lerp(A.Depth,B.Depth,U)});
+        }
+        Smooth.Add(Shape.Last());
+        Loft(Smooth,Across,Sides,Color);
+    }
     void Apply(UProceduralMeshComponent& Mesh,int32 Slot,bool bCollide=false) const
     {
         if (Mesh.GetProcMeshSection(Slot))
@@ -54,28 +71,34 @@ struct FSurface
     }
 };
 
-FVector Grip(double T,int32 Side,const FVector& Eye)
+FVector RailGrip(double T,int32 Side,const FVector& Eye,double InitialHeight,int32 Pulls)
 {
-    const double Delay=Side>0 ? .075 : 0.;
-    const double Reach=FMath::SmoothStep(.01+Delay,.17+Delay,T);
-    const double Shift=FMath::SmoothStep(.27+Delay,.41+Delay,T);
-    const double Over=FMath::SmoothStep(.50+Delay,.65+Delay,T);
-    const double Release=FMath::SmoothStep(.77+Delay,.96+Delay,T);
+    const double Delay=Side>0 ? .038 : 0.;
+    const double Reach=FMath::SmoothStep(.020+Delay,.15+Delay,T);
+    const double Progress=FMath::Clamp((T-.14)/.59,0.,1.)*Pulls;
+    const double Beats=FMath::Max(0.,(Progress-(Side>0 ? .59 : 0.))*.5);
+    const double Completed=FMath::FloorToDouble(Beats);
+    const double Catch=Completed+FMath::SmoothStep(.08,.43,Beats-Completed);
+    const double High=FMath::Min(CrownZ,InitialHeight+Catch*2.*RungSpace);
+    const double Over=FMath::SmoothStep(.68+Delay,.81+Delay,T);
+    const double Release=FMath::SmoothStep(.82+Delay,.97+Delay,T);
     const double Angle=Over*UE_HALF_PI;
-    FVector Hold(RailX+Bend*(1.-FMath::Cos(Angle)),Side*RailY,21.+36.*Shift+Bend*FMath::Sin(Angle));
-    Hold.X-=3.8*FMath::Sin(UE_PI*Shift);
+    const FVector Hold(RailX+Bend*(1.-FMath::Cos(Angle)),Side*RailY,
+        FMath::Lerp(High,CrownZ,Over)+Bend*FMath::Sin(Angle));
     const FVector From=Eye+FVector(16.,Side*24.,-43.);
     const FVector Down=Eye+FVector(5.,Side*27.,-66.);
     return FMath::Lerp(FMath::Lerp(From,Hold,Reach),Down,Release);
 }
 
-void DrawArm(FSurface& Surface,const FVector& Eye,const FVector& GripCenter,int32 Side,double Closure,double RailAngle)
+void DrawArm(FSurface& Surface,const FVector& Eye,const FVector& GripCenter,int32 Side,double Closure,double Angle,bool bLedge=false)
 {
     const FVector Out(0,Side,0);
-    const FQuat GripFrame(FVector::RightVector,RailAngle);
-    const auto Hand=[&](double X,double Y,double Z){return GripCenter+GripFrame.RotateVector({X,Side*Y,Z});};
+    const FQuat GripFrame(FVector::RightVector,Angle);
+    const auto Hand=[&](double X,double Y,double Z) {
+        return GripCenter+GripFrame.RotateVector(bLedge ? FVector(X,-Side*Z,Y) : FVector(X,Side*Y,Z));
+    };
     const FVector Wrist=Hand(-7.,2.5,-4.);
-    const FVector Shoulder=Eye+FVector(-9.,Side*19.,-25.);
+    const FVector Shoulder=Eye+FVector(-9.,Side*19.,bLedge ? -38. : -28.);
     const FVector Reach=Wrist-Shoulder;
     const double Distance=FMath::Max(Reach.Size(),.01);
     const FVector Axis=Reach/Distance;
@@ -85,7 +108,7 @@ void DrawArm(FSurface& Surface,const FVector& Eye,const FVector& GripCenter,int3
     const double Along=(Upper*Upper-Lower*Lower+Span*Span)/(2.*Span);
     const FVector Elbow=Shoulder+Axis*Along+Pole*FMath::Sqrt(FMath::Max(0.,Upper*Upper-Along*Along));
     const FVector Fore=(Wrist-Elbow).GetSafeNormal();
-    const FColor Sleeve(45,76,88),Cuff(199,119,53),Skin(194,136,101),Leather(68,56,48);
+    const FColor Sleeve(51,78,88,54),Cuff(174,125,74,54),Skin(188,139,108,234),Leather(113,87,68,130);
     const FRing Jacket[]={{Shoulder,8.4,9.3},{FMath::Lerp(Shoulder,Elbow,.53),7.1,7.7},
         {Elbow,6.4,6.2},{Elbow+Fore*4.,6.2,5.8},{FMath::Lerp(Elbow,Wrist,.66),4.8,4.3}};
     Surface.Loft(Jacket,FVector::RightVector,12,Sleeve);
@@ -93,35 +116,46 @@ void DrawArm(FSurface& Surface,const FVector& Eye,const FVector& GripCenter,int3
     const FRing Hem[]={{Seam-Fore*1.3,4.99,4.55},{Seam,5.,4.56},{Seam+Fore*1.2,4.5,4.1}};
     Surface.Loft(Hem,FVector::RightVector,12,Cuff);
     const FRing Arm[]={{Seam,4.4,3.9},{Wrist-Fore*3.,3.6,2.65},{Wrist,3.45,2.6}};
-    Surface.Loft(Arm,FVector::RightVector,12,Skin);
-    const FVector FingerUp=GripFrame.GetAxisZ();
+    Surface.Rounded(Arm,FVector::RightVector,14,Skin);
+    const FVector FingerUp=bLedge ? GripFrame.GetAxisY() : GripFrame.GetAxisZ();
     const FRing Palm[]={{Wrist-Fore*.5,3.55,2.8},{Hand(-5.,3.,-2.),3.8,3.3},
         {Hand(-2.6,4.,1.8),3.85,3.0},{Hand(-1.4,4.1,4.),3.0,1.85}};
-    Surface.Loft(Palm,FingerUp,12,Leather);
+    Surface.Rounded(Palm,FingerUp,16,Leather);
     // The four fingertips curl around the steel with the thumb in opposition.
     for (int32 Finger=0; Finger<4; ++Finger)
     {
-        const double Z=4.2-Finger*1.92,Length=1.-.065*FMath::Abs(Finger-1);
-        const FVector Knuckle=Hand(-1.4,4.,Z);
-        const FVector Mid=Hand(3.*Length,3.7,Z+.13);
-        const FVector Tip=Hand(4.9*Length,FMath::Lerp(5.8,-1.8,Closure),Z-.58);
-        const FRing Digit[]={{Knuckle,1.12,1.15},{Mid,.99,1.03},{FMath::Lerp(Mid,Tip,.66),.91,.91},{Tip,.32,.34}};
-        Surface.Loft(Digit,FingerUp,8,Skin);
+        const double Z=4.2-Finger*1.91;
+        const double Lengths[]={.93,1.00,.95,.77};
+        const double L=Lengths[Finger];
+        const FRing Digit[]={
+            {Hand(-1.65,3.7,Z),1.03,1.10},
+            {Hand(1.36*L,FMath::Lerp(4.45,4.0,Closure),Z+.12),.97,.94},
+            {Hand(3.31*L,FMath::Lerp(5.18,1.05,Closure),Z+.06),.81,.76},
+            {Hand(4.70*L,FMath::Lerp(5.65,-1.32,Closure),Z-.14),.66,.53},
+            {Hand(5.25*L,FMath::Lerp(5.69,-1.64,Closure),Z-.21),.12,.11}};
+        Surface.Rounded(Digit,FingerUp,10,Skin);
     }
     const FRing Thumb[]={{Hand(-4.8,1.4,-1.),1.68,1.4},
         {Hand(-3.,-2.9,1.4),1.42,1.23},{Hand(.5,-4.2,2.2),1.12,1.12},{Hand(2.2,-3.9,1.8),.45,.50}};
-    Surface.Loft(Thumb,FingerUp,9,Skin);
+    Surface.Rounded(Thumb,FingerUp,11,Skin);
 }
 
-bool ClearLanding(UWorld& World,const USceneComponent& Ladder,FVector& Foot)
+FTransform NoScale(const USceneComponent& Component)
 {
-    const FTransform Frame=Ladder.GetComponentTransform();
-    Foot=Frame.TransformPositionNoScale({LandingX,0,0});
+    return FTransform(Component.GetComponentQuat(),Component.GetComponentLocation());
+}
+
+bool ClearLanding(UWorld& World,const ASailingYachtPawn& Yacht,const FTransform& Frame,double X,FVector& Foot,
+                  const UPrimitiveComponent* Rail,const UPrimitiveComponent* Deck=nullptr)
+{
+    Foot=Frame.TransformPositionNoScale({X,0,0});
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PierLadderLanding),true);
-    if (auto* Rails=Cast<UPrimitiveComponent>(&Ladder)) Query.AddIgnoredComponent(Rails);
+    Query.AddIgnoredComponent(Cast<UPrimitiveComponent>(Yacht.GetRootComponent()));
+    if (Rail) Query.AddIgnoredComponent(Rail);
     FHitResult Floor;
     if (!World.LineTraceSingleByChannel(Floor,Foot+FVector(0,0,24),Foot-FVector(0,0,24),ECC_Visibility,Query) ||
-        Floor.ImpactNormal.Z<.72 || FMath::Abs(Floor.ImpactPoint.Z-Foot.Z)>15.) return false;
+        Floor.ImpactNormal.Z<.72 || FMath::Abs(Floor.ImpactPoint.Z-Foot.Z)>17. ||
+        (Deck && Floor.GetComponent()!=Deck)) return false;
     Foot.Z=Floor.ImpactPoint.Z;
     const FVector Over=Foot+FVector(0,0,89.);
     return !World.SweepTestByChannel(Over-Frame.GetUnitAxis(EAxis::X)*112.,Over,FQuat::Identity,
@@ -129,18 +163,17 @@ bool ClearLanding(UWorld& World,const USceneComponent& Ladder,FVector& Foot)
 }
 }
 
-void ASailingMegaIsland::AddPierLadder(FVector EdgeM,FVector2D Inland,USceneComponent* Float)
+void ASailingMegaIsland::AddPierLadder(FVector EdgeM,FVector2D Inland)
 {
     auto* Ladder=NewObject<UProceduralMeshComponent>(this);
-    Ladder->SetMobility(Float ? EComponentMobility::Movable : EComponentMobility::Static);
+    Ladder->SetMobility(EComponentMobility::Static);
     Ladder->ComponentTags.Add(TEXT("PierLadder"));
     Ladder->SetCanEverAffectNavigation(false);
     Ladder->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
     Ladder->SetCollisionResponseToAllChannels(ECR_Ignore);
     Ladder->SetCollisionResponseToChannel(ECC_Pawn,ECR_Block);
     Ladder->SetCullDistance(30000.);
-    Ladder->SetupAttachment(Float ? Float : GetRootComponent());
-    Ladder->SetAbsolute(false,false,true);
+    Ladder->SetupAttachment(GetRootComponent());
     Ladder->SetWorldLocationAndRotation(Sailing::Meridian::At(EdgeM),FVector(Inland,0).Rotation());
     Ladder->SetMaterial(0,LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Coastal/Materials/M_MarineSteel")));
     Ladder->SetMaterial(1,LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Coastal/Materials/M_MarineRubber")));
@@ -155,7 +188,7 @@ void ASailingMegaIsland::AddPierLadder(FVector EdgeM,FVector2D Inland,USceneComp
         for (double Y : {-RailY,RailY})
         {
             TArray<FRing> Tube;
-            Tube.Add({{RailX,Y,-144},2.7,2.7});
+            Tube.Add({{RailX,Y,RailBottom},2.7,2.7});
             for (int32 I=0; I<=16; ++I)
             {
                 const double A=UE_PI*I/16.;
@@ -165,8 +198,13 @@ void ASailingMegaIsland::AddPierLadder(FVector EdgeM,FVector2D Inland,USceneComp
             Steel.Loft(Tube,FVector::RightVector,14);
             for (double Z : {43.,49.}) Markings.Rod({RailX,Y,Z},{RailX,Y,Z+3.4},2.86,FVector::RightVector);
             Steel.Rod({RailX+2.*Bend,Y,0},{RailX+2.*Bend,Y,2.1},6.,FVector::RightVector);
+            for (double Z : {-310.,-215.,-119.,-37.})
+            {
+                Steel.Rod({RailX,Y,Z},{.1,Y,Z},2.2,FVector::UpVector);
+                Steel.Rod({-2.2,Y,Z},{.4,Y,Z},5.35,FVector::UpVector);
+            }
         }
-        for (double Z=-135.;Z<0.;Z+=30.)
+        for (double Z=RailBottom+12.;Z<0.;Z+=RungSpace)
         {
             Steel.Rod({RailX,-RailY,Z},{RailX,RailY,Z},2.2,FVector::ForwardVector);
             const FRing Tread[]={{{RailX,-24,Z},4.2,2.2},{{RailX,24,Z},4.2,2.2}};
@@ -189,7 +227,7 @@ USceneComponent* ASailingMegaIsland::NearbyPierLadder(const USailingExplorer& Ex
     for (const auto& Ladder : PierLadders)
     {
         const FVector P=Ladder->GetComponentTransform().InverseTransformPositionNoScale(Eye);
-        if (P.X>-5. || P.X< -213. || FMath::Abs(P.Y)>115. || P.Z< -133. || P.Z>110.) continue;
+        if (P.X>-5. || P.X< -213. || FMath::Abs(P.Y)>104. || P.Z<RailBottom+33. || P.Z>110.) continue;
         const double Distance=P.SizeSquared2D();
         if (Distance<Nearest) { Choice=Ladder;Nearest=Distance; }
     }
@@ -198,25 +236,20 @@ USceneComponent* ASailingMegaIsland::NearbyPierLadder(const USailingExplorer& Ex
 
 void USailingExplorer::FoldClimbingArms()
 {
-    ClimbingLadder.Reset();
+    ClimbSupport.Reset();
     if (ClimbingArms) ClimbingArms->SetVisibility(false);
 }
 
-bool USailingExplorer::StartPierClimb(const ASailingYachtPawn& Yacht,USceneComponent& Ladder)
+void USailingExplorer::BeginPierMotion(USceneComponent& Support,const FTransform& Frame,double Duration,ESkipperMode Mode)
 {
-    if (State!=ESkipperMode::Swim) return false;
-    FVector Foot;
-    if (!ClearLanding(*GetWorld(),Ladder,Foot)) return false;
-    const FTransform Frame=Ladder.GetComponentTransform();
     ClimbStartEye=Frame.InverseTransformPositionNoScale(GetComponentLocation());
-    const FVector Mount=Frame.TransformPositionNoScale({-63.,0.,ClimbStartEye.Z});
-    FCollisionQueryParams Query(SCENE_QUERY_STAT(PierLadderApproach),true);
-    if (GetWorld()->SweepTestByChannel(GetComponentLocation(),Mount,FQuat::Identity,ECC_Pawn,
-        FCollisionShape::MakeSphere(17.),Query)) return false;
     ClimbStartView=GetComponentRotation();
-    ClimbingLadder=&Ladder;
+    ClimbSupport=&Support;
+    ClimbAnchor=Frame.GetRelativeTransform(NoScale(Support));
     ClimbTime=0.;
+    ClimbDuration=Duration;
     bClimbReturning=false;
+    PendingImpact=EntryGlide=WaterHopTime=0.;
     Velocity=FVector::ZeroVector;
     ClearInput();
     if (!ClimbingArms)
@@ -226,60 +259,82 @@ bool USailingExplorer::StartPierClimb(const ASailingYachtPawn& Yacht,USceneCompo
         ClimbingArms->SetCanEverAffectNavigation(false);
         ClimbingArms->SetVisibleInRayTracing(false);
         ClimbingArms->ComponentTags.Add(TEXT("ClimbingHands"));
-        ClimbingArms->SetMaterial(0,LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Coastal/Materials/M_AircraftPaint")));
+        ClimbingArms->SetMaterial(0,ClimbHandsMaterial);
         ClimbingArms->RegisterComponent();
     }
     ClimbingArms->SetVisibility(true);
-    State=ESkipperMode::PierLadder;
+    State=Mode;
+}
+
+bool USailingExplorer::StartPierClimb(const ASailingYachtPawn& Yacht,USceneComponent& Ladder)
+{
+    if (State!=ESkipperMode::Swim) return false;
+    const FTransform Frame=NoScale(Ladder);
+    FVector Foot;
+    if (!ClearLanding(*GetWorld(),Yacht,Frame,LadderLandingX,Foot,Cast<UPrimitiveComponent>(&Ladder))) return false;
+    const FVector Eye=GetComponentLocation();
+    const double LocalZ=Frame.InverseTransformPositionNoScale(Eye).Z;
+    const FVector Mount=Frame.TransformPositionNoScale({-63.,0.,LocalZ});
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PierLadderApproach),true);
+    Query.AddIgnoredComponent(Cast<UPrimitiveComponent>(Yacht.GetRootComponent()));
+    if (GetWorld()->SweepTestByChannel(Eye,Mount,FQuat::Identity,ECC_Pawn,FCollisionShape::MakeSphere(17.),Query)) return false;
+    BeginPierMotion(Ladder,Frame,FMath::Clamp(2.4-LocalZ/136.,3.1,5.25),ESkipperMode::PierLadder);
     StepPierClimb(Yacht,0.);
     return true;
 }
 
 void USailingExplorer::StepPierClimb(const ASailingYachtPawn& Yacht,float Dt)
 {
-    auto* Ladder=ClimbingLadder.Get();
+    auto* Ladder=ClimbSupport.Get();
     if (!Ladder)
     {
         FoldClimbingArms();
         EnterWater(Yacht,GetComponentLocation(),FVector::ZeroVector,0.);
         return;
     }
-    const FTransform Frame(Ladder->GetComponentQuat(),Ladder->GetComponentLocation());
+    const FTransform Frame=NoScale(*Ladder);
+    const auto* Rail=Cast<UPrimitiveComponent>(Ladder);
     const double Before=ClimbTime/ClimbDuration;
     FVector Foot;
-    if (Before>=.69 && !bClimbReturning && !ClearLanding(*GetWorld(),*Ladder,Foot)) bClimbReturning=true;
+    if (Before>=.70 && !bClimbReturning && !ClearLanding(*GetWorld(),Yacht,Frame,LadderLandingX,Foot,Rail))
+        bClimbReturning=true;
     ClimbTime=FMath::Max(0.,ClimbTime+(bClimbReturning ? -Dt : Dt));
     const double T=FMath::Min(1.,ClimbTime/ClimbDuration);
-    const double Mount=FMath::SmoothStep(0.,.20,T),Over=FMath::SmoothStep(.71,.98,T);
-    const double Pull=FMath::SmoothStep(.15,.34,T)+FMath::SmoothStep(.34,.54,T)+FMath::SmoothStep(.54,.77,T);
-    const double Sway=FMath::Sin((T-.13)*6.*UE_PI)*(Mount*(1.-Over));
-    const FVector Local=FMath::Lerp(ClimbStartEye,FVector(-63.+(LandingX+63.)*Over,2.15*Sway,
-        12.+54.*Pull-12.*Over),Mount);
-    const double ViewPitch=-15.-24.*FMath::SmoothStep(.22,.74,T)+33.*Over;
+    const double Mount=FMath::SmoothStep(0.,.17,T),Over=FMath::SmoothStep(.735,.985,T);
+    const double InitialGrip=FMath::Clamp(ClimbStartEye.Z+11.,RailBottom+21.,CrownZ-45.);
+    const int32 Pulls=FMath::Clamp(FMath::CeilToInt((CrownZ-InitialGrip)/RungSpace),4,13);
+    const double Progress=FMath::Clamp((T-.10)/.655,0.,1.)*Pulls;
+    const double Rung=FMath::FloorToDouble(Progress);
+    const double Lift=(Rung+FMath::SmoothStep(.075,.88,Progress-Rung))/Pulls;
+    const double Sway=FMath::Sin(Progress*UE_PI)*(Mount*(1.-Over));
+    const FVector Local(FMath::Lerp(FMath::Lerp(ClimbStartEye.X,-62.,Mount),LadderLandingX,Over),
+        ClimbStartEye.Y*(1.-Mount)+2.6*Sway,FMath::Lerp(ClimbStartEye.Z,139.,Lift)+(StandingEye-139.)*Over);
+    const double ViewPitch=13.-42.*FMath::SmoothStep(.44,.77,T)+19.*Over;
     const FRotator Pose(FMath::Lerp(ClimbStartView.Pitch,ViewPitch,Mount),
         ClimbStartView.Yaw+Mount*FMath::FindDeltaAngleDegrees(double(ClimbStartView.Yaw),Frame.Rotator().Yaw),
-        FMath::Lerp(ClimbStartView.Roll,1.15*Sway,Mount));
+        FMath::Lerp(ClimbStartView.Roll,1.8*Sway,Mount));
     SetWorldLocationAndRotation(Frame.TransformPosition(Local),Pose);
     Yaw=Pose.Yaw; Pitch=Pose.Pitch;
     Depth=FMath::Max(0.,Yacht.RenderedSurfaceHeightM(FVector2D(GetComponentLocation())*.01)-GetComponentLocation().Z*.01);
     FSurface Arms;
     for (int32 Side : {-1,1})
     {
-        const double Delay=Side>0 ? .075 : 0.;
-        const double Angle=UE_HALF_PI*FMath::SmoothStep(.50+Delay,.65+Delay,T)*(1.-Over);
-        DrawArm(Arms,Local,Grip(T,Side,Local),Side,FMath::SmoothStep(.06,.22,T)*(1.-Over),Angle);
+        const double Delay=Side>0 ? .038 : 0.;
+        const double Angle=UE_HALF_PI*FMath::SmoothStep(.68+Delay,.81+Delay,T)*(1.-Over);
+        DrawArm(Arms,Local,RailGrip(T,Side,Local,InitialGrip,Pulls),Side,
+            FMath::SmoothStep(.06+Delay,.16+Delay,T)*(1.-Over),Angle);
     }
     ClimbingArms->SetWorldTransform(Frame);
     Arms.Apply(*ClimbingArms,0);
     if (auto* City=Yacht.Meridian())
     {
         auto* Audio=City->IslandAudio();
-        if (Before<.12 && T>=.12) Audio->Event(TEXT("Move_SwimStroke"),Frame.TransformPosition({-54.,0.,-40.}),.25f);
-        for (int32 I=0; I<3; ++I)
+        if (Before<.10 && T>=.10) Audio->Event(TEXT("Move_SwimStroke"),Frame.TransformPosition({-54.,0.,ClimbStartEye.Z-43.}),.27f);
+        for (int32 I=0; I<Pulls; ++I)
         {
-            const double Beat=.25+I*.20;
+            const double Beat=.17+.56*(I+.27)/Pulls;
             if (Before<Beat && T>=Beat)
-                Audio->Event(TEXT("Step_Metal"),Frame.TransformPosition({RailX,I%2 ? 12. : -12.,-75.+30.*I}),.23f+.04f*I);
+                Audio->Event(TEXT("Step_Metal"),Frame.TransformPosition({RailX,I%2 ? 12. : -12.,InitialGrip-89.+RungSpace*I}),.26f);
         }
     }
     if (bClimbReturning && T<=0.)
@@ -289,10 +344,125 @@ void USailingExplorer::StepPierClimb(const ASailingYachtPawn& Yacht,float Dt)
         return;
     }
     if (T<1.) return;
-    if (!ClearLanding(*GetWorld(),*Ladder,Foot)) { bClimbReturning=true;return; }
+    if (!ClearLanding(*GetWorld(),Yacht,Frame,LadderLandingX,Foot,Rail)) { bClimbReturning=true;return; }
     FoldClimbingArms();
     State=ESkipperMode::Shore;
     StandAt(Foot,FVector::ZeroVector);
     SetWorldLocation(Foot+FVector(0.,0.,EyeHeightCm));
-    if (auto* City=Yacht.Meridian()) City->IslandAudio()->Event(TEXT("Step_WoodPier"),Foot,.34f);
+    if (auto* City=Yacht.Meridian()) City->IslandAudio()->Event(TEXT("Step_Asphalt"),Foot,.37f);
+}
+
+bool USailingExplorer::TryPierMantle(const ASailingYachtPawn& Yacht)
+{
+    const FVector Eye=GetComponentLocation();
+    const double Water=100.*Yacht.RenderedSurfaceHeightM(FVector2D(Eye)*.01);
+    if (Eye.Z<Water-19.) return false;
+    const FVector Looking=FRotator(0,Yaw,0).Vector();
+    const FVector Forward=Movement.X>.15 ? MoveDirection().GetSafeNormal2D() : Looking;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(WoodenPierEdge),true);
+    Query.AddIgnoredComponent(Cast<UPrimitiveComponent>(Yacht.GetRootComponent()));
+    for (double Height : {26.,49.,73.,94.})
+    {
+        const FVector From(Eye.X,Eye.Y,Water+Height);
+        FHitResult Ledge;
+        if (!GetWorld()->LineTraceSingleByChannel(Ledge,From,From+Forward*128.,ECC_Visibility,Query)) continue;
+        auto* Deck=Ledge.GetComponent();
+        if (!Deck || !Deck->ComponentHasTag(TEXT("ClimbablePierDeck")) || FMath::Abs(Ledge.ImpactNormal.Z)>.42) continue;
+        const FVector Inland=-Ledge.ImpactNormal.GetSafeNormal2D();
+        if (FVector::DotProduct(Looking,Inland)<.53 || FVector::DotProduct(Forward,Inland)<.47) continue;
+        const FVector Probe=Ledge.ImpactPoint+Inland*MantleLandingX;
+        FHitResult Top;
+        if (!GetWorld()->LineTraceSingleByChannel(Top,FVector(Probe.X,Probe.Y,Water+122.),
+            FVector(Probe.X,Probe.Y,Water-9.),ECC_Visibility,Query) || Top.GetComponent()!=Deck ||
+            Top.ImpactNormal.Z<.78 || Top.ImpactPoint.Z<Water+4. ||
+            (Top.Item!=INDEX_NONE && Ledge.Item!=INDEX_NONE && Top.Item!=Ledge.Item)) continue;
+        const FTransform Frame(Inland.Rotation(),FVector(Ledge.ImpactPoint.X,Ledge.ImpactPoint.Y,Top.ImpactPoint.Z));
+        FVector Foot;
+        if (!ClearLanding(*GetWorld(),Yacht,Frame,MantleLandingX,Foot,nullptr,Deck)) continue;
+        const FVector Entry=Frame.TransformPosition({-43.,0.,FMath::Max(Eye.Z-Top.ImpactPoint.Z,22.)});
+        if (GetWorld()->SweepTestByChannel(Eye,Entry,FQuat::Identity,ECC_Pawn,FCollisionShape::MakeSphere(15.),Query)) continue;
+        BeginPierMotion(*Deck,Frame,FMath::Lerp(1.21,1.48,FMath::SmoothStep(32.,104.,Top.ImpactPoint.Z-Water)),
+            ESkipperMode::PierMantle);
+        StepPierMantle(Yacht,0.);
+        return true;
+    }
+    return false;
+}
+
+void USailingExplorer::StepPierMantle(const ASailingYachtPawn& Yacht,float Dt)
+{
+    const auto* Deck=Cast<UPrimitiveComponent>(ClimbSupport.Get());
+    if (!Deck)
+    {
+        FoldClimbingArms();
+        EnterWater(Yacht,GetComponentLocation(),FVector::ZeroVector,0.);
+        return;
+    }
+    const FTransform Frame=ClimbAnchor*NoScale(*Deck);
+    const double Before=ClimbTime/ClimbDuration;
+    FVector Foot;
+    if (Before>.43 && !bClimbReturning && !ClearLanding(*GetWorld(),Yacht,Frame,MantleLandingX,Foot,nullptr,Deck))
+        bClimbReturning=true;
+    ClimbTime=FMath::Max(0.,ClimbTime+(bClimbReturning ? -Dt : Dt));
+    const double T=FMath::Min(1.,ClimbTime/ClimbDuration);
+    const double Reach=FMath::SmoothStep(0.,.22,T), Pull=FMath::SmoothStep(.15,.59,T);
+    const double Across=FMath::SmoothStep(.38,.88,T), Stand=FMath::SmoothStep(.68,1.,T);
+    const double Brace=FMath::SmoothStep(.12,.33,T)-FMath::SmoothStep(.46,.75,T);
+    const FVector Local(FMath::Lerp(FMath::Lerp(ClimbStartEye.X,-43.,Reach),MantleLandingX,Across),
+        ClimbStartEye.Y*(1.-Reach)-3.6*Brace,FMath::Lerp(ClimbStartEye.Z,103.,Pull)+(StandingEye-103.)*Stand);
+    const double Tilt=FMath::SmoothStep(.20,.58,T)-FMath::SmoothStep(.67,.99,T);
+    const double PitchUp=FMath::SmoothStep(.0,.19,T)-FMath::SmoothStep(.21,.40,T);
+    const FRotator Pose(FMath::Lerp(ClimbStartView.Pitch,-7.,Reach)+16.*PitchUp-31.*Tilt,
+        ClimbStartView.Yaw+Reach*FMath::FindDeltaAngleDegrees(double(ClimbStartView.Yaw),Frame.Rotator().Yaw),
+        ClimbStartView.Roll*(1.-Reach)-4.6*Brace+1.4*(FMath::SmoothStep(.49,.66,T)-Stand));
+    const FVector NextEye=Frame.TransformPosition(Local);
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PierMantleEye),true);
+    Query.AddIgnoredComponent(Cast<UPrimitiveComponent>(Yacht.GetRootComponent()));
+    if (!bClimbReturning && Dt>0. && GetWorld()->SweepTestByChannel(GetComponentLocation(),NextEye,FQuat::Identity,
+        ECC_Pawn,FCollisionShape::MakeSphere(14.),Query))
+    {
+        ClimbTime=Before*ClimbDuration;
+        bClimbReturning=true;
+        return;
+    }
+    SetWorldLocationAndRotation(NextEye,Pose);
+    Yaw=Pose.Yaw; Pitch=Pose.Pitch;
+    Depth=FMath::Max(0.,Yacht.RenderedSurfaceHeightM(FVector2D(NextEye)*.01)-NextEye.Z*.01);
+    FSurface Arms;
+    for (int32 Side : {-1,1})
+    {
+        const double Delay=Side>0 ? .088 : 0.;
+        const double Contact=FMath::SmoothStep(.015+Delay,.20+Delay,T);
+        const double Transfer=FMath::SmoothStep(.45+Delay,.66+Delay,T);
+        const double Release=FMath::SmoothStep(.63+Delay,.91+Delay,T);
+        const FVector ReachFrom=Local+FVector(20.,Side*26.,-47.);
+        const FVector Palm(3.+(Side>0 ? 27. : 10.)*Transfer,Side*26.,2.7+2.4*Transfer);
+        const FVector Recover=Local+FVector(5.,Side*30.,-81.);
+        DrawArm(Arms,Local,FMath::Lerp(FMath::Lerp(ReachFrom,Palm,Contact),Recover,Release),Side,
+            Contact*(1.-Transfer),.17*(1.-Contact)-.14*Release,true);
+    }
+    ClimbingArms->SetWorldTransform(Frame);
+    Arms.Apply(*ClimbingArms,0);
+    if (auto* City=Yacht.Meridian())
+    {
+        auto* Audio=City->IslandAudio();
+        if (Before<.08 && T>=.08) Audio->Event(TEXT("Move_SwimStroke"),Frame.TransformPosition({-52.,0.,-37.}),.36f);
+        if (Before<.23 && T>=.23) Audio->Event(TEXT("Step_WoodPier"),Frame.TransformPosition({4.,-26.,0.}),.23f);
+        if (Before<.72 && T>=.72) Audio->Event(TEXT("Step_WoodPier"),Frame.TransformPosition({51.,13.,0.}),.43f);
+    }
+    if (bClimbReturning)
+    {
+        if (T<=0.)
+        {
+            FoldClimbingArms();
+            EnterWater(Yacht,GetComponentLocation(),FVector::ZeroVector,0.);
+        }
+        return;
+    }
+    if (T<1.) return;
+    if (!ClearLanding(*GetWorld(),Yacht,Frame,MantleLandingX,Foot,nullptr,Deck)) { bClimbReturning=true; return; }
+    FoldClimbingArms();
+    State=ESkipperMode::Shore;
+    StandAt(Foot,FVector::ZeroVector);
+    SetWorldLocationAndRotation(Foot+FVector(0.,0.,EyeHeightCm),FRotator(Pitch,Yaw,0.));
 }

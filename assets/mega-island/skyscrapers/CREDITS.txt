@@ -15,3 +15,19 @@ Credit lines for Skyscrapers (CC BY 4.0). Copy the lines for the models you use.
 
 If you use the whole pack, one line is enough:
 "Skyscrapers" by vinish.dev (https://vinish.dev/free-3d-models/skyscrapers/), CC BY 4.0
+
+Meridian's supplied models
+
+london-tower.glb is "[FREE] London Skyscraper" by 99.Miles (https://sketchfab.com/99.Miles), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Original at https://sketchfab.com/3d-models/free-london-skyscraper-52b73f6ea18a440cb42734840d5edc72.
+art-deco-tower.glb, modern-office-tower.glb and setback-tower.glb are the supplied art-deco-skyscraper.glb, modern-office-skyscraper.glb and skyscraper.glb.
+meridian-plaza-tower.glb preserves the buildings from the supplied Untitled.glb with simplified trim and shared exterior finishes.
+
+Additional models are fitted to city lots with adapted Unreal finishes.
+singapore-tower.glb Singapore Office Skyscraper [FREE] by 99.Miles. [Model](https://sketchfab.com/3d-models/singapore-office-skyscraper-free-2305f0fe03ba44229a1f768dcb48bd8f) · [Author](https://sketchfab.com/99.Miles) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+shard-tower.glb The Shard by Ishan.bs2015 (2). [Model](https://sketchfab.com/3d-models/the-shard-81642538135941eea02c8c9d30a925a3) · [Author](https://sketchfab.com/tarit.bs) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+cityscape-tower.glb Futuristic Cityscape with Towering Skyscraper by Inditrion Dradnon. [Model](https://sketchfab.com/3d-models/futuristic-cityscape-with-towering-skyscraper-95fa157aa7604b3fbab667ec6e3be1cd) · [Author](https://sketchfab.com/dradnon) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+exchange-office-tower.glb Modern Office tower by Jawws. [Model](https://sketchfab.com/3d-models/modern-office-tower-7bb061bcf7bf4f1c8e3cb35e663a14a8) · [Author](https://sketchfab.com/JAwws) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+pinnacle-tower.glb Realistic Skyscraper 3D Model by 22milkcats. [Model](https://sketchfab.com/3d-models/realistic-skyscraper-3d-model-82fe5eb192f34788bf070c39fcb7a2f5) · [Author](https://sketchfab.com/22milkcats) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+glass-court-tower.glb Building Modern Glass by overfota1988. [Model](https://sketchfab.com/3d-models/building-modern-glass-1f79bf7c0d2c4d55b9958596543411a8) · [Author](https://sketchfab.com/overfota1988) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+studio-tower.glb Modern Building by Blender Studio. [Model](https://sketchfab.com/3d-models/modern-building-23bdeb7cb6914643a76b1840b4c88579) · [Author](https://sketchfab.com/Blend_GUY) · [Sketchfab Standard](https://sketchfab.com/licenses)
+glass-arc-tower.glb Glass Building (low poly) by mohamed ouartassi. [Model](https://sketchfab.com/3d-models/glass-building-low-poly-38cab01ee5ae4fbf8a35b0360d2998cf) · [Author](https://sketchfab.com/mohamedouartassi) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)

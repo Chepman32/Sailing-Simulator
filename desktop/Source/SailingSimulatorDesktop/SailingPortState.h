@@ -37,6 +37,7 @@ struct FSailingPortProgress
     UPROPERTY() int32 GallerySets=0;
     UPROPERTY() int32 ProjectStage=0;
     UPROPERTY() bool bPortDiscovered=false;
+    UPROPERTY() bool bWreckDiscovered=false;
     UPROPERTY() bool bSonar=false;
     UPROPERTY() bool bCaptain=false;
     UPROPERTY() bool bWorkboat=false;

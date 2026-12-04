@@ -71,7 +71,17 @@ STREETS = {"Asphalt": "clean_asphalt", "Paving": "concrete_pavement_03", "Timber
 
 CITY = by_slot([(CONCRETE, "Concrete"), (Finish("brushed_concrete", .36,.46,.35), "Apron"),
                 (PLASTER, "Coral Blue White Yellow Olive"),
-                (STEEL, "Rail"), (GLASS, "Window"), (Finish("wood_charcoal", .71,.63,.40,19), "BrazierCoals")])
+                (STEEL, "Rail"), (Finish("wood_charcoal", .71,.63,.40,19), "BrazierCoals")])
+
+BUILDING_FINISHES = {
+    "apartment_0": "roughness_glass",
+    "townhall_3": "paint",
+    "townhall_16": "roughness_glass",
+    "warehouse_2": "glass",
+    "warehouse_8": "paint",
+    "warehouse_10": "paint",
+    "warehouse_11": "glass",
+}
 
 # Material splits are sorted by source name by Blender. The one unused duplicate
 # of a finish can remain in an older FBX slot after reimport.
@@ -111,6 +121,8 @@ def finish_for(folder, name):
     if folder == "/Game/Materials":
         return TRIAL.get(name)
     if folder != "/Game/MegaIsland/Materials":
+        return None
+    if name in BUILDING_FINISHES:
         return None
     model, _, index = name.rpartition("_")
     if model in MODEL_PARTS and index.isdigit():

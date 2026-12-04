@@ -27,35 +27,6 @@ FTransform MeshPlacement(const FBox& Bounds,const FTransform& Target)
     return FTransform(Target.GetRotation(),Target.GetLocation()-Target.GetRotation().RotateVector(Bottom*Scale),Scale);
 }
 
-struct FRoadStrip
-{
-    TArray<FVector> Vertices;
-    TArray<FVector2D> UV;
-    TArray<int32> Indices;
-
-    void Add(const FRoad& Road, double Left, double Right, double Lift, int32 First=0, int32 Last=INDEX_NONE)
-    {
-        const int32 Start=Vertices.Num();
-        const int32 End=Last==INDEX_NONE ? Road.Count-1 : Last;
-        double Along=0;
-        for (int32 I=First; I<=End; ++I)
-        {
-            const FVector P=Road.Points[I];
-            const FVector Pre=Road.Points[I>0 ? I-1 : Road.bLoop ? Road.Count-2 : 0];
-            const FVector Post=Road.Points[I<Road.Count-1 ? I+1 : Road.bLoop ? 1 : I];
-            const FVector Out=FVector::CrossProduct(FVector::UpVector,(Post-Pre).GetSafeNormal2D());
-            if (I>First) Along+=FVector::Dist(P,Pre);
-            Vertices.Add((P+Out*Left+FVector(0,0,Lift))*100.);
-            Vertices.Add((P+Out*Right+FVector(0,0,Lift))*100.);
-            UV.Emplace(Left,Along); UV.Emplace(Right,Along);
-            if (I>First)
-            {
-                const int32 N=Start+2*(I-First);
-                Indices.Append({N-2,N-1,N,N-1,N+1,N});
-            }
-        }
-    }
-};
 }
 
 ASailingMegaIsland::ASailingMegaIsland()
@@ -86,7 +57,8 @@ UMaterialInterface* ASailingMegaIsland::Finish(FName Name)
     const FString Key=Name.ToString();
     auto* Material=LoadObject<UMaterialInterface>(nullptr,*FString::Printf(TEXT("/Game/MegaIsland/Materials/M_%s"),*Key));
     const bool bLamp=Key.StartsWith(TEXT("Light"));
-    if (Material && (bLamp || Name==TEXT("Asphalt") || Name==TEXT("Paving")))
+    if (Material && (bLamp || Name==TEXT("Asphalt") || Name==TEXT("Paving") ||
+                     Name==TEXT("Roadway") || Name==TEXT("Sidewalk")))
     {
         auto* Dynamic=UMaterialInstanceDynamic::Create(Material,this);
         (bLamp ? LightSurfaces : WetSurfaces).Add(Dynamic);
@@ -96,9 +68,11 @@ UMaterialInterface* ASailingMegaIsland::Finish(FName Name)
     return Material;
 }
 
-UHierarchicalInstancedStaticMeshComponent* ASailingMegaIsland::Batch(FName Name, FName Material, bool bSolid, int32 DrawDistance, bool bExplorerObstacle)
+UHierarchicalInstancedStaticMeshComponent* ASailingMegaIsland::Batch(FName Name, FName Material, bool bSolid, int32 DrawDistance,
+    bool bExplorerObstacle,FName Tag)
 {
-    const FName Key(*FString::Printf(TEXT("%s_%s_%d_%d"),*Name.ToString(),*Material.ToString(),bSolid ? 2 : int32(bExplorerObstacle),DrawDistance));
+    const FName Key(*FString::Printf(TEXT("%s_%s_%d_%d_%s"),*Name.ToString(),*Material.ToString(),
+        bSolid ? 2 : int32(bExplorerObstacle),DrawDistance,*Tag.ToString()));
     if (const auto* Existing=Batches.Find(Key)) return Existing->Get();
     UStaticMesh* Mesh=Asset(Name);
     if (!Mesh) return nullptr;
@@ -107,9 +81,11 @@ UHierarchicalInstancedStaticMeshComponent* ASailingMegaIsland::Batch(FName Name,
     Instances->SetMobility(EComponentMobility::Static);
     Instances->bAutoRebuildTreeOnInstanceChanges=false;
     Instances->SetStaticMesh(Mesh);
+    if (!Tag.IsNone()) Instances->ComponentTags.Add(Tag);
     const FString AssetName=Name.ToString();
     if (AssetName.StartsWith(TEXT("Sky_")) || AssetName.StartsWith(TEXT("Bay_")) ||
-        Material.ToString().StartsWith(TEXT("sky_"))) SkylineShells.Add(Instances);
+        Name==TEXT("Apartment") || Name==TEXT("TownHall") || Name==TEXT("Warehouse") ||
+        Material==TEXT("Window") || Material.ToString().StartsWith(TEXT("sky_"))) SkylineShells.Add(Instances);
     if (auto* Surface=Finish(Material)) Instances->SetMaterial(0,Surface);
     if (bExplorerObstacle && !bSolid) Sailing::SetExplorerObstacle(*Instances);
     else Instances->SetCollisionProfileName(bSolid ? TEXT("BlockAll") : TEXT("NoCollision"));
@@ -130,9 +106,9 @@ void ASailingMegaIsland::Box(FName Material, FVector Center, FVector Size, bool 
         B->AddInstance(FTransform(FRotator(0,Yaw,0),Center*100.,Size));
 }
 
-void ASailingMegaIsland::Bar(FName Material, FVector A, FVector B, double Width, double Height, bool bSolid)
+void ASailingMegaIsland::Bar(FName Material, FVector A, FVector B, double Width, double Height, bool bSolid,FName Tag)
 {
-    if (auto* Mesh=Batch(TEXT("Cube"),Material,bSolid,0))
+    if (auto* Mesh=Batch(TEXT("Cube"),Material,bSolid,0,false,Tag))
         Mesh->AddInstance(FTransform((B-A).Rotation(),(A+B)*50.,{FVector::Dist(A,B),Width,Height}));
 }
 
@@ -437,98 +413,6 @@ void ASailingMegaIsland::ExtendWaterfront(int32 Stage)
     for (const auto& Entry : Batches) Entry.Value->BuildTreeIfOutdated(false,true);
 }
 
-void ASailingMegaIsland::BuildRoads()
-{
-    FRoadStrip Asphalt, Paving, Trail, Lane, Edge;
-    for (const auto& Road : Roads)
-    {
-        const double W=Road.Width*.5;
-        if (Road.bWalk)
-        {
-            Trail.Add(Road,-W,W,.08);
-            continue;
-        }
-        Asphalt.Add(Road,-W,W,.06);
-        Paving.Add(Road,-W-2.4,-W,.19);
-        Paving.Add(Road,W,W+2.4,.19);
-        Edge.Add(Road,-W+.21,-W+.30,.085);
-        Edge.Add(Road,W-.30,W-.21,.085);
-        for (int32 I=0; I<Road.Count-1; I+=2)
-        {
-            Lane.Add(Road,-.052,.052,.094,I,I+1);
-            if (W>4.)
-            {
-                Lane.Add(Road,-3.61,-3.51,.092,I,I+1);
-                Lane.Add(Road,3.51,3.61,.092,I,I+1);
-            }
-        }
-    }
-    const auto Add=[&](const FRoadStrip& Strip, const TCHAR* Material, bool bSolid) {
-        auto* Mesh=NewObject<UProceduralMeshComponent>(this);
-        Mesh->SetupAttachment(GetRootComponent());
-        Mesh->SetMobility(EComponentMobility::Static);
-        Mesh->SetCollisionProfileName(bSolid ? TEXT("BlockAll") : TEXT("NoCollision"));
-        if (FCString::Strcmp(Material,TEXT("Apron"))==0) Mesh->ComponentTags.Add(TEXT("MeridianEarth"));
-        // Decal-like paint lies on the pavement. Raised road surfaces cast onto the ground.
-        Mesh->SetCastShadow(bSolid);
-        Mesh->SetCanEverAffectNavigation(false);
-        TArray<FVector> Normals;
-        Normals.Init(FVector::UpVector,Strip.Vertices.Num());
-        Mesh->CreateMeshSection_LinearColor(0,Strip.Vertices,Strip.Indices,Normals,Strip.UV,{}, {}, bSolid);
-        Mesh->SetMaterial(0,Finish(Material));
-        Mesh->RegisterComponent();
-    };
-    Add(Asphalt,TEXT("Asphalt"),true); Add(Paving,TEXT("Paving"),true); Add(Trail,TEXT("Concrete"),true);
-    Add(Lane,TEXT("Yellow"),false); Add(Edge,TEXT("White"),false);
-    FRoadStrip Gravel;
-    constexpr int32 Across=48;
-    for (int32 Row=0; Row<=12; ++Row)
-        for (int32 Col=0; Col<Across; ++Col)
-        {
-            const FVector2D P(-95.+Col*4.,-351.+Row*4.);
-            Gravel.Vertices.Add(FVector(P,Grade(P)+.055)*100.);
-            Gravel.UV.Add(P/2.25);
-            if (Row && Col)
-            {
-                const int32 I=Gravel.Vertices.Num()-1;
-                Gravel.Indices.Append({I-Across-1,I-1,I-Across,I-Across,I-1,I});
-            }
-        }
-    Add(Gravel,TEXT("Apron"),true);
-    for (const auto& Plaza : Plazas)
-        Box(TEXT("Paving"),FVector(Plaza.Center,Plaza.Height-.1),FVector(Plaza.Size,.20),true);
-    for (const FVector2D Center : BoulevardCrossings)
-    {
-        for (int32 Mark=-6; Mark<=6; ++Mark)
-        {
-            const FVector2D Stripe=Center+FVector2D(Mark*1.06,0.);
-            Box(TEXT("White"),FVector(Stripe,Grade(Stripe)+.21),{.48,2.7,.035},false,0,24000);
-        }
-        for (double Side : {-1.,1.})
-        {
-            const FVector2D Kerb=Center+FVector2D(Side*9.1,-Side*1.8);
-            const FVector Post(Kerb,Grade(Kerb));
-            Box(TEXT("Rail"),Post+FVector(0,0,1.69),{.13,.13,3.4});
-            Box(TEXT("Rail"),Post+FVector(0,0,3.15),{.42,.35,.8});
-            for (bool bWalk : {false,true})
-            {
-                auto* Lens=MovingMesh(TEXT("Cube"),bWalk ? TEXT("LightGreen") : TEXT("LightRed"),false);
-                if (Lens)
-                {
-                    Lens->SetRelativeLocation((Post+FVector(-Side*.22,-Side*.11,bWalk ? 3.0 : 3.33))*100.);
-                    Lens->SetRelativeScale3D({.105,.28,.21});
-                }
-                CrossingSignals.Add(Lens);
-            }
-        }
-    }
-    // Raised pedestrian connection above the service road.
-    Bar(TEXT("Concrete"),{348,-258,7.8},{381,-258,7.8},3.8,.28,true);
-    Bar(TEXT("Concrete"),{333,-282,3.9},{348,-258,7.8},3.8,.26,true);
-    Bar(TEXT("Concrete"),{381,-258,7.8},{389,-236,7.1},3.8,.26,true);
-    for (double Side : {-1.,1.}) Bar(TEXT("Rail"),{348,-258+Side*1.9,8.83},{381,-258+Side*1.9,8.83},.09,.10);
-}
-
 void ASailingMegaIsland::Waterfront()
 {
     Box(TEXT("Concrete"),{-258,QuayV+3.,-2.1},{248,6.,8.9},true);
@@ -539,11 +423,29 @@ void ASailingMegaIsland::Waterfront()
     {
         Bar(TEXT("Concrete"),FVector(Part.Start,-1.15),FVector(Part.End,-1.15),Part.Width,7.25,true);
         Bar(TEXT("Concrete"),FVector(Part.Start,2.55),FVector(Part.End,2.55),Part.Width*.60,.48,true);
+        const FVector2D Axis=(Part.End-Part.Start).GetSafeNormal();
+        const FVector2D Cross(-Axis.Y,Axis.X);
+        const double Length=FVector2D::Distance(Part.Start,Part.End);
+        const int32 Sections=FMath::CeilToInt(Length/7.4);
+        const double YawDeg=FVector(Axis,0.).Rotation().Yaw;
+        for (int32 Section=0; Section<Sections; ++Section)
+        {
+            const FVector2D P=FMath::Lerp(Part.Start,Part.End,(Section+.5)/Sections);
+            const double Bed=FMath::Min3(Grade(P),Grade(P+Cross*3.7),Grade(P-Cross*3.7));
+            const double Fill=-4.64-Bed;
+            if (Fill<.17) continue;
+            Box(TEXT("Concrete"),FVector(P,Bed+.5*Fill-.4),{Length/Sections+.05,7.38,Fill+.8},true,YawDeg);
+            for (double Side : {-1.,1.})
+            {
+                const FVector2D Stone=P+Cross*(Side*(3.5+.35*FMath::Sin(Section*2.4)));
+                Model(TEXT("Coastal_Boulder"),FVector(Stone,Bed-.35),
+                    {6.1,5.2,FMath::Min(Fill+.85,5.6)},YawDeg+Section*29.+Side*21.,false,58000);
+            }
+        }
         const double Yaw=(Part.End-Part.Start).GetSafeNormal().X;
         for (int32 I=1; I<17; ++I)
         {
             const FVector2D Point=FMath::Lerp(Part.Start,Part.End,double(I)/17.);
-            const FVector2D Axis=(Part.End-Part.Start).GetSafeNormal();
             const FVector2D Side(-Axis.Y,Axis.X);
             for (double S : {-1.,1.})
                 Model(TEXT("Coastal_Boulder"),FVector(Point+Side*S*2.7,-2.5),{4.3,4.2,4.1},I*27+Yaw*90,false,56000);
@@ -574,14 +476,15 @@ void ASailingMegaIsland::Waterfront()
         PontoonRamps.Add(Ramp);
         if (Float)
         {
+            Float->ComponentTags.Add(TEXT("ClimbablePierDeck"));
             Float->SetRelativeLocation(FVector(U,QuayV-FloatSetbackM,PontoonDeckM-.20)*100.);
-            Float->SetRelativeScale3D({19,2.9,.40});
-            for (double End : {-6.2,5.5})
-                AddPierLadder({U+End,QuayV-FloatSetbackM-1.45,PontoonDeckM},{0,1},Float);
+            Float->SetRelativeScale3D({19,PontoonWidthM,.40});
         }
+        for (double Along : {QuayLadderLeftM,QuayLadderRightM})
+            AddPierLadder({U+Along,QuayV,QuayZ},{0,1});
         for (double End : {-9.,9.})
         {
-            Box(TEXT("Rail"),{U+End,QuayV-FloatSetbackM,-2.8},{.36,.36,7.7},true);
+            Box(TEXT("Rail"),{U+End,QuayV-PontoonOuterSetbackM+.35,-2.8},{.36,.36,7.7},true);
             Model(TEXT("Bollard"),{U+End,QuayV+.60,QuayZ},{.28,.28,.71},0,false,28000);
         }
         Box(TEXT("Blue"),{U,QuayV+.3,QuayZ+.66},{3.2,.24,.8});
@@ -590,16 +493,14 @@ void ASailingMegaIsland::Waterfront()
         Box(TEXT("LightWarm"),{U,QuayV+.7,QuayZ+2.45},{.25,.25,.16});
         Box(TEXT("Rail"),{U,QuayV+.7,QuayZ+1.2},{.11,.11,2.4});
     }
-    for (double U : {-367.,-146.})
+    for (double U : {WestVisitorPierX,EastVisitorPierX})
     {
-        Box(TEXT("Timber"),{U,-331.,VisitorDeckM-.16},{4.5,58,.32},true);
+        Bar(TEXT("Timber"),{U,-360.,VisitorDeckM-.16},{U,-302.,VisitorDeckM-.16},VisitorPierWidthM,.32,true,TEXT("ClimbablePierDeck"));
         for (double Y : {-356.,-336.,-316.})
             Box(TEXT("Concrete"),{U,Y,(VisitorDeckM-6.8)*.5},{1,.95,VisitorDeckM+6.8},true);
-        for (double Y : {-353.,-331.,-309.})
-            AddPierLadder({U+2.25,Y,VisitorDeckM},{-1,0});
-        AddPierLadder({U-2.25,-309.,VisitorDeckM},{1,0});
-        Bar(TEXT("Timber"),{U,-302.6,VisitorDeckM-.09},{U,QuayV+2,2.29},3.2,.19,true);
+        Bar(TEXT("Timber"),{U,-302.6,VisitorDeckM-.09},{U,QuayV+2,2.29},4.8,.19,true);
     }
+    for (double X : {-86.,-20.,36.,85.}) AddPierLadder({X,-392.,3.20},{0,1});
     // Small shopfronts between the port office and the two waterfront towers.
     for (const FVector Lot : {FVector(-357,-265,3),FVector(-239,-264,4),FVector(-215,-265,2),FVector(-150,-264,3)})
     {
@@ -673,6 +574,7 @@ void ASailingMegaIsland::Districts()
         Model(TEXT("Stall"),Center,{4.5,3.5,3.0},I<4 ? 180 : 0,false,18000);
         Box(TEXT("Timber"),Center+FVector(0,0,.50),{3.9,1.8,1.1},true);
     }
+    LawnExclusions=Lots;
     Sign(TEXT("FISH MARKET"),{-178,-149,11.15},.72);
     for (int32 I=0; I<4; ++I)
         Model(TEXT("Scooter"),{-199.+I*1.35,-146.,9.03},{1.88,.70,1.12},16.,false,24000);
@@ -869,12 +771,19 @@ void ASailingMegaIsland::Building(const FBuilding& Site, int32 Index)
     else
     {
         Box(Cladding,Foot+FVector(0,0,H*.5),{W,D,H},true);
-        Box(TEXT("Brick"),Foot+FVector(0,0,H+.1),{W+1,D+1,.34});
+        Box(TEXT("sky_roof"),Foot+FVector(0,0,H+.10),{W+.65,D+.65,.30});
+        const double FloorH=H/Site.Floors;
         for (int32 F=0; F<Site.Floors; ++F)
         {
-            for (int32 I=0; I<5; ++I)
-                Box(TEXT("Window"),Foot+FVector(W*((I+.5)/5.-.5),-D*.5-.045,(F+.46)*H/Site.Floors),{W*.124,.11,1.4},false,0,47000);
-            if (F) Box(TEXT("White"),Foot+FVector(0,-D*.5-.41,F*H/Site.Floors),{W,.9,.23},false,0,47000);
+            const double PaneZ=(F+.54)*FloorH;
+            for (double Face : {-1.,1.})
+            {
+                Box(TEXT("Window"),Foot+FVector(0,Face*(D*.5+.04),PaneZ),{W*.84,.12,FloorH*.48});
+                Box(TEXT("Window"),Foot+FVector(Face*(W*.5+.04),0,PaneZ),{D*.78,.12,FloorH*.48},false,90.);
+                const double SillZ=PaneZ-FloorH*.24-.08;
+                Box(TEXT("sky_pearl"),Foot+FVector(0,Face*(D*.5+.13),SillZ),{W*.86,.31,.16});
+                Box(TEXT("sky_pearl"),Foot+FVector(Face*(W*.5+.13),0,SillZ),{D*.80,.31,.16},false,90.);
+            }
         }
     }
 }

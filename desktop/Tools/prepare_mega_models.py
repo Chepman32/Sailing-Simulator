@@ -12,7 +12,7 @@ import bpy
 from mathutils import Matrix
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from meridian_skyline import towers
+from meridian_skyline import SUPPLIED_FINISHES, towers
 
 DESKTOP = Path(__file__).resolve().parents[1]
 REPO = DESKTOP.parent
@@ -57,7 +57,7 @@ def fit_skyline_geometry(mesh, bounds, skyline_size):
     mesh.update()
     # Several untextured rail, cornice and roof faces ship with collinear
     # UVs. Give just these triangles an orthonormal tangent frame.
-    uv = mesh.uv_layers.active.data
+    uv = (mesh.uv_layers.active or mesh.uv_layers.new(name="Facade")).data
     for face in mesh.polygons:
         loops = list(face.loop_indices)
         a,b,c = (uv[i].uv.copy() for i in loops[:3])
@@ -105,24 +105,36 @@ def convert(name, source, skyline_size=None):
     size=struct.unpack_from("<I",raw,12)[0]
     gltf=json.loads(raw[20:20+size])
     binary=memoryview(raw)[28+size:]
-    materials={m.get("name"):m for m in gltf.get("materials",[])}
+    materials={m.get("name") or f"Material_{i}":m for i,m in enumerate(gltf.get("materials",[]))}
+    finishes = SUPPLIED_FINISHES.get(name)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.scene.unit_settings.system = "METRIC"
     bpy.ops.import_scene.gltf(filepath=str(source))
     rigs = [obj for obj in bpy.context.scene.objects if obj.type == "ARMATURE"]
     marina=name.startswith("Marina")
     meshes = [obj for obj in bpy.context.scene.objects if obj.type == "MESH" and (not marina or obj.data.polygons)]
+    if name == "Sky_London":
+        meshes = [obj for obj in meshes if all(m and m.name in finishes for m in obj.data.materials)
+                  and not obj.name.startswith(("Building_Facade.007", "Building_Facade.008"))]
     if not meshes or bool(rigs) != (name in PEOPLE):
         raise RuntimeError(f"Unexpected scene for {name}")
     model_data = {}
     images = {}
     appearances = {}
+    used = {material for mesh in meshes for material in mesh.data.materials} if finishes else None
     for i, material in enumerate(list(bpy.data.materials)):
+        if used is not None and material not in used:
+            continue
         original_name=material.name
         original=materials.get(original_name)
         if skyline_size and original is None:
+            if finishes:
+                raise RuntimeError(f"Missing source material for {name} / {original_name}")
             continue
         key = "Sky_" + material.name if skyline_size else f"{name}_{i}"
+        if finishes:
+            slot, finish = finishes[original_name]
+            key = f"{name}_{slot}"
         material.name = key
         bsdf = next((n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED"),None) if material.use_nodes else None
         if not bsdf:
@@ -134,6 +146,11 @@ def convert(name, source, skyline_size=None):
         if original:
             data.update(tint=pbr.get("baseColorFactor",[1.,1.,1.])[:3],
                         roughness=pbr.get("roughnessFactor",1.),metal=pbr.get("metallicFactor",1.))
+        if finishes:
+            data["finish"] = finish
+            orm = pbr.get("metallicRoughnessTexture", {})
+            occ = original.get("occlusionTexture", {})
+            data["packed_ao"] = bool(occ) and occ["index"] == orm.get("index")
         if marina and original:
             legacy=original.get("extensions",{}).get("KHR_materials_pbrSpecularGlossiness")
             if legacy:

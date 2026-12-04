@@ -140,6 +140,7 @@ export const meridianRussian: Record<string, string> = {
   "E   Climb onto the pontoon": "E   Взобраться на понтон",
   "E   Climb the pier ladder": "E   Подняться по лестнице на причал",
   "On the pier ladder": "На лестнице причала",
+  "Climbing onto the pier": "Подъём на пирс",
   "T   Enter the water   ·   E at a pier ladder": "T   Спуститься в воду   ·   E у лестницы причала",
   "Moor parallel below 1.3 kn   ·   T to swim to a pier ladder": "Для швартовки встаньте параллельно, до 1,3 узла   ·   T — в воду к лестнице",
   "E   Open door": "E   Открыть дверь",

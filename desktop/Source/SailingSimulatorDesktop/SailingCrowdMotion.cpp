@@ -1,9 +1,11 @@
 #include "SailingCrowdMotion.h"
 
 #include "Animation/AnimInstanceProxy.h"
+#include "Animation/AnimNodeSpaceConversions.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
 #include "AnimNodes/AnimNode_Slot.h"
+#include "BoneControllers/AnimNode_ModifyBone.h"
 
 namespace Sailing::Meridian
 {
@@ -56,13 +58,38 @@ namespace
 {
 class FMeridianPoseProxy final : public FAnimInstanceProxy
 {
-    // An unlinked slot evaluates the skeleton's local rest pose during blends.
-    // This native graph has no cooked AnimBlueprint node data.
     FAnimNode_Slot Body;
+    FAnimNode_ConvertLocalToComponentSpace ComponentPose;
+    FAnimNode_ModifyBone Neck, Forearm;
+    FAnimNode_ConvertComponentToLocalSpace Output;
 public:
-    explicit FMeridianPoseProxy(UAnimInstance* Instance) : FAnimInstanceProxy(Instance) {}
-    FAnimNode_Base* GetCustomRootNode() override { return &Body; }
-    void GetCustomNodes(TArray<FAnimNode_Base*>& Nodes) override { Nodes.Add(&Body); }
+    explicit FMeridianPoseProxy(UAnimInstance* Instance) : FAnimInstanceProxy(Instance)
+    {
+        ComponentPose.LocalPose.SetLinkNode(&Body);
+        Neck.ComponentPose.SetLinkNode(&ComponentPose);
+        Neck.BoneToModify.BoneName=TEXT("head");
+        Neck.RotationMode=BMM_Additive;
+        Neck.RotationSpace=BCS_ComponentSpace;
+        Forearm.ComponentPose.SetLinkNode(&Neck);
+        Forearm.BoneToModify.BoneName=TEXT("forearm_R");
+        Forearm.RotationMode=BMM_Additive;
+        Forearm.RotationSpace=BCS_ComponentSpace;
+        Output.ComponentPose.SetLinkNode(&Forearm);
+    }
+    void PreUpdate(UAnimInstance* Instance,float Dt) override
+    {
+        FAnimInstanceProxy::PreUpdate(Instance,Dt);
+        const auto& Motion=*CastChecked<USailingCrowdMotion>(Instance);
+        Neck.Rotation=Motion.HeadTurn();
+        Neck.Alpha=Neck.Rotation.IsNearlyZero(.05) ? 0.f : 1.f;
+        Forearm.Rotation=FRotator(0.,0.,-Motion.ArmLift());
+        Forearm.Alpha=FMath::Abs(Motion.ArmLift())>.05f ? 1.f : 0.f;
+    }
+    FAnimNode_Base* GetCustomRootNode() override { return &Output; }
+    void GetCustomNodes(TArray<FAnimNode_Base*>& Nodes) override
+    {
+        Nodes.Append({&Body,&ComponentPose,&Neck,&Forearm,&Output});
+    }
 };
 }
 
@@ -82,4 +109,10 @@ float USailingCrowdMotion::WalkPhase(const UAnimSequence& Clip) const
 {
     const float Cycle=Clip.GetPlayLength()/FMath::Max(.01f,Clip.RateScale);
     return Cycle>0.f ? FMath::Fmod(Montage_GetPosition(nullptr),Cycle)/Cycle : 0.f;
+}
+
+void USailingCrowdMotion::Attend(float Yaw,float Nod,float Gesture,float Dt)
+{
+    Head=FMath::RInterpTo(Head,FRotator(0.,Yaw,Nod),Dt,4.1f);
+    Hand=FMath::FInterpTo(Hand,Gesture,Dt,5.2f);
 }

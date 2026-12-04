@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sys
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
@@ -38,6 +39,9 @@ JACKET = {'hips': 'root.x', 'spine': 'spine_01.x', 'spine1': 'spine_02.x',
           'chest': 'spine_03.x', 'neck': 'neck.x', 'head': 'head.x'}
 RIGIFY = {'hips': 'DEF-spine', 'spine': 'DEF-spine.001', 'spine1': 'DEF-spine.002',
           'chest': 'DEF-spine.004', 'neck': 'DEF-spine.005', 'head': 'DEF-spine.006'}
+RIGIFY_DEFORM = {'pelvis':'hips', 'spine_01':'spine', 'spine_02':'spine',
+                 'spine_03':'spine1', 'spine_04':'chest', 'spine_05':'chest',
+                 'neck_01':'neck', 'neck_02':'neck', 'head':'head'}
 for side, prefix in (('L','Left'),('R','Right')):
     for target, mixamo, jacket, rigify in (
         ('shoulder','Shoulder','shoulder','shoulder'), ('upperarm','Arm','arm_stretch','upper_arm'),
@@ -49,15 +53,18 @@ for side, prefix in (('L','Left'),('R','Right')):
         MIXAMO[key]=prefix+mixamo
         JACKET[key]=f'{jacket}.{side.lower()}'
         RIGIFY[key]=f'DEF-{rigify}.{side}'
+    for source,target in (('clavicle','shoulder'),('upperarm','upperarm'),('lowerarm','forearm'),
+                          ('hand','hand'),('thigh','thigh'),('calf','calf'),('foot','foot'),('ball','toe')):
+        RIGIFY_DEFORM[f'{source}_{side.lower()}']=f'{target}_{side}'
 
 # Metres in the source scan's rest pose. Asymmetrical scans are fitted at each hinge.
 FITTED = {
     'Joe': [(0,.016,.944),(0,.02,1.036),(0,.027,1.145),(0,.034,1.269),(0,.035,1.422),(0,.013,1.508),
             (.054,.04,1.39),(.176,.026,1.386),(.305,.027,1.158),(.413,-.069,.941),
             (.084,.015,.889),(.105,.004,.5),(.113,.043,.098),(.131,-.101,.025)],
-    'Scan': [(-.025,.07,.998),(-.024,.085,1.086),(-.021,.097,1.2),(-.021,.105,1.336),(-.024,.078,1.526),(-.02,.038,1.635),
-             (.055,.112,1.481),(.171,.107,1.447),(.351,.041,1.245),(.535,-.038,1.132),
-             (.081,.059,.961),(.104,.016,.543),(.124,.027,.128),(.156,-.138,.039)],
+    'Scan': [(-.025,.07,1.159),(-.024,.085,1.285),(-.021,.097,1.40),(-.021,.105,1.58),(-.024,.078,1.779),(-.02,.038,1.864),
+             (.052,.112,1.75),(.188,.092,1.698),(.419,.03,1.515),(.622,-.051,1.33),
+             (.091,.059,1.102),(.111,.016,.730),(.124,.027,.414),(.156,-.138,.280)],
 }
 
 
@@ -119,17 +126,20 @@ def fitted_joints(role, objects, matrix):
             raise ValueError(f'{role} is missing joint {original}')
         points[key]=matrix@source.matrix_world@bone.head_local
         reverse[bone.name]=key
+    if role=='Rigify':
+        # The skin is weighted to the MetaHuman deform chains driven by Rigify.
+        for bone in source.data.bones:
+            name=bone.name.removeprefix('DEF-MB-').lower()
+            if name in RIGIFY_DEFORM and bone.name.startswith('DEF-MB-'):
+                reverse[bone.name]=RIGIFY_DEFORM[name]
+            elif name.startswith('facial_'):
+                reverse[bone.name]='neck' if 'neck' in name else 'head'
     remap={}
     for bone in source.data.bones:
         nearest=bone
         while nearest and nearest.name not in reverse:
             nearest=nearest.parent
         remap[bone.name]=reverse[nearest.name] if nearest else 'hips'
-    if role=='Rigify':
-        # The separate facial skin has many expression drivers. Follow its head.
-        for bone in source.data.bones:
-            if any(word in bone.name.lower() for word in ('face','brow','jaw','eye','cheek','lid','chin','teeth','tongue')):
-                remap[bone.name]='head'
     return points, remap
 
 
@@ -193,12 +203,13 @@ def reduce(obj, triangles):
 
 
 def transfer_weights(obj, rig, remap):
-    original = [remap.get(group.name,'hips') for group in obj.vertex_groups]
+    original = [remap.get(group.name) for group in obj.vertex_groups]
     weights = defaultdict(list)
     for vertex in obj.data.vertices:
         combined=defaultdict(float)
         for weight in vertex.groups:
-            combined[original[weight.group]] += weight.weight
+            if target := original[weight.group]:
+                combined[target] += weight.weight
         if combined:
             ranked=sorted(combined.items(),key=lambda p:-p[1])[:4]
         else:
@@ -211,6 +222,17 @@ def transfer_weights(obj, rig, remap):
     groups={name:obj.vertex_groups.new(name=name) for name in PARENTS if name!='root'}
     for (name,value), indices in weights.items():
         groups[name].add(indices,value,'REPLACE')
+
+
+def remove_invisible_shells(obj):
+    hidden={i for i,mat in enumerate(obj.data.materials)
+            if mat.name=='M_Hide' or 'EyeShell' in mat.name}
+    if hidden:
+        bm=bmesh.new()
+        bm.from_mesh(obj.data)
+        bmesh.ops.delete(bm,geom=[face for face in bm.faces if face.material_index in hidden],context='FACES')
+        bm.to_mesh(obj.data)
+        bm.free()
 
 
 def bind_scan(obj, rig):
@@ -308,10 +330,19 @@ def prepare(role, source_folder, output):
     matrix=Matrix.Scale(factor,4)@Matrix.Translation(-center)
     points, remap=fitted_joints(role,objects,matrix)
     freeze(objects,matrix)
+    if role=='Rigify':
+        for obj in objects:
+            remove_invisible_shells(obj)
     select(objects)
     if role!='Rigify':
         bpy.ops.object.join()
         objects=[bpy.context.object]
+    if role=='Scan':
+        # The GLB splits one continuous surface into many buffer primitives.
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_all(action='SELECT')
+        bpy.ops.mesh.remove_doubles(threshold=.0001)
+        bpy.ops.object.mode_set(mode='OBJECT')
     for obj in objects:
         reduce(obj, 48000 if role=='Joe' else 57000 if role!='Rigify' else 29000)
     rig=create_rig(role,points)
@@ -326,6 +357,10 @@ def prepare(role, source_folder, output):
         bpy.ops.object.join()
         objects=[bpy.context.object]
     body=objects[0]
+    weighted={body.vertex_groups[w.group].name for vertex in body.data.vertices for w in vertex.groups if w.weight>.3}
+    missing=set(PARENTS)-weighted-{'root','shoulder_L','shoulder_R','neck','spine','spine1','chest','toe_L','toe_R'}
+    if missing:
+        raise ValueError(f'{role} is missing body weights for {sorted(missing)}')
     body.name=f'Pedestrian{role}'
     body.parent=rig
     body.modifiers.clear()
@@ -346,11 +381,14 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source',type=Path,default=Path.home()/'Downloads')
     parser.add_argument('--output',type=Path,default=SOURCE)
-    parser.add_argument('roles',nargs='*',choices=[*CATALOG],default=list(CATALOG))
+    parser.add_argument('roles',nargs='*',metavar='ROLE',help='Subset of '+', '.join(CATALOG))
     args=parser.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])
+    for role in args.roles:
+        if role not in CATALOG:
+            parser.error(f'Unknown role: {role}')
     args.output.mkdir(parents=True,exist_ok=True)
     manifest_path=args.output/'meshes.json'
     manifest=json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
-    for name in args.roles:
+    for name in args.roles or CATALOG:
         manifest[name]=prepare(name,args.source,args.output)
         manifest_path.write_text(json.dumps(manifest,indent=2)+'\n')

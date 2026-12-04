@@ -1,6 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/PostProcessVolume.h"
+#include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/HUDHitBox.h"
 #include "HAL/IConsoleManager.h"
@@ -141,6 +143,7 @@ bool FSailingWorldTest::RunTest(const FString&)
     const auto ReadCVar = [&CVars](const TCHAR* Name) { return CVars.FindConsoleVariable(Name)->GetInt(); };
     TestEqual(TEXT("Low uses inexpensive sky reflections"),ReadCVar(TEXT("r.Water.SingleLayer.Reflection")),2);
     TestEqual(TEXT("Low disables volumetric fog"),ReadCVar(TEXT("r.VolumetricFog")),0);
+    TestEqual(TEXT("Scaled Low frames use a non-ringing reconstruction filter"),ReadCVar(TEXT("r.Upscale.Quality")),1);
     TestEqual(TEXT("Low skips Lumen GI"),ReadCVar(TEXT("r.Lumen.DiffuseIndirect.Allow")),0);
     TestEqual(TEXT("Low skips Nanite displacement"),ReadCVar(TEXT("r.Nanite.Tessellation")),0);
     Player->SetWorldChoice(EWorldSetting::Graphics,3);
@@ -158,7 +161,9 @@ bool FSailingWorldTest::RunTest(const FString&)
     if (Player->CanChooseShading()) Player->SetWorldChoice(EWorldSetting::Shading,1);
     TestEqual(TEXT("Ultra increases VSM sampling and resolution"),ReadCVar(TEXT("sg.ShadowQuality")),3);
     TestEqual(TEXT("Ultra takes six samples per sun shadow ray"),ReadCVar(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional")),6);
+    TestEqual(TEXT("Switching to Ultra keeps spatial reconstruction free of overshoot"),ReadCVar(TEXT("r.Upscale.Quality")),1);
     TestEqual(TEXT("Ultra uses Lumen reflections for water"),ReadCVar(TEXT("r.Water.SingleLayer.Reflection")),1);
+    TestEqual(TEXT("Ultra reconstructs rough water reflections"),ReadCVar(TEXT("r.Water.SingleLayer.Reflection.ScreenSpaceReconstruction")),1);
     TestEqual(TEXT("Ultra leaves time for compositing a 60 Hz frame"),
         CVars.FindConsoleVariable(TEXT("r.DynamicRes.FrameTimeBudget"))->GetFloat(),12.f);
     TestEqual(TEXT("Ultra retains fine silhouettes in TSR history"),ReadCVar(TEXT("r.TSR.History.UpdateQuality")),3);
@@ -181,6 +186,8 @@ bool FSailingWorldTest::RunTest(const FString&)
             TestEqual(TEXT("Temporal reconstruction follows the selected frame budget"),ReadCVar(TEXT("r.AntiAliasingMethod")),
                 Mode==2 ? int32(AAM_TemporalAA) : int32(AAM_TSR));
             TestEqual(TEXT("Native and 30 Hz restore full reflection sampling"),ReadCVar(TEXT("r.Lumen.Reflections.DownsampleFactor")),Mode==2 ? 2 : 1);
+            TestEqual(TEXT("Water reconstruction follows the selected reflection method"),
+                ReadCVar(TEXT("r.Water.SingleLayer.Reflection.ScreenSpaceReconstruction")),Mode==2 ? 0 : 1);
         }
         Player->SetWorldChoice(EWorldSetting::Shading,OriginalShading);
         if (!bHadMode) GConfig->RemoveKey(TEXT("Sailing.World"),TEXT("ShadingMode"),GGameUserSettingsIni);
@@ -250,6 +257,47 @@ bool FSailingWorldTest::RunTest(const FString&)
     Tap(EKeys::Comma);
     TestTrue(TEXT("Comma reopens World"),Player->GetPanel()==ESailingPanel::World);
     Tap(EKeys::Comma);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingWeatherColorTest,"Sailing.Controls.WeatherColor",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+bool FSailingWeatherColorTest::RunTest(const FString&)
+{
+    UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    if (!TestNotNull(TEXT("Playable world"),World)) return false;
+    TActorIterator<ASailingWeather> Weather(World);
+    TActorIterator<APostProcessVolume> Volume(World);
+    if (!Weather || !Volume) { AddError(TEXT("Coral Pass needs weather and a post-process volume")); return false; }
+    const int32 OriginalLight = Weather->LightingChoice(), OriginalWeather = Weather->WeatherChoice();
+    const auto& S = Volume->Settings;
+    const auto Chroma = [&S] { return S.ColorSaturation.X*S.ColorSaturation.W*S.ColorSaturationMidtones.X*S.ColorSaturationMidtones.W; };
+    Weather->SelectCondition(0);
+    Weather->Tick(16.f);
+    const float SunEV = S.AutoExposureBias;
+    const double SunChroma = Chroma();
+    TestTrue(TEXT("Daylight brings out colour in diffuse surfaces"),SunChroma>1.);
+    Weather->SelectWeather(4);
+    Weather->Tick(.1f);
+    const float ChangingEV = S.AutoExposureBias;
+    Weather->Tick(16.f);
+    TestTrue(TEXT("A downpour darkens progressively"),SunEV>ChangingEV && ChangingEV>S.AutoExposureBias);
+    TestTrue(TEXT("Downpour midtones keep their colour"),Chroma()>=SunChroma);
+    TestTrue(TEXT("White specular reflections inherit the illuminant"),S.ColorGainHighlights.X==S.ColorGainHighlights.Y &&
+        S.ColorGainHighlights.Y==S.ColorGainHighlights.Z);
+    TestTrue(TEXT("Silhouettes use one exposure across the frame"),S.LocalExposureHighlightContrastScale==1.f &&
+        S.LocalExposureShadowContrastScale==1.f && S.Sharpen==0.f);
+    const float RainEV = S.AutoExposureBias;
+    Weather->SelectLighting(2);
+    Weather->Tick(16.f);
+    TestTrue(TEXT("A rainy night stays darker and retains midtone colour"),S.AutoExposureBias<RainEV && Chroma()>1.);
+    Weather->SelectLighting(0);
+    Weather->SelectWeather(0);
+    Weather->Tick(16.f);
+    TestEqual(TEXT("Clearing weather restores daylight exposure"),S.AutoExposureBias,SunEV,.002f);
+    TestEqual(TEXT("Clearing weather restores daylight colour"),Chroma(),SunChroma,.002);
+    Weather->SelectLighting(OriginalLight);
+    Weather->SelectWeather(OriginalWeather);
     return true;
 }
 #endif

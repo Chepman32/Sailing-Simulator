@@ -17,25 +17,6 @@ int32 RingIndex(FIntPoint Cell, int32 Width)
 }
 }
 
-bool SailingCoastalGround(const AActor& Owner, FVector2D XY, FVector& Point, FVector& Normal,
-                         double TraceTopCm, FName* MeshName)
-{
-    FHitResult Hit;
-    FCollisionQueryParams Query(SCENE_QUERY_STAT(CoastalGround), true, &Owner);
-    if (!Owner.GetWorld()->LineTraceSingleByObjectType(Hit, FVector(XY, TraceTopCm), FVector(XY, Sailing::Seabed::TraceFloorCm),
-        FCollisionObjectQueryParams(ECC_WorldStatic), Query)) return false;
-    const auto* Mesh = Cast<UStaticMeshComponent>(Hit.Component.Get());
-    if (!Mesh || !Mesh->GetStaticMesh() || Hit.ImpactNormal.Z < .75) return false;
-    const FName Name = Mesh->GetStaticMesh()->GetFName();
-    if (Name != TEXT("SM_CloudHead") && Name != TEXT("SM_Volcano") && Name != TEXT("SM_Boulder") &&
-        Name != TEXT("SM_CoastRocks") && Name != TEXT("SM_ReefShelf") && !(Name == TEXT("Cube") && Hit.ImpactPoint.Z < -3500.) &&
-        !Sailing::Seabed::IsTerrain(Name) && !Name.ToString().EndsWith(TEXT("Cay"))) return false;
-    Point = Hit.ImpactPoint;
-    Normal = Hit.ImpactNormal;
-    if (MeshName) *MeshName = Name;
-    return true;
-}
-
 bool SailingCaveFloor(const AActor& Owner, FVector2D XY, FVector& Point, FVector& Normal)
 {
     // The cave has double-sided collision. From below, its first triangle is the

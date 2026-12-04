@@ -1,11 +1,14 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Animation/AnimSequence.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/Texture.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
@@ -14,6 +17,15 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Kismet/GameplayStatics.h"
+#include "SailingCastaway.h"
+#include "SailingChart.h"
+#include "SailingExplorer.h"
+#include "SailingIslandCoast.h"
+#include "SailingMegaIsland.h"
+#include "SailingPortState.h"
+#include "SailingWallet.h"
 #include "SailingTrial.h"
 #include "SailingSharks.h"
 #include "SailingWhales.h"
@@ -323,6 +335,26 @@ bool FPirateAnchorageTest::RunTest(const FString&)
         }
         const FTransform Pose = It->GetActorTransform();
         const FBox Bounds = Ship->GetBoundingBox();
+        const FVector Marina = Sailing::Meridian::At({-258.,-390.}, 2.);
+        const double DepartureM = FVector::Dist2D(Pose.GetLocation(), Start->GetActorLocation())*.01;
+        const double MarinaM = FVector::Dist2D(Pose.GetLocation(), Marina)*.01;
+        AddInfo(FString::Printf(TEXT("Wreck is %.0f m from departure and %.0f m from the marina"),DepartureM,MarinaM));
+        TestTrue(TEXT("Reaching the wreck requires a voyage beyond the city and the starting channel"),
+            DepartureM > 2300. && MarinaM > 2700.);
+        const FVector Mast(Pose.GetLocation().X,Pose.GetLocation().Y,Component->Bounds.GetBox().Max.Z);
+        for (FVector View : {Start->GetActorLocation()+FVector(0,0,350.), Marina})
+        {
+            bool bHidden=false;
+            for (TActorIterator<AStaticMeshActor> Land(World); Land; ++Land)
+            {
+                auto* Coast=Land->GetStaticMeshComponent();
+                if (!Coast->GetStaticMesh() || Coast->GetStaticMesh()->GetFName()!=TEXT("SM_Volcano")) continue;
+                FHitResult Ridge;
+                bHidden=Coast->LineTraceComponent(Ridge,View,Mast,FCollisionQueryParams(NAME_None,true));
+                break;
+            }
+            TestTrue(TEXT("The terrain screens even the mast from the departure and marina"),bHidden);
+        }
         TestTrue(TEXT("The entire wreck sits above mean sea level"), Component->Bounds.GetBox().Min.Z > 0);
         int32 Supports = 0;
         for (double X : {-1690., 1330.})
@@ -360,6 +392,91 @@ bool FPirateAnchorageTest::RunTest(const FString&)
         }
     }
     TestEqual(TEXT("One charted pirate wreck"), Ships, 1);
+    int32 Castaways=0;
+    for (TActorIterator<ASailingCastaway> It(World); It; ++It)
+    {
+        ++Castaways;
+        if (!TestTrue(TEXT("The survivor belongs to the placed wreck"), It->Wreck && It->Wreck->ActorHasTag(TEXT("SailingPirate")))) continue;
+        const FVector Feet=It->GetActorLocation();
+        const double DistanceM=FVector::Dist2D(Feet,It->Wreck->GetActorLocation())*.01;
+        FHitResult Sand;
+        const FCollisionQueryParams Query(NAME_None,true,*It);
+        World->LineTraceSingleByChannel(Sand,Feet+FVector(0,0,55.),Feet-FVector(0,0,70.),ECC_Visibility,Query);
+        const auto* Ground=Cast<UStaticMeshComponent>(Sand.GetComponent());
+        TestTrue(TEXT("The survivor's feet are on the walkable, dry volcanic shore next to the wreck"),
+            DistanceM<40. && Feet.Z>100. && Ground && Ground->GetStaticMesh() && Ground->GetStaticMesh()->GetFName()==TEXT("SM_Volcano") &&
+            FMath::Abs(Sand.ImpactPoint.Z-Feet.Z)<3. && Sand.ImpactNormal.Z>.75);
+        AddInfo(FString::Printf(TEXT("Castaway %.1f m from wreck, footing %.2f m above sea level"),DistanceM,Feet.Z*.01));
+        const auto* Skin=It->Figure->GetSkeletalMeshAsset();
+        TestTrue(TEXT("The survivor uses the original pirate character"),Skin && Skin->GetFName()==TEXT("SK_Castaway"));
+        TestTrue(TEXT("Both standing performances are compatible with his skeleton"),Skin && It->Idle && It->Greeting &&
+            Skin->GetSkeleton()==It->Idle->GetSkeleton() && Skin->GetSkeleton()==It->Greeting->GetSkeleton());
+        TestNotNull(TEXT("An animation instance poses the survivor"),It->Figure->GetAnimInstance());
+        TestTrue(TEXT("The pirate wears his textured clothes"),It->Figure->GetMaterial(0) && It->Figure->GetMaterial(0)->GetFName()==TEXT("M_Castaway"));
+    }
+    TestEqual(TEXT("There is exactly one castaway in Coral Pass"),Castaways,1);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPirateDiscoveryTest, "Sailing.Coast.WreckDiscovery",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FPirateDiscoveryTest::RunTest(const FString&)
+{
+    if (!FParse::Param(FCommandLine::Get(),TEXT("SailingMeridianVolatile")))
+    {
+        AddInfo(TEXT("Run with -SailingMeridianVolatile to test discovering the wreck with an isolated voyage."));
+        return true;
+    }
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Boat=World ? Cast<ASailingYachtPawn>(World->GetFirstPlayerController()->GetPawn()) : nullptr;
+    if (!Boat || !Boat->Meridian()) { AddError(TEXT("Discovery needs the playable Coral Pass")); return false; }
+    auto& City=*Boat->Meridian();
+    City.LoadEconomy(*World->GetGameInstance()->GetSubsystem<USailingWallet>());
+    TActorIterator<ASailingCastaway> Person(World);
+    TActorIterator<APlayerStart> Start(World);
+    if (!Person || !Person->Wreck || !Start || !City.Economy) { AddError(TEXT("Missing wreck encounter")); return false; }
+    const FVector Hull=Person->Wreck->GetActorLocation();
+    const FVector2D Pin=FVector2D(Hull)*.01;
+    const FTransform Original=Boat->GetActorTransform();
+    auto& Explorer=Boat->Explorer();
+    if (Explorer.Away()) Boat->ToggleExplorer();
+    const auto Previous=City.Economy;
+    const double PreviousLook=City.NextWreckLook;
+    City.Economy=NewObject<USailingPortSave>(&City);
+    City.NextWreckLook=0.;
+    ON_SCOPE_EXIT {
+        if (Explorer.Away()) Boat->ToggleExplorer();
+        Boat->SetActorTransform(Original,false,nullptr,ETeleportType::TeleportPhysics);
+        City.Economy=Previous;
+        City.NextWreckLook=PreviousLook;
+    };
+    Boat->SetActorLocation(Start->GetActorLocation(),false,nullptr,ETeleportType::TeleportPhysics);
+    City.AdvanceEconomy(*Boat,.6f);
+    FSailingChart Chart;
+    Chart.Open(*World,*Boat);
+    Chart.Fit({1000.,700.},*Boat);
+    Chart.SetWaypoint(Pin,*Boat);
+    TestTrue(TEXT("Opening, fitting and clicking the chart at departure does not reveal the wreck"),
+        !City.ChartedWreckM() && Chart.WaypointLabel()==TEXT("Custom waypoint"));
+    Boat->SetActorLocation(FVector(Hull.X,Hull.Y-8400.,20.),false,nullptr,ETeleportType::TeleportPhysics);
+    TestTrue(TEXT("The wreck can be spotted on the seaward approach from the helm"),Person->CanSpotWreck(*Boat));
+    Boat->SetActorLocation(Start->GetActorLocation(),false,nullptr,ETeleportType::TeleportPhysics);
+    Boat->ToggleExplorer();
+    Explorer.Arrive(*Boat,Person->GetActorLocation()+FVector(150,0,0),true);
+    City.AdvanceEconomy(*Boat,.6f);
+    Chart.Track(*Boat);
+    Chart.SetWaypoint(Pin,*Boat);
+    TestTrue(TEXT("The skipper ashore discovers the wreck with the yacht still at departure"),
+        City.ChartedWreckM() && City.ChartedWreckM()->Equals(Pin,.01) && Chart.WaypointLabel()==TEXT("Pirate ship"));
+    TArray<uint8> Bytes;
+    if (!TestTrue(TEXT("The explored voyage serializes"),UGameplayStatics::SaveGameToMemory(City.Economy,Bytes))) return false;
+    City.Economy=Cast<USailingPortSave>(UGameplayStatics::LoadGameFromMemory(Bytes));
+    Boat->ToggleExplorer();
+    FSailingChart Reopened;
+    Reopened.Open(*World,*Boat);
+    Reopened.SetWaypoint(Pin,*Boat);
+    TestEqual(TEXT("The new chart remembers the actual wreck after loading the voyage"),Reopened.WaypointLabel(),FString(TEXT("Pirate ship")));
     return true;
 }
 
@@ -427,7 +544,7 @@ bool FCoastalFinsTest::RunTest(const FString&)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSharksAtAnchorTest, "Sailing.Wildlife.FinsAtTheQuay",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSharksOutsidePortsTest, "Sailing.Wildlife.PortExclusion",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPirateFinsTest, "Sailing.Wildlife.FinsAtPirateShip",
@@ -450,21 +567,48 @@ bool FPirateFinsTest::RunTest(const FString&)
     return false;
 }
 
-bool FSharksAtAnchorTest::RunTest(const FString&)
+bool FSharksOutsidePortsTest::RunTest(const FString&)
 {
     UWorld* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
     auto* Yacht=World ? Cast<ASailingYachtPawn>(World->GetFirstPlayerController()->GetPawn()) : nullptr;
     if (!TestNotNull(TEXT("Playable yacht"),Yacht)) return false;
     TActorIterator<ASailingSharks> School(World);
-    if (!TestTrue(TEXT("Sharks present at the anchorage"),bool(School))) return false;
-    for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
-        if (It->ActorHasTag(TEXT("SailingMerchant")) && It->GetActorLocation().Size2D()<70000)
+    if (!TestTrue(TEXT("A shark encounter is active"),bool(School))) return false;
+    TInlineComponentArray<UStaticMeshComponent*> Bodies(*School);
+    if (!TestEqual(TEXT("The encounter owns one shark body"),Bodies.Num(),1)) return false;
+    auto* Hull=CastChecked<UPrimitiveComponent>(Yacht->GetRootComponent());
+    const FTransform Original=Yacht->GetActorTransform();
+    const FVector Velocity=Hull->GetPhysicsLinearVelocity();
+    ON_SCOPE_EXIT {
+        Yacht->SetActorTransform(Original,false,nullptr,ETeleportType::TeleportPhysics);
+        Hull->SetPhysicsLinearVelocity(Velocity);
+    };
+    using namespace Sailing::Meridian;
+    const FVector Stations[]={At({-258.,-565.},.25),At({-260.,-516.},.25),At({-259.,-365.},.25),
+        At({-290.,-306.},.25),At({27.,-426.},.25),FVector(40100.,-4260.,25.),FVector(43700.,-14400.,25.)};
+    for (const FVector Point : Stations)
+    {
+        TestTrue(TEXT("The basin or buoyed approach is reserved"),Sailing::InPortWater(FVector2D(Point)*.01));
+        for (float Yaw : {0.f,90.f,180.f,270.f})
         {
-            ADD_LATENT_AUTOMATION_COMMAND(FWatchFins(*this,*Yacht,**School,*It));
-            return true;
+            Yacht->SetActorLocationAndRotation(Point-FVector(0,9000,0),FRotator(0,Yaw,0),false,nullptr,ETeleportType::TeleportPhysics);
+            School->Tick(1.f/24.f);
+            Yacht->SetActorLocation(Point,false,nullptr,ETeleportType::TeleportPhysics);
+            Hull->SetPhysicsLinearVelocity(Yacht->GetActorForwardVector()*290.);
+            for (int32 Step=0; Step<144; ++Step)
+            {
+                School->Tick(1.f/24.f);
+                if (Bodies[0]->IsVisible() && Sailing::InPortWater(FVector2D(Bodies[0]->GetComponentLocation())*.01,3.4))
+                {
+                    AddError(TEXT("A live shark entered reserved waters"));
+                    return false;
+                }
+            }
         }
-    AddError(TEXT("The inner anchorage lacks its tanker"));
-    return false;
+    }
+    TestFalse(TEXT("Coral Pass offshore patrol water stays available"),Sailing::InPortWater({10.,8.},14.));
+    TestFalse(TEXT("Meridian patrol water remains outside the port"),Sailing::InPortWater(OriginM+FVector2D(-320.,-779.),14.));
+    return true;
 }
 
 bool FCoastalShipTest::RunTest(const FString& Parameters)

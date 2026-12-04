@@ -29,12 +29,14 @@
 #include "InputKeyEventArgs.h"
 #include "HAL/IConsoleManager.h"
 #include "SailingExplorer.h"
+#include "SailingCastaway.h"
 #include "SailingEntryBubbles.h"
 #include "SailingLoadingScreen.h"
 #include "SailingPlayerController.h"
 #include "SailingSharks.h"
 #include "SailingCrabs.h"
 #include "SailingMarineTraffic.h"
+#include "SailingSeabed.h"
 #include "SailingWhales.h"
 #include "SailingWeather.h"
 #include "Kismet/GameplayStatics.h"
@@ -412,25 +414,41 @@ void USailingViewportClient::UpdateWaterView()
     const bool Canopy=WaterView==TEXT("canopy");
     const bool ShoreWalk=WaterView==TEXT("shore-walk");
     const bool PierClimb=WaterView==TEXT("meridian-ladder");
+    const bool PierMantle=WaterView==TEXT("meridian-mantle");
+    const bool PierSwim=WaterView==TEXT("meridian-underpier");
     const bool FirstPlayable=WaterView==TEXT("first-playable");
     const bool MeridianApproach=WaterView==TEXT("meridian-approach"), MeridianMarina=WaterView==TEXT("meridian-marina");
+    const bool MeridianMotoryacht=WaterView==TEXT("meridian-motoryacht");
     const bool MeridianHorizon=WaterView==TEXT("meridian-horizon");
     const bool MeridianGlass=WaterView==TEXT("meridian-glass");
+    const bool MeridianFacade=WaterView==TEXT("meridian-facade");
     const bool MeridianBay=WaterView==TEXT("meridian-bay"), MeridianQuays=WaterView==TEXT("meridian-quays");
     const bool MeridianBoardwalk=WaterView==TEXT("meridian-boardwalk");
-    const bool MeridianSea=MeridianApproach || MeridianMarina || MeridianHorizon || MeridianGlass || MeridianBay || MeridianQuays || MeridianBoardwalk;
+    const bool MeridianSea=MeridianApproach || MeridianMarina || MeridianHorizon || MeridianGlass ||
+        MeridianFacade || MeridianBay || MeridianQuays || MeridianBoardwalk || MeridianMotoryacht;
     struct FStreetView { const TCHAR* Name; FVector2D Local; float Yaw, Pitch; };
     static const FStreetView Streets[]={
         {TEXT("meridian-street"),{119,-181},79.f,2.5f}, {TEXT("meridian-office"),{-318,-269.8},120.f,0.f},
         {TEXT("meridian-yard"),{-342.6,-221.1},53.f,-6.f}, {TEXT("meridian-fire"),{-271.8,-90.35},28.f,-10.f},
-        {TEXT("meridian-rain"),{114,-98},61.f,-5.f}, {TEXT("meridian-dust"),{-8,-328},138.f,-4.f}
+        {TEXT("meridian-rain"),{114,-98},61.f,-5.f}, {TEXT("meridian-dust"),{-8,-328},138.f,-4.f},
+        {TEXT("meridian-crosswalk"),{132.,-93.},144.f,-15.f}, {TEXT("meridian-lawn"),{108.,-177.},87.f,-18.f},
+        {TEXT("meridian-conversation"),{129.,-175.5},110.f,-4.f},
+        {TEXT("meridian-footbridge"),{353.,-274.},68.f,2.f}
     };
+    struct FBedView { const TCHAR* Name; FVector2D Eye, Look; double Standoff; bool bMeridian; };
+    static const FBedView BedViews[]={
+        {TEXT("meridian-basin-bed"),{-253.4,-302.},{-235.,-299.6},1.38,true},
+        {TEXT("meridian-fairway-bed"),{-254.,-572.},{-242.,-552.},1.95,true},
+        {TEXT("ocean-bed-life"),{-154.7,530.5},{-138.,542.},1.82,false}
+    };
+    const auto* BedView=Algo::FindByPredicate(BedViews,[&](const FBedView& V){return WaterView==V.Name;});
     const bool SandRock=WaterView==TEXT("sand-rock");
     const bool Sand=SandRock || WaterView==TEXT("sand") || WaterView==TEXT("sand-horizon");
     const bool Reef=WaterView==TEXT("reef");
     const bool Underwater=WaterView==TEXT("underwater");
     const bool ShallowDive=WaterView==TEXT("shallow-dive"), SurfaceReef=WaterView==TEXT("surface-reef");
-    const bool CoastView=Beach || Strand || RockWash || Canopy || Underwater || Reef || MerchantWake || CrabView || ReefSlope || TrenchSlope;
+    const bool CoastView=Beach || Strand || RockWash || Canopy || Underwater || Reef || MerchantWake || CrabView ||
+        ReefSlope || TrenchSlope || BedView;
     const bool ShoreApproach=WaterView==TEXT("shore-approach");
     const bool Waterline = WaterView == TEXT("waterline");
     const bool SailOrbit = WaterView == TEXT("sail-orbit");
@@ -444,6 +462,16 @@ void USailingViewportClient::UpdateWaterView()
     const float Now=GetWorld()->GetTimeSeconds();
     if (WaterViewStart<0)
     {
+        const auto* Street=Algo::FindByPredicate(Streets,[&](const FStreetView& V){return WaterView==V.Name;});
+        FVector StreetFeet;
+        if (Street)
+        {
+            using namespace Sailing::Meridian;
+            StreetFeet=At(Street->Local,SampleCoast(OriginM+Street->Local).GroundM);
+            const double Ground=Yacht->Explorer().GroundAt(StreetFeet,StreetFeet.Z+150.);
+            if (Ground<StreetFeet.Z-85.) return;
+            StreetFeet.Z=Ground;
+        }
         const FName Tag=BuoyView ? TEXT("SailingChannelBuoy") : Pirate ? TEXT("SailingPirate") : TEXT("SailingMerchant");
         AStaticMeshActor* Subject=MooredView ? NearestTaggedMesh(GetWorld(), Tag) : nullptr;
         if (MooredView && !Subject)
@@ -454,27 +482,45 @@ void USailingViewportClient::UpdateWaterView()
         }
         WaterViewStart=Now;
         if (WorldMenu) Player->ToggleWorld();
-        else if (PierClimb)
+        else if (WaterView==TEXT("castaway"))
         {
-            using namespace Sailing::Meridian;
+            TActorIterator<ASailingCastaway> Person(GetWorld());
+            if (!Person || !Person->Wreck) return;
+            const FVector Shore=Person->GetActorLocation();
+            const FVector Seaward=(Person->Wreck->GetActorLocation()-Shore).GetSafeNormal2D();
+            const FVector Along=FVector::CrossProduct(FVector::UpVector,Seaward);
+            FVector Feet=Shore-365.*Seaward+215.*Along;
             Yacht->ToggleExplorer();
             auto& Explorer=Yacht->Explorer();
-            const FVector2D XY(BerthU[6]+5.5,QuayV-FloatSetbackM-3.05);
-            Explorer.Arrive(*Yacht,At(XY,Yacht->SurfaceHeightM(OriginM+XY)),false);
-            Explorer.Yaw=90.;Explorer.Pitch=4.;
-            Explorer.SetWorldRotation(FRotator(4.,90.,0.));
-            Player->Sound().SetEnabled(true);
-        }
-        else if (const auto* View=Algo::FindByPredicate(Streets,[&](const FStreetView& V){return WaterView==V.Name;}))
-        {
-            using namespace Sailing::Meridian;
-            Yacht->ToggleExplorer();
-            auto& Explorer=Yacht->Explorer();
-            FVector Feet=At(View->Local,SampleCoast(OriginM+View->Local).GroundM+.2);
-            Feet.Z=Explorer.GroundAt(Feet,Feet.Z+100.);
-            Explorer.Yaw=View->Yaw;
-            Explorer.Pitch=View->Pitch;
+            Feet.Z=Explorer.GroundAt(Feet,Shore.Z+550.);
             Explorer.Arrive(*Yacht,Feet,true);
+            const FRotator Look=(Shore+155.*Seaward+FVector(0,0,157.)-Explorer.GetComponentLocation()).Rotation();
+            Explorer.Yaw=Look.Yaw;
+            Explorer.Pitch=Look.Pitch;
+            Explorer.SetWorldRotation(Look);
+        }
+        else if (PierClimb || PierMantle || PierSwim)
+        {
+            using namespace Sailing::Meridian;
+            Yacht->ToggleExplorer();
+            auto& Explorer=Yacht->Explorer();
+            const FVector2D XY=PierClimb ? FVector2D(BerthU[6]+QuayLadderRightM,QuayV-1.49) :
+                PierMantle ? FVector2D(BerthU[6]+5.5,QuayV-PontoonOuterSetbackM-.96) :
+                FVector2D(BerthU[4]-12.5,QuayV-PontoonOuterSetbackM+1.20);
+            Explorer.Arrive(*Yacht,At(XY,Yacht->SurfaceHeightM(OriginM+XY)-(PierSwim ? 1.10 : 0.)),false);
+            Explorer.Yaw=PierSwim ? 0. : 90.;
+            Explorer.Pitch=PierSwim ? 0. : 4.;
+            Explorer.Look(0.,0.);
+            if (PierSwim) Explorer.bFloating=false;
+            else if (PierClimb) Player->Sound().SetEnabled(true);
+        }
+        else if (Street)
+        {
+            Yacht->ToggleExplorer();
+            auto& Explorer=Yacht->Explorer();
+            Explorer.Yaw=Street->Yaw;
+            Explorer.Pitch=Street->Pitch;
+            Explorer.Arrive(*Yacht,StreetFeet,true);
             Explorer.SetWorldRotation(FRotator(Explorer.Pitch,Explorer.Yaw,0));
         }
         else if (ShoreWalk || Sand)
@@ -501,9 +547,12 @@ void USailingViewportClient::UpdateWaterView()
             double Throttle=.9;
             if (ReefSlope || TrenchSlope)
                 Start=ReefSlope ? FVector(1300,5400,35) : FVector(-54100,23500,35);
+            if (BedView)
+                Start=FVector((BedView->Eye+(BedView->bMeridian ? Sailing::Meridian::OriginM : FVector2D::ZeroVector))*100.,25.);
             if (MeridianSea)
             {
-                const FVector2D BerthView=MeridianApproach ? FVector2D(-303,-584) : FVector2D(-260,-414);
+                const FVector2D BerthView=MeridianApproach ? FVector2D(-303,-584) :
+                    MeridianMotoryacht ? FVector2D(-329,-381) : FVector2D(-260,-414);
                 Start=Sailing::Meridian::At(MeridianHorizon ? FVector2D(1040,-1350) : MeridianGlass ? FVector2D(580,-650) :
                     MeridianBay ? FVector2D(430,-716) : MeridianQuays ? FVector2D(-484,-512) :
                     MeridianBoardwalk ? FVector2D(245,-604) : BerthView,.15);
@@ -554,17 +603,25 @@ void USailingViewportClient::UpdateWaterView()
     }
     const float Age=Now-WaterViewStart;
     if (FirstPlayable && StartupOverlay) return;
-    if (PierClimb)
+    if (PierClimb || PierMantle || PierSwim)
     {
         if (StartupOverlay || !Yacht->Meridian() || !Yacht->Meridian()->ArrivalSceneryReady()) return;
-        if (GetWorld()->AllowAudioPlayback() && !Yacht->Meridian()->IslandAudio()->Ready()) return;
+        if (PierClimb && GetWorld()->AllowAudioPlayback() && !Yacht->Meridian()->IslandAudio()->Ready()) return;
         if (EntryTime<0.) EntryTime=Now;
-        if (Now-EntryTime>=.9f && !bPierReplayStarted)
+        if (PierSwim)
+        {
+            const bool Stroke=Now-EntryTime>=.5f && Now-EntryTime<10.5f;
+            if (Player->IsInputKeyDown(EKeys::W)!=Stroke)
+                Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W,Stroke ? IE_Pressed : IE_Released,Stroke ? 1.f : 0.f));
+        }
+        else if (Now-EntryTime>=.9f && !bPierReplayStarted)
         {
             bPierReplayStarted=true;
-            Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E,IE_Pressed,1.f));
-            Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E,IE_Released,0.f));
-            UE_LOG(LogTemp,Display,TEXT("Pier replay engaged real ladder: %d"),Yacht->Explorer().Mode()==ESkipperMode::PierLadder);
+            const FKey Key=PierMantle ? EKeys::SpaceBar : EKeys::E;
+            Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Pressed,1.f));
+            Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Released,0.f));
+            const auto Expected=PierMantle ? ESkipperMode::PierMantle : ESkipperMode::PierLadder;
+            UE_LOG(LogTemp,Display,TEXT("Pier replay took hold of the entrance: %d"),Yacht->Explorer().Mode()==Expected);
         }
     }
     if (Flare && !bReplayFlareFired && Age>=8.f)
@@ -695,6 +752,18 @@ void USailingViewportClient::UpdateWaterView()
             Eye=ReefSlope ? FVector(13.,54.,-7.) : FVector(-541.,235.,-17.5);
             Aim=ReefSlope ? FVector(25.,73.,-20.5) : FVector(-561.,251.,-28.5);
         }
+        if (BedView)
+        {
+            const FVector2D Offset=BedView->bMeridian ? Sailing::Meridian::OriginM : FVector2D::ZeroVector;
+            const FVector2D Direction=(BedView->Look-BedView->Eye).GetSafeNormal();
+            const FVector2D P=BedView->Eye+Offset+Direction*FMath::Clamp(double(Age)-8.,0.,6.)*.75;
+            const FVector2D Q=BedView->Look+Offset;
+            FVector NearBottom(P*100.,-400.),FarBottom(Q*100.,-420.),Up;
+            Sailing::Seabed::HabitatGround(*Yacht,P*100.,NearBottom,Up);
+            Sailing::Seabed::HabitatGround(*Yacht,Q*100.,FarBottom,Up);
+            Eye=NearBottom*.01+FVector(0,0,BedView->Standoff);
+            Aim=FarBottom*.01+FVector(0,0,.16);
+        }
         if (WaterView==TEXT("volcano"))
         {
             Eye={490,-1000,4};
@@ -776,13 +845,24 @@ void USailingViewportClient::UpdateWaterView()
             using namespace Sailing::Meridian;
             Eye=At(MeridianApproach ? FVector2D(-429,-673) : FVector2D(-280,-490),MeridianApproach ? 12. : 8.)*.01;
             Aim=At(MeridianApproach ? FVector2D(38,-102) : FVector2D(-180,-257),MeridianApproach ? 56. : 22.)*.01;
-            if (MeridianHorizon || MeridianGlass)
+            if (MeridianMotoryacht)
+            {
+                Eye=At({-347.,-365.},3.9)*.01;
+                Aim=At({-362.5,-350.5},1.65)*.01;
+            }
+            else if (MeridianHorizon || MeridianGlass)
             {
                 const FVector2D Start=MeridianHorizon ? FVector2D(1040,-1350) : FVector2D(580,-650);
                 // Track broadside over water so the reflected sun travels across the curved crowns.
                 const double Track=FMath::Clamp(double(Age)-1.,0.,18.);
                 Eye=At(Start+FVector2D(Track*2.2,Track*.45),MeridianHorizon ? 5.2 : 7.4)*.01;
                 Aim=At(FVector2D(125.,-95.),MeridianHorizon ? 53. : 67.)*.01;
+            }
+            else if (MeridianFacade)
+            {
+                const double Track=FMath::Clamp(double(Age)-8.,0.,8.);
+                Eye=At({21.-Track*3.1,-94.+Track*2.},21.)*.01;
+                Aim=At({70.,-28.},53.)*.01;
             }
             else if (MeridianBoardwalk)
             {
@@ -800,7 +880,8 @@ void USailingViewportClient::UpdateWaterView()
         WaterCamera->SetActorLocationAndRotation(Eye*100,(Aim-Eye).Rotation());
         if (WaterView==TEXT("turn")) Yacht->SetRudder(Age>6 && Age<12 ? .73 : 0);
     }
-    if ((!FirstPlayable && !PierClimb && !Entry && Age<(ShoreApproach ? 1. : 8.)) || WaterFrames.IsEmpty() || (!SubjectReady && !CapturedFrames)) return;
+    if ((!FirstPlayable && !PierClimb && !PierMantle && !PierSwim && !Entry && Age<(ShoreApproach ? 1. : 8.)) ||
+        WaterFrames.IsEmpty() || (!SubjectReady && !CapturedFrames)) return;
     if (CapturedFrames<WaterFrameCount)
     {
         if (PierClimb && CapturedFrames==0)

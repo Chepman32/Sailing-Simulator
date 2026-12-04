@@ -7,10 +7,11 @@
 
 class ASailingYachtPawn;
 class ASailingJetSki;
+class UMaterialInterface;
 class USailingWallet;
 class USpotLightComponent;
 
-enum class ESkipperMode : uint8 { Helm, Leap, Swim, Deck, Shore, JetSki, Gangway, RoadCar, SurveyCraft, PierLadder };
+enum class ESkipperMode : uint8 { Helm, Leap, Swim, Deck, Shore, JetSki, Gangway, RoadCar, SurveyCraft, PierLadder, PierMantle };
 enum class ESailingCrab : uint8;
 
 UCLASS()
@@ -84,12 +85,17 @@ private:
     void StepWalk(const ASailingYachtPawn& Yacht, float Dt);
     void StepGangway(const ASailingYachtPawn& Yacht, float Dt);
     void StepPierClimb(const ASailingYachtPawn& Yacht,float Dt);
+    bool TryPierMantle(const ASailingYachtPawn& Yacht);
+    void StepPierMantle(const ASailingYachtPawn& Yacht,float Dt);
+    void BeginPierMotion(USceneComponent& Support,const FTransform& Frame,double Duration,ESkipperMode Mode);
     void FoldClimbingArms();
-    TWeakObjectPtr<USceneComponent> ClimbingLadder;
+    TWeakObjectPtr<USceneComponent> ClimbSupport;
+    FTransform ClimbAnchor=FTransform::Identity;
     UPROPERTY() TObjectPtr<class UProceduralMeshComponent> ClimbingArms;
+    UPROPERTY() TObjectPtr<UMaterialInterface> ClimbHandsMaterial;
     FVector ClimbStartEye=FVector::ZeroVector;
     FRotator ClimbStartView=FRotator::ZeroRotator;
-    double ClimbTime=0.;
+    double ClimbTime=0., ClimbDuration=0.;
     bool bClimbReturning=false;
     void StandAt(FVector Footing, FVector WalkingVelocity);
     void EnterWater(const ASailingYachtPawn& Yacht, FVector Eye, FVector EntryVelocity, float Impact);
@@ -142,5 +148,5 @@ private:
     FFootfall Footfall;
     FWaterEntry WaterEntry;
     float BreathTime = 0, RationTime = 0;
-    float PendingImpact = 0, EntryGlide = 0, DuckDiveTime = 0;
+    float PendingImpact = 0, EntryGlide = 0, DuckDiveTime = 0, WaterHopTime = 0;
 };

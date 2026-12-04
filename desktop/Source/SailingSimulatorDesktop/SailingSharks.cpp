@@ -5,6 +5,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "SailingTrial.h"
 #include "SailingEncounter.h"
+#include "SailingIslandCoast.h"
 
 namespace
 {
@@ -32,6 +33,7 @@ void ASailingSharks::BeginPlay()
 
 bool ASailingSharks::OpenWater(FVector2D Cm, const ASailingYachtPawn& Yacht) const
 {
+    if (Yacht.HasCoralCoast() && Sailing::InPortWater(Cm*.01,14.)) return false;
     // A deck overhead, a reef crown or a beach all interrupt the same water column.
     return !GetWorld()->LineTraceTestByChannel(FVector(Cm, 8000), FVector(Cm, -235), ECC_Visibility,
         FCollisionQueryParams(SCENE_QUERY_STAT(SharkWaterColumn), true, &Yacht));
@@ -144,7 +146,16 @@ void ASailingSharks::Tick(float Dt)
     const double Climb = DiveDepthCm*(Sailing::SharkDive(FMath::Max(0.,Time-.05))-Sailing::SharkDive(Time+.05))/.1;
     const double SurfaceWeight = 1.-FMath::SmoothStep(.02,.20,Dive);
     const FVector4f PreviousShape = Swim.SwimDeformation();
+    const FVector2D LastPosition = Swim.Position;
     Sailing::AdvanceSharkMotion(Swim,Desired,S.bHasRoom && S.bForwardClear,Climb,SurfaceWeight,Step);
+    // A fast following shark can coast past a periodic steering probe. Keep its
+    // whole body seaward, even during the submerged phase of the encounter.
+    if (Yacht->HasCoralCoast() && Sailing::InPortWater(Swim.Position*.01,3.5))
+    {
+        Swim.Position = LastPosition;
+        Swim.Speed = 0.;
+        S.NextLook = Time;
+    }
 
     // Keep the dorsal tip near the surface while letting the body ride through smaller waves.
     const double Surface = 100.*Yacht->SurfaceHeightM(Swim.Position*.01);

@@ -80,15 +80,16 @@ def finish(role, color, normal, hair):
     return asset
 
 
-def import_person(role, entry):
-    target='SK_Street'+role
-    task=asset_task(SOURCE/(role+'.fbx'),ROOT,target)
+def import_human_mesh(file, folder, target, skeleton=None):
+    task=asset_task(file,folder,target)
     task.set_editor_property('factory',u.FbxFactory())
     ui=u.FbxImportUI()
     for key,value in dict(import_as_skeletal=True,import_mesh=True,import_animations=False,import_textures=False,
                           import_materials=False,mesh_type_to_import=u.FBXImportType.FBXIT_SKELETAL_MESH,
                           automated_import_should_detect_type=False,create_physics_asset=True).items():
         ui.set_editor_property(key,value)
+    if skeleton:
+        ui.set_editor_property('skeleton',skeleton)
     skeletal=ui.skeletal_mesh_import_data
     skeletal.set_editor_property('convert_scene',True)
     skeletal.set_editor_property('convert_scene_unit',True)
@@ -99,6 +100,12 @@ def import_person(role, entry):
     mesh=next((obj for obj in task.get_objects() if isinstance(obj,u.SkeletalMesh)),None)
     if not mesh or mesh.get_name()!=target:
         raise RuntimeError(f'Failed to import {target}')
+    return mesh
+
+
+def import_person(role, entry):
+    target='SK_Street'+role
+    mesh=import_human_mesh(SOURCE/(role+'.fbx'),ROOT,target)
     color=import_texture(role,'BaseColor')
     normal=import_texture(role,'Normal') if entry['normal'] else None
     slots=mesh.get_editor_property('materials')

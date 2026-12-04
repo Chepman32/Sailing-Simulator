@@ -32,7 +32,13 @@ class USailingCrowdMotion final : public UAnimInstance
 public:
     void Perform(UAnimSequence& Clip,bool bWalk,float WalkSpeed,float Phase,float Blend);
     float WalkPhase(const UAnimSequence& Clip) const;
+    void Attend(float Yaw,float Nod,float Gesture,float Dt);
+    FRotator HeadTurn() const { return Head; }
+    float ArmLift() const { return Hand; }
 protected:
     FAnimInstanceProxy* CreateAnimInstanceProxy() override;
     void DestroyAnimInstanceProxy(FAnimInstanceProxy* InProxy) override;
+private:
+    FRotator Head=FRotator::ZeroRotator;
+    float Hand=0.f;
 };

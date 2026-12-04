@@ -60,10 +60,11 @@ def align(a, b):
 
 
 def qmatrix(q):
-    x,y,z,w = unit(np.asarray(q))
-    return np.array([[1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y)],
-                     [2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x)],
-                     [2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y)]])
+    q=unit(np.asarray(q))
+    x,y,z,w=np.moveaxis(q,-1,0)
+    return np.stack((1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y),
+                     2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x),
+                     2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y)),axis=-1).reshape(q.shape[:-1]+(3,3))
 
 
 def quaternion(matrices):
@@ -196,7 +197,7 @@ class Rig:
         for sa,sb in [('Hips','LowerBack'),('Spine1','Neck1')]:
             self.child[self.by_source[sa]]=self.by_source[sb]
 
-    def retarget(self,capture,start,end,walk,contacts,travel_limit=29.):
+    def retarget(self,capture,start,end,walk,contacts,travel_limit=29.,plant_soles=False):
         ref,sp,sr,side,front,dt=capture
         sl=slice(start,end+1)
         frames=end+1-start
@@ -236,7 +237,16 @@ class Rig:
         offset*=factor
         bound=16. if walk else travel_limit
         offset[:,:2]=np.clip(offset[:,:2],-bound,bound)
+        if walk:
+            # Match the two ends of the stride before calculating contact height.
+            ramp=np.clip((xf-.72)/.28,0,1)
+            ramp=ramp*ramp*(3-2*ramp)
+            for bone,qs in loc.items():
+                target=qs[0] if qs[-1]@qs[0]>0 else -qs[0]
+                loc[bone]=unit(qs+ramp*(target-qs[-1]))
         for n,(p,t,q,s) in self.bones.items():
+            if plant_soles and walk and n in loc:
+                world[n]=world.get(p,IDENTITY)@qmatrix(loc[n])
             positions[n]=positions.get(p,0.)+self.scale.get(p,1.)*apply(world.get(p,IDENTITY),np.asarray(t))
         heels=[]
         source_heels=[]
@@ -244,19 +254,26 @@ class Rig:
             foot=self.by_source[leg+'Foot']; base=self.rest[foot]
             toe=self.by_source.get(leg+'ToeBase')
             tip= self.rest[toe]-base if toe else np.array([0.,13.,-6.])
-            sole=positions[foot]+apply(world[foot]@self.restrot[foot].T,tip)
-            heels.extend([positions[foot][:,2]-base[2],sole[:,2]-(base+tip)[2]])
+            if plant_soles:
+                forward=unit(np.array([tip[0],tip[1],0.]))
+                length=np.linalg.norm(tip[:2])
+                # Test the heel and the forefoot at the sole plane, using their
+                # independent rotations so support passes smoothly onto the toe.
+                for joint,shift in ((foot,-np.clip(.35*length,3.5,6.5)),
+                                    (toe or foot,np.clip(.37*length,3.,6.))):
+                    rest=self.rest[joint]
+                    pad=forward*shift-np.array([0.,0.,rest[2]])
+                    point=positions[joint]+apply(world[joint]@self.restrot[joint].T,pad)
+                    heels.append(point[:,2])
+            else:
+                sole=positions[foot]+apply(world[foot]@self.restrot[foot].T,tip)
+                heels.extend([positions[foot][:,2]-base[2],sole[:,2]-(base+tip)[2]])
             source_heels.append(sp[leg+'ToeBase'][sl,2])
         ground=np.min(heels,axis=0)
         raw_height=np.min(source_heels,axis=0)
         lift=np.clip((raw_height-np.percentile(raw_height,8)) *factor,0.,22.)
-        offset[:,2]=np.clip(-ground+lift,-48.,36.)
+        offset[:,2]=np.clip(-ground+(0. if plant_soles else lift),-48.,36.)
         if walk:
-            # Distribute the tiny motion-capture seam mismatch over a full stride.
-            for bone,qs in loc.items():
-                target=qs[0] if qs[-1]@qs[0]>0 else -qs[0]
-                ramp=np.clip((xf-.72)/.28,0,1); ramp=ramp*ramp*(3-2*ramp)
-                loc[bone]=unit(qs+ramp*(target-qs[-1]))
             offset-=xf*(offset[-1]-offset[0])
         parent=self.bones[hips][0]
         trans=np.asarray(self.bones[hips][1])+apply(self.restrot.get(parent,IDENTITY).T,offset)/self.scale.get(parent,1.)

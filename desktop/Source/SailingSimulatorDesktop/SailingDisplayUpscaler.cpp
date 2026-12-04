@@ -15,7 +15,7 @@ public:
     ISpatialUpscaler* Fork_GameThread(const FSceneViewFamily&) const override { return new FSailingDisplayUpscaler; }
     FScreenPassTexture AddPasses(FRDGBuilder& GraphBuilder,const FViewInfo& View,const FInputs& Inputs) const override
     {
-        return AddDefaultUpscalePass(GraphBuilder,View,Inputs,EUpscaleMethod::CatmullRom);
+        return AddDefaultUpscalePass(GraphBuilder,View,Inputs,EUpscaleMethod::Bilinear);
     }
 };
 
@@ -42,7 +42,6 @@ void USailingViewportClient::RegisterDisplayUpscaler()
 
 bool USailingViewportClient::ShouldUpscaleDisplay(const FSceneViewFamily& Family) const
 {
-    return bUltra && ShadingMode==Sailing::EShadingMode::Target60 && Family.RenderTarget==Viewport &&
-        Family.SecondaryViewFraction<1.f && ShadingBudget.TemporalFraction()<1.f;
+    return Family.RenderTarget==Viewport && Family.SecondaryViewFraction>0.f && Family.SecondaryViewFraction<1.f;
 }
 #endif

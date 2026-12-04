@@ -2,9 +2,61 @@
 
 This file is the repository-level operating manual for automated coding agents and human contributors. It applies to every file below the repository root unless a more specific `AGENTS.md` is added in a subdirectory.
 
-The application is an interactive, browser-based tropical sailing simulator. It is not a static landing page and it is not the legacy single-file HTML prototype. The current source of truth is the modular TypeScript simulator in `src/simulator`, rendered by a small React application and deployed as a Cloudflare Worker through ChatGPT Sites.
+Sailing Simulator Pro has two playable runtimes. The native desktop game is the Unreal Engine project in `desktop/`. The browser game is the React and Three.js application in `app/` and `src/simulator/`, built as a Cloudflare Worker for ChatGPT Sites. The runtimes have their own physics, rendering, input, and saves. Some source assets are shared. Identify the target runtime before changing code or choosing checks.
 
-## 1. Product concept
+Use the codebase-memory graph to find symbols, trace callers, and read focused source snippets. Index this checkout if it has no graph. Use repository files directly for configuration, documentation, generated layouts, and working-tree changes the graph lacks.
+
+## Desktop game (Unreal Engine)
+
+The desktop source of truth is [SailingSimulatorDesktop.uproject](desktop/SailingSimulatorDesktop.uproject), with Unreal Engine 5.8 (5.8.4 in the [desktop guide](desktop/README.md)). The playable default map is `CoralPass`. `SeaTrial` remains available for development. Desktop packaging targets Apple Silicon macOS. The numbered sections below describe the browser runtime unless they explicitly name desktop.
+
+### Desktop workflow
+
+| Command or path | Purpose |
+| --- | --- |
+| `npm start` | On macOS, builds the Unreal editor target, opens a playable preview, and watches C++, assets, and configuration. On other platforms, starts the web production server. |
+| `npm run build` | On macOS, builds and cooks the Apple Silicon Shipping player, verifies its signature and packages, and creates the DMG. On other platforms, runs the verified web build. |
+| `npm run installapp` | Installs the verified DMG into `/Applications` on macOS. |
+| `npm run dev`, `npm run build:web`, `npm run start:web` | Explicit browser commands on every platform. |
+| `desktop/Tools/macos.sh`, `desktop/Tools/watch.mjs` | Desktop build, preview, and installation entry points. Set `UE_ROOT` for an engine installation outside the default locations. |
+| `desktop/Config`, `desktop/Content` | Source configuration, maps, cooked-asset inputs, and packaging rules. The DMG is written to `desktop/Saved/Builds/Sailing-Simulator-Pro-macOS-arm64.dmg`. Binaries, Intermediate, Saved, and DerivedDataCache are generated. |
+| `desktop/Source/SailingLoadingScreen`, `desktop/Content/Slate/Startup` | Native Slate loading screen and its staged artwork. |
+| `npm run localization:desktop` | Runs the desktop localization generator in `desktop/Tools/localization.ts`. Desktop uses thirty languages and shares some strings with the web app. |
+
+### Desktop source map
+
+The C++ paths in this table are relative to `desktop/Source/SailingSimulatorDesktop/`.
+
+| Files | Responsibility |
+| --- | --- |
+| `SailingTrial.cpp`, `SailingPhysics.cpp`, `SailingWaterMath.inl` | Yacht and world integration, 60 Hz vessel physics, sail and engine forces, Chaos buoyancy, coastal shoaling, and Kelvin wakes. The mesh, materials, and swimmer use the same wave clock and spectrum. Keep the CPU and shader water calculations aligned. |
+| `SailingWeather.cpp`, `SailingPlayerController.cpp`, `SailingDisplay.cpp`, `SailingDisplayUpscaler.cpp`, `SailingViewportClient.cpp` | Day cycle, weather, exposure, graphics presets, display resolution, spatial reconstruction, capture, and frame timing. macOS Ultra can adjust internal shading independently of output. Weather meters the whole frame, dims storms while retaining midtone colour, and limits bloom to highlights. Scaled frames use bilinear reconstruction to avoid bright rims around spray and rigging. |
+| `SailingExplorer.cpp`, `SailingBodyCollision.h`, `SailingPierLadder.cpp`, `SailingMooringComponent.cpp` | First-person walking and swimming, boarding and ladders, mooring and gangways. Probe the floor from the resolved swimmer position and sweep for standing headroom. Pier decks and hulls constrain movement through the body sweep, while passages between piles and between catamaran hulls remain swimmable. |
+| `SailingIslandCoast.cpp`, `MegaIslandLayout.inl`, `SailingMegaIsland.cpp`, `SailingBayfront.cpp` | Meridian terrain, berths M01–M08, floating pontoons and ramps, visitor piers, waterfront, and skyline. Use shared berth and coast dimensions for collision, mooring, charts, and scripted routes. The C++ boundary converts the survey's metres into Unreal centimetres. |
+| `SailingMeridianStreets.cpp`, `SailingCityLife.cpp`, `SailingCrowdMotion.cpp` | Terrain-following roadways, sidewalks, kerbs, lawns, signal-controlled crossings, and resident movement. Pedestrians use connected footpaths and timed crossings, match gait to movement speed, and blend captured gestures. Seven native rigs each have 72 motion sequences, mesh LODs, and a shadow body. |
+| `SailingSeabed.cpp`, `SeabedSites.inl`, `SailingFinds.cpp`, `SailingCrabs.cpp`, `SailingSharks.cpp` | Seabed relief and caves, salvage, crabs, and shark encounters. Seeded patches stream instanced seagrass, fronds, coral, and rock urchins around the camera using eligible seabed geometry. `Sailing::InPortWater` supplies shared port boundaries for habitat and shark behaviour. |
+| `SailingPortEconomy.cpp`, `SailingPortState.h`, `SailingMeridianInteraction.cpp`, `SailingMeridianFleet.cpp`, `SailingMeridianSurvey.cpp`, `SailingExpeditionShip.cpp` | Meridian's service counters, local save, wallet, delivery contracts, staffed routes and investments, vehicles, survey craft, and ship upgrades. Read the playable flow in the desktop guide and check the current implementation before treating a plan in `docs/desktop/` as shipped behaviour. |
+| `SailingPausePanel.cpp`, `SailingPauseVoyage.cpp`, `SailingPauseAudio.cpp`, `SailingDeckPanels.cpp`, `SailingInventoryActions.cpp` | Voyage overview and navigation, graphics preview, audio channels and local music library, map and inventory. Desktop sound starts enabled, radio starts off, and the diesel, horn, and bell use local recordings. |
+| `SailingMarineTraffic.cpp`, `SailingWake.cpp`, `SailingHarbourFX.cpp`, `SailingMeridianAudio.cpp` | Ships and moorings, wake and spray, harbour effects, and Meridian's spatial audio. |
+
+The desktop voyage starts under sail. Meridian joins the lighthouse harbour and volcanic islands in Coral Pass. Its marina has eight player berths, separate visitor piers, and a deep-water cargo pier. Use `Q` for the chart and `F` on the chart to fit all islands. `E` secures or releases a mooring and operates adjacent gangways, ladders, or service counters. `T` leaves or returns to the helm. `Tab` opens the 100-cell hold, including over the map and paused settings. The pause overview shows voyage conditions and supports keyboard navigation, an in-scene graphics preview, and independent music, environment, and motor levels. The chart previews safe arrivals for fast travel. The wallet gives 1,000 coins at the start, a paid crossing costs 100, and a 90-coin harbour ticket covers one such crossing. Free returns are available to the discovered marina and cays with completed deliveries.
+
+### Desktop asset pipelines
+
+- Meridian geography starts in `desktop/Tools/data/MegaIslandLayout.json`. Use `bake_mega_island.py` and `prepare_mega_models.py`, then import with `build_mega_island.py` in Unreal. The generated `MegaIslandLayout.inl`, terrain, and `desktop/Content/MegaIsland/Data/CoastField.rgba16` must agree. The chart, navigation, hull clearance, and wave attenuation all depend on the baked survey.
+- The skyline uses the source GLBs under `assets/mega-island/skyscrapers/`. `prepare_meridian_plaza.py` extracts the supplied plaza shell. The skyline-only rebuild in the desktop guide uses the Blender layout/model switches and the Unreal `SAILING_SKYLINE_ONLY`, `SAILING_REBUILD_MERIDIAN_SURFACES`, and `SAILING_REIMPORT_MERIDIAN` options. For streets, `prepare_meridian_streets.py` extracts the road finishes and bakes the lawn mesh. `build_mega_island.py` can refresh them through `import_meridian_streets.py` with `SAILING_STREETS_ONLY=1`.
+- Use `prepare_meridian_people.py` and `import_meridian_people.py` for resident meshes. Use `prepare_meridian_street_motion.py` and `import_meridian_motion.py` for the pinned capture library. Verify rig LODs, skinning, ankle height, and each rig's motion set together.
+- Coastal maps and generated materials are authored through `desktop/Tools/create_coral_pass.py` and `coastal_materials.py`. Rebuild surveyed rock surf with `bake_rock_surf.py` in Unreal and `bake_rock_wash.py` in Blender. Rebuild seabed terrain with `bake_seabed.py` and `import_seabed.py`. For new benthic meshes, use `bake_seabed_life.py` and the `import_seabed_life.py` step in the Coral Pass import. A shared depth-profile change also requires a Meridian terrain bake.
+- The Single Layer Water material uses visible foam for diffuse coverage, disturbed water for roughness and specular attenuation, and submerged bubbles for scattering and extinction. Preserve those roles when tuning wakes. Keep shallow sediment under scene lighting so pier decks can shade the seabed.
+- `assets/world-surfaces/` records the streamed 4K texture library and its licenses. Use `import_world_surfaces.py` to import, bind, and verify textures after changing the associated materials or rebuilding the world. Keep desktop asset credits in `public/models/README.md` and the relevant Meridian audio, motion, and skyline credit files in `desktop/Content`.
+
+### Desktop verification
+
+- Use Unreal Automation for C++ and runtime changes. Run `Sailing.Meridian` on Coral Pass with `-SailingMeridianVolatile` to isolate the test wallet. The suite covers arrivals, mooring, transactions, route traversal, collision, swimming below piers, and native motion. `Sailing.Controls` covers display modes, graphics, weather colour, input, and pause navigation.
+- Use the replay options in the desktop guide to inspect visual changes. `-SailingWaterView=meridian-facade` frames the skyline and `meridian-underpier` exercises the water passages. `-SailingCaptureNative` captures at the requested output resolution. For performance comparisons, use `-SailingBenchmark` and optionally `-SailingFrameTrace`, holding weather and output resolution fixed and recording the internal shading size as well as frame times.
+- For a Shipping build, `macos.sh` checks required shader failures, verifies the app signature, and runs `verify_meridian_package.py` against the IoStore contents. `desktop/Tools/test_meridian_player.py` checks that a supplied packaged app renders advancing frames on the street and in the harbour office with sound enabled.
+
+## 1. Browser product concept
 
 Sailing Simulator Pro presents a responsive catamaran in a stylized but physically legible tropical sea. Its design goal is a convincing, immediately playable marine scene on desktop and mobile hardware rather than a naval-architecture-grade solver.
 
@@ -24,7 +76,7 @@ The experience should communicate the following at a glance:
 
 Visual richness must not come at the expense of a stable frame rate. Medium mobile GPUs are an explicit target. Prefer perceptually useful detail over indiscriminate polygon count, texture resolution, draw calls, or particle count.
 
-## 2. Non-negotiable architectural rules
+## 2. Browser architectural rules
 
 1. Keep one `Simulator` owner, one `RenderLoop`, one fixed-step update, and one variable-rate render update.
 2. Do not append alternate implementations to the end of another file or redefine global functions.
@@ -37,7 +89,7 @@ Visual richness must not come at the expense of a stable frame rate. Medium mobi
 9. Required assets fail the loading phase clearly. Optional assets are omitted cleanly; never replace a failed detailed animal with a crude procedural primitive.
 10. Preserve asset attribution and license information in `public/models/README.md` whenever models are added, replaced, or transformed.
 
-## 3. Runtime and toolchain
+## 3. Browser runtime and toolchain
 
 | Layer | Current implementation | Notes |
 | --- | --- | --- |
@@ -92,6 +144,7 @@ The repository is intentionally self-contained at runtime. Three.js and applicat
 | `src/simulator/core/RenderBudget.ts` | Pure pixel budget (`budgetPixelRatio`), GPU-time governor (`GpuGovernor`) that eases the render scale, and the frame-rate judge (`FpsJudge`) for the preset fallback |
 | `src/simulator/core/GpuTimer.ts` | Asynchronous GPU frame timing through `EXT_disjoint_timer_query_webgl2`, where the browser has it |
 | `src/simulator/core/AssetManager.ts` | Manifest, parallel GLB loading, required/optional behavior, cloning, progress, disposal |
+| `src/simulator/core/ModelResources.ts` | Handheld texture sizing before upload and model-owned GPU resources and bitmap disposal |
 | `src/simulator/core/QualityManager.ts` | Low/medium/high settings, DPR, shadows, ocean tessellation and shader detail, post-processing switches, adaptive quality |
 | `src/simulator/core/PostProcessing.ts` | HDR scene target, bloom, lens finish, tone mapping; bypassed on the low preset |
 | `src/simulator/core/ShaderPatch.ts` | Composable `onBeforeCompile` patches for built-in materials |
@@ -231,7 +284,8 @@ The repository is intentionally self-contained at runtime. Three.js and applicat
 | Path | Responsibility |
 | --- | --- |
 | `scripts/build-verified.sh` | Canonical production build wrapper |
-| `scripts/start.sh` | Local production launcher for npm/Yarn: builds and verifies missing or incomplete output before starting Vinext; reuses a verified build |
+| `scripts/start.sh`, `scripts/build-inputs.mjs` | Web production launcher and source fingerprint. Rebuild when output is missing, incomplete, or stale, and reuse the verified build when the fingerprint matches. |
+| `scripts/prepare-loading-mark.mjs` | Extracts the supplied GIF's first frame into a hashed, centered web loading mark. The CSS rotates the static SVG and respects reduced motion. |
 | `scripts/start-server.mjs` | Starts Vinext and opens the default browser once it confirms it is listening, using the actual host/port; `BROWSER=none` or CI suppresses opening |
 | `scripts/run-bounded.mjs` | Portable build deadline and subprocess termination (macOS/Linux, no GNU timeout required) |
 | `scripts/sites-env.sh` | Reproducible environment wrapper for lint/type/build commands |
@@ -244,6 +298,8 @@ The repository is intentionally self-contained at runtime. Three.js and applicat
 | `tests/unit/assets.test.ts` | GLB quality/rig/animation/weight constraints and island geometry constraint |
 | `tests/unit/i18n.test.ts` | Language coverage, aliases, fallback, and preference semantics |
 | `tests/unit/rendering.test.ts` | Static batching, shell detection, shared skeletons, exact skinned merging, distant fish meshes |
+| `tests/unit/mobile-stability.test.ts` | Route-specific GLBs, texture limits, shared assets, late disposal, serial background adoption, and context recovery |
+| `tests/unit/startup.test.ts` | Web production launcher, verified build reuse, stale bundle rebuild, and browser startup |
 | `tests/unit/helm.test.ts` | Chart plotter orientation against the rendered view, range steps, needles, compass, lever |
 | `tests/unit/world.test.ts` | Endless islands (every cell inhabited, no overlaps, land within 2 km), exact coast search, shader slots, ship lanes, steering, contact, Kelvin wake, horns, gull flight, loop subdivision |
 | `tests/unit/rig-and-reef.test.ts` | Boom and gybe, underwater absorption, wet band, foil sections, reef-fish schooling |
@@ -303,6 +359,8 @@ When introducing a model, document its native axis, units, expected bounding dim
 
 Required asset failures move the simulator to an error state and surface a readable message. Optional wildlife failures log a warning and omit that animal.
 
+The web loading screen preloads the centered mark from `app/layout.tsx` and rotates it in CSS. Keep the preload, CSS path, and `public/sw.js` precache in sync when regenerating the mark. `AssetManager` loads marine assets on both routes and limits campaign-only boats, weapons, and characters to `/story`. Background adoption and shader compilation finish before the next model starts loading.
+
 ## 7. Frame-order contract
 
 The order of each simulation frame is an invariant.
@@ -351,9 +409,9 @@ The persistence key is `sailing-simulator-pro-preferences-v2`. Persisted fields 
 
 An engine start selects slow ahead when the throttle is near neutral and never touches the engine-sound preference: engine power and engine sound are independent controls.
 
-On coarse input devices the simulator starts at low quality. Saved high quality is not blindly restored on mobile (a saved `high` becomes `medium`). Treat this as a safety guard.
+On coarse input devices Auto starts at Low. Loading a saved High or Ultra choice applies Medium on those devices. The player can select High or Ultra during the session.
 
-**Quality choice.** The player picks `auto`, `low`, `medium` or `high` (`QualityChoice`; the snapshot carries both `qualityChoice` and the level in force, `quality`). **Only `auto` changes anything by itself**: a chosen preset is never lowered or raised, and the GPU governor (render scale) and the frame-rate judge are switched off for it (`QualityManager.setAdaptive`, `Simulator.applyQualityMode`). Every preset aims for 60 fps, a chosen one included: the render scale (never the preset) adapts on every preset, and only Auto changes the preset, once the scale has nothing more to give. The GPU governor's budget is `AUTO_GPU_TARGET_MS` (11 ms) and a frame-rate window counts as slow below `AUTO_SLOW_FPS` (50). No saved choice means auto.
+**Quality choice.** The player picks Auto, Low, Medium, High, or Ultra. The snapshot carries the requested `qualityChoice` and the level in force, `quality`. Render scale can adapt at each quality level. Automatic preset changes are limited to Auto, which tops out at High on desktop and can only step down on handhelds. No saved choice means Auto.
 
 **Chart.** `ExploredSea` (`map/ChartMath.ts`) is the fog of war: 160 m cells revealed within `SIGHT_RANGE` (720 m) of the yacht, saved as row runs under `sailing-simulator-chart-v1` (at most `MAX_EXPLORED`, oldest forgotten first, saved at most every 6 s and on dispose); squares charted by the earlier `exploredCells` chart are carried over on load. `Simulator.chart(x0, z0, x1, z1)` assembles what the chart draws from the same world maths the simulation uses (islands of the cells in view, volcanoes and places with their found flag, finds afloat, the track); `ChartView.tsx` and `chartDraw.ts` draw the minimap and the full chart (key `N`, or the map button), north-up.
 
@@ -919,6 +977,8 @@ Performance measures in place (keep them when changing these systems):
 
 Before increasing visual cost, measure the current bottleneck (`renderer.info.render.calls` and `.triangles` with `info.autoReset` off across the post-processing passes, texture uploads per frame, and a CPU profile of `render`). Favor shader detail, instancing, LOD, texture compression, smaller shadow casters, and bounded effects over more individual objects. The running simulator is `window.__simulator` in development, and in a production build when the page is opened with `?debug` (for profiling the shipped code; never otherwise).
 
+**Handheld model memory.** `ModelResources` caps imported model textures at a 1024 px edge and approximately 12 MiB of decoded RGBA including mipmaps per model before GPU upload. Shared images are processed once and keep their sampler and colour-space settings. Source images still have to decode. `ScreenLod` drops registrations when a model or its ancestor leaves the scene and frees unused LOD index buffers while preserving shared source attributes. See [the mobile stability notes](docs/mobile-stability.md) for the remaining Safari verification.
+
 **Sand** (`IslandSurface`) also has grain-scale micro-normals (faded below a pixel) and sun sparkle: per-cell facets on a grid sized to the pixel footprint (two levels blended) that flash when they mirror the sun into the eye, none in shade, on the swash or at night.
 
 ## 21. Local 3D asset manifest
@@ -963,17 +1023,17 @@ For every new or replacement GLB:
 
 ## 22. Testing requirements
 
-Run all of these before committing a behavioral change:
+Run these for a browser behavioural change:
 
 ```bash
 npm test
 npm run typecheck
 npm run lint
-npm run build
+npm run build:web
 git diff --check
 ```
 
-The Sites checkpoint performs its own production build and rendered smoke verification, but local failures should be fixed before deployment.
+The verified web build runs `npm run test:rendered` before writing its startup marker. The Sites checkpoint performs its own build and rendered verification. For native work, follow Desktop verification above.
 
 ### Unit-test expectations by subsystem
 
@@ -1035,23 +1095,23 @@ Rules:
 
 - required asset failure must show the React error card;
 - optional asset failure must omit the feature and retain the rest of the scene;
-- WebGL context loss stops the loop and reports a recoverable status;
-- context restoration restarts the loop;
+- WebGL context loss stops the loop, including during startup. Recovery time counts only in the foreground.
+- Context restoration clears the earlier error, resumes on Low, and restarts the loop when initialization is complete.
 - audio interruption changes `audioReady` and waits for a trusted gesture;
 - local-storage failure must not block the current language or control session;
-- `dispose()` must be safe after partial initialization;
+- `dispose()` must be safe after partial initialization. Discard late async results, release model resources and close owned image bitmaps, and release the WebGL context when the React route unmounts.
 - do not leave event handlers from an earlier simulator instance attached after hot reload or navigation.
 
 ## 24. Development workflow
 
-### Install and run
+### Install and run the browser game
 
 ```bash
 npm ci
 npm run dev
 ```
 
-Use the URL printed by Vite/Vinext. The application is a modular React/Three.js build; there is no public standalone simulator HTML file.
+Use the URL printed by Vite/Vinext. For a local production preview, use `npm run start:web`. It compares the sources, config, and public assets against the verified build marker, rebuilds stale output, and opens the browser once the server listens.
 
 ### Before editing
 
@@ -1072,16 +1132,16 @@ Use the URL printed by Vite/Vinext. The application is a modular React/Three.js 
 
 ### Before handing off
 
-1. run unit tests, typecheck, lint, production build, and `git diff --check`;
+1. run the checks for the affected runtime and `git diff --check`;
 2. inspect `git diff --stat` and the actual diff;
 3. verify no generated output or downloaded source archive is staged accidentally;
-4. deploy through the Sites checkpoint workflow when the user expects a published version;
+4. deploy the browser game through the Sites checkpoint workflow when the user expects a published version;
 5. commit and push to GitHub only when the user explicitly asks for it;
 6. report exactly what was tested and whether the live deployment reached a terminal ready state.
 
-## 25. Hosting and deployment
+## 25. Web hosting and deployment
 
-This project contains `.openai/hosting.json`, so ChatGPT Sites is the canonical deployment workflow.
+`.openai/hosting.json` identifies the ChatGPT Sites project for the browser game. Use `npm run build:web` when selecting an explicit web build command. Desktop releases use the Unreal Shipping and DMG workflow above.
 
 Operational rules for agents:
 
@@ -1102,20 +1162,9 @@ If the deployment is unavailable, inspect the exact Sites project and deployment
 
 ## 26. Git and remote policy
 
-This working tree can have two remotes:
+In this checkout, `origin` points to the GitHub repository at `https://github.com/Chepman32/Sailing-Simulator.git`, and the desktop development branch tracks `origin/desktopVersion`. The Sites project has its own deployment workflow. Confirm remote URLs and the requested target branch before an authorized push.
 
-- `origin`: Sites-managed repository/deployment remote;
-- `github`: `https://github.com/Chepman32/Sailing-Simulator.git`.
-
-Before pushing GitHub:
-
-1. fetch `github main`;
-2. inspect the commit graph and merge base;
-3. preserve commits that exist only on GitHub;
-4. reconcile with a normal fast-forward, merge, or safe rebase as appropriate;
-5. never force-push unless the user explicitly requests history replacement and the risk has been reviewed;
-6. push the tested deployment commit to `github main`;
-7. report the resulting commit hash.
+Fetch the target branch and inspect the commit graph and merge base. Preserve remote-only commits and reconcile with a normal fast-forward, merge, or safe rebase. For an authorized push of the web deployment, use `main` unless the user specifies another branch. Report the resulting hash. Force-push requires an explicit history-replacement request and review of the risk.
 
 Do not commit every exploratory change. The standing project preference is to publish each completed version when requested/authorized, but commit and push GitHub only when the user explicitly asks.
 
@@ -1273,7 +1322,7 @@ A simulator change is complete only when:
 - state transitions are explicit and bounded;
 - related resources dispose cleanly;
 - relevant unit/asset/i18n tests are added or updated;
-- `npm test`, typecheck, lint, production build, and diff whitespace checks pass;
+- checks for the affected runtime and diff whitespace checks pass;
 - documentation and model licenses remain accurate;
 - mobile performance and controls have been considered;
 - the authorized Sites checkpoint reaches ready status when publication is requested;
@@ -1406,6 +1455,7 @@ Now and then the whole scene vanished for up to several seconds, leaving the int
 - **Torch** (F, on foot, on deck and in the water): `UnderwaterWorld.updateTorch` drives the one `DiveTorch` spot light everywhere (weaker in air). It comes on by itself whenever the skipper goes under at night or night falls while he is down (`Simulator.autoTorch`); once the player switches it himself it is his until the next dive; at dawn a torch the dark put on goes off; back at the wheel it is pocketed.
 - **Thunder** (`audio/ThunderSynth.ts`, `AudioSystem.strikeThunder`): synthesised from the bolt, after Few and Ribner & Roy: a tortuous channel (main leader homed onto the strike point, branches, a discharge spreading along the cloud base) of 9 m pieces, each an N-wave whose width grows with range and whose edges the air rounds off, radiated square to the piece (so pieces across the line of sight are the claps), plus the sea's mirror image; heard from where each piece is, so the sound starts when the nearest part arrives, cracks close by and only rolls far off. Compressed against a zero-phase level, played through a distance low-pass and a low shelf into a shared convolution echo (`thunderReverb`). The eruption's boom keeps the old `thunder()`.
 - **Swimming in a storm**: the water carries a swimmer (`SwimWorld.drift` → `OceanSystem.orbital` → `oceanOrbitalVelocity`, linear-theory orbital velocity of every wave component, fading as e^(−k·depth)): forward under a crest, back in a trough, metres in a storm swell; the floating body is rolled and pitched by the slope under it over a body length, a little behind it (`waveRoll`, `wavePitch`).
+- **Web dive input.** A tap on the dive control or the C/Ctrl binding schedules the first fin stroke even when the press and release land between frames. In `stepSwim`, explicit ascend or descend input controls vertical movement when the view is pitched. Releasing vertical input restores pitch-based swimming.
 - **Crates** hold gold (40–220, rounded as a trader would) or, two times in five, the next level of an upgrade not yet at its top, cheaper ones likelier, fitted at once (`lootContents(item, unlocked, upgrades)`, `CrateReward`). The old cargo texts are gone.
 - **Bigger finds**: floating bottle ×2.7, crate 1.85 m, flamingo ×1.65 (drafts and the bottle's glow to match); sea-floor finds are laid bigger than life by kind (`FIND_SHOWN_SCALE`: small things most, a chest hardly), their glints bigger and higher, the reach measured to the scaled top.
 - **Whales** keep twice as far off a coast: their own depth field (`whaleDepthExact`, cached as `whaleDepthAt`) squeezes the shelf within `WHALE_SHORE_KEEP` (57 m) to under the 13.5 m they steer by; the hard line is ~43 m out (was ~21 m).

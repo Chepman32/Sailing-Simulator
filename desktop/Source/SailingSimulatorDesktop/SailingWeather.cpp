@@ -384,7 +384,9 @@ void ASailingWeather::Tick(float DeltaSeconds)
     {
         if (Sun)
         {
-            Sun->SetActorRotation(FRotator(-Value(&FWeather::Altitude)+17*StormSky*Strengths[0], Value(&FWeather::Azimuth)+180-5*StormSky, 0));
+            // Time of day sets the solar angle. A passing squall attenuates the
+            // sun without lighting the cloud base as though it were sunset.
+            Sun->SetActorRotation(FRotator(-Value(&FWeather::Altitude), Value(&FWeather::Azimuth)+180, 0));
             UDirectionalLightComponent* Light = Sun->FindComponentByClass<UDirectionalLightComponent>();
             Light->SetIntensity(SunLux);
             // Dense cloud spreads the remaining direct light over a broad patch of sky.
@@ -402,7 +404,7 @@ void ASailingWeather::Tick(float DeltaSeconds)
                 Light->MarkRenderStateDirty();
             }
 #endif
-            Light->SetLightColor(FMath::Lerp(FLinearColor::White, FLinearColor(.72f,.83f,1.f), Obscured));
+            Light->SetLightColor(FMath::Lerp(FLinearColor::White, FLinearColor(.62f,.80f,1.f), Obscured));
             Light->SetLightSourceAngle(.53f + 1.5f*Obscured);
             Light->SetLightSourceSoftAngle(3.f*Obscured);
             // The real-time sky capture supplies the broad reflection. Only the
@@ -413,24 +415,29 @@ void ASailingWeather::Tick(float DeltaSeconds)
             const float ShaftStrength = bUltra ? 1.82f : bDetailed ? 1.48f : 1.f;
             Light->SetVolumetricScatteringIntensity(ShaftStrength*Value(&FWeather::Scattering)*(1.f-.85f*Obscured));
             Light->SetEnableLightShaftOcclusion(bDetailed && SunLux > 500.f);
-            Light->SetEnableLightShaftBloom(bDetailed && SunLux > 500.f);
+            Light->SetBloomScale((bUltra ? .24f : .14f) * (1.f-Obscured));
+            Light->SetEnableLightShaftBloom(bDetailed && SunLux > 500.f && Obscured < .99f);
         }
         if (Moon) Moon->GetLightComponent()->SetIntensity(MoonLux);
         if (Optics)
         {
             const float Noon = Strengths[0] * FMath::SmoothStep(32000.f, 82500.f, SunLux);
-            Optics->Settings.AutoExposureBias = .13f - 1.35f*Strengths[3] - .32f*Strengths[4] - .16f*Noon - .24f*Strengths[1] - .37f*StormSky;
-            Optics->Settings.bOverride_ColorGainHighlights = true;
-            // The pale foam and reflected overcast take their colour from the
-            // cool skylight once the warm solar disc disappears behind rain.
-            Optics->Settings.ColorGainHighlights = FVector4(1.f-.025f*StormSky, 1.f+.025f*StormSky,
-                1.f+.14f*StormSky, 1.f-.19f*Noon);
-            Optics->Settings.bOverride_BloomIntensity = true;
-            Optics->Settings.BloomIntensity = (bUltra ? .42f : bDetailed ? .28f : .13f) - .10f * Noon;
-            Optics->Settings.bOverride_ColorSaturation = true;
-            Optics->Settings.ColorSaturation = FVector4(1 - RainStrength * .35, 1 - RainStrength * .29, 1 - RainStrength * .19, 1);
-            Optics->Settings.bOverride_ColorGain = true;
-            Optics->Settings.ColorGain = FVector4(1 - RainStrength * .31, 1 - RainStrength * .20, 1 - RainStrength * .07, 1);
+            const float Daylight = 1.f - Strengths[3] - .45f*Strengths[4];
+            auto& Settings = Optics->Settings;
+            // Meter the loss of daylight in stops. The chroma of paint, skin
+            // and foliage then follows the light on the surface.
+            Settings.AutoExposureBias = .13f - 1.90f*Strengths[3] - .32f*Strengths[4] - .16f*Noon
+                - .24f*Strengths[1] - (.42f+.58f*Daylight)*StormSky;
+            Settings.bOverride_WhiteTemp = true;
+            Settings.WhiteTemp = 6500.f - 1050.f*StormSky*StormSky*Daylight;
+            Settings.bOverride_ColorSaturationMidtones = true;
+            Settings.ColorSaturationMidtones = FVector4(1, 1, 1, 1.13f+.08f*Daylight+.18f*StormSky);
+            Settings.bOverride_ColorSaturationShadows = true;
+            Settings.ColorSaturationShadows = FVector4(1, 1, 1, 1.04f+.055f*Daylight+.05f*StormSky);
+            Settings.bOverride_ColorGainHighlights = true;
+            Settings.ColorGainHighlights = FVector4(1, 1, 1, 1.f-.19f*Noon-.22f*Strengths[3]);
+            Settings.bOverride_BloomIntensity = true;
+            Settings.BloomIntensity = (bUltra ? .30f : bDetailed ? .21f : .11f) * (1.f-.16f*Noon) * (1.f-.50f*StormSky);
         }
         if (CloudInstance)
         {
@@ -481,6 +488,12 @@ void ASailingWeather::Tick(float DeltaSeconds)
             // Rain obscures distant land while light still reaches the nearby
             // windward faces. Keep the wet boundary layer low over the sea.
             const float RainBank = StormSky*(1-Immersion);
+            // Delay the first few metres of air scattering. Keep the measured
+            // extinction of the rain bank for the skyline and the horizon.
+            const float ClearAirCm = (360.f + 480.f*RainStrength) * (1.f-Immersion);
+            HeightFog->SetStartDistance(ClearAirCm);
+            HeightFog->SetVolumetricFogStartDistance(ClearAirCm);
+            HeightFog->SetVolumetricFogNearFadeInDistance(600.f * RainBank);
             HeightFog->SetFogHeightFalloff(.22f+.31f*RainBank);
             // A shallow layer of humid air catches the shadows of the palms at
             // dawn and dusk. Spend the fog slices on that coastal layer.
@@ -612,7 +625,6 @@ void ASailingWeather::SetGraphicsQuality(int32 Level, bool bTarget60)
         UpdateSunShadows();
         Light->SetOcclusionDepthRange(bUltra ? 62000.f : 42000.f);
         Light->SetOcclusionMaskDarkness(bUltra ? .24f : .42f);
-        Light->SetBloomScale(bUltra ? .29f : .18f);
         Light->SetBloomThreshold(1.7f);
         Light->CloudShadowStrength = bUltra ? .94f : bDetailed ? .87f : .78f;
         Light->CloudShadowOnSurfaceStrength = bDetailed ? .88f : .78f;
@@ -628,9 +640,11 @@ void ASailingWeather::SetGraphicsQuality(int32 Level, bool bTarget60)
         Settings.bOverride_LensFlareThreshold = true;
         Settings.LensFlareThreshold = 3.5f;
         Settings.bOverride_SceneFringeIntensity = true;
-        Settings.SceneFringeIntensity = bUltra ? 0.f : bDetailed ? .18f : 0.f;
-        Settings.bOverride_ChromaticAberrationStartOffset = true;
-        Settings.ChromaticAberrationStartOffset = .68f;
+        Settings.SceneFringeIntensity = 0.f;
+        Settings.bOverride_Sharpen = true;
+        Settings.Sharpen = 0.f;
+        Settings.bOverride_BloomThreshold = true;
+        Settings.BloomThreshold = 1.25f;
         Settings.bOverride_MotionBlurAmount = true;
         Settings.MotionBlurAmount = bUltra ? 0.f : bDetailed ? .16f : Level == 1 ? .07f : 0.f;
         Settings.bOverride_MotionBlurMax = true;
@@ -653,12 +667,12 @@ void ASailingWeather::SetGraphicsQuality(int32 Level, bool bTarget60)
         Settings.LumenReflectionQuality = bUltra && !bTarget60 ? 2.f : 1.f;
         Settings.bOverride_ScreenSpaceReflectionQuality = bDetailed;
         Settings.ScreenSpaceReflectionQuality = bUltra ? 85.f : 68.f;
-        Settings.bOverride_LocalExposureHighlightContrastScale = bDetailed;
-        Settings.LocalExposureHighlightContrastScale = bUltra ? .82f : .90f;
-        Settings.bOverride_LocalExposureShadowContrastScale = bDetailed;
-        Settings.LocalExposureShadowContrastScale = bUltra ? .76f : .86f;
-        Settings.bOverride_ColorContrast = true;
-        Settings.ColorContrast = FVector4(1.f, 1.f, 1.f, bDetailed ? 1.04f : 1.f);
+        // A single exposure across silhouettes avoids bright or dark rims
+        // where trees and rigging cross bright sky.
+        Settings.bOverride_LocalExposureHighlightContrastScale = true;
+        Settings.LocalExposureHighlightContrastScale = 1.f;
+        Settings.bOverride_LocalExposureShadowContrastScale = true;
+        Settings.LocalExposureShadowContrastScale = 1.f;
     }
     bAtmosphereDirty = true;
 }

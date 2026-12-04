@@ -8,6 +8,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "ProceduralMeshComponent.h"
 #include "SailingTrial.h"
 
 using namespace Sailing::Meridian;
@@ -91,7 +92,36 @@ void ASailingMegaIsland::BuildBoulevardFronts(TArray<FBox2D>& Lots)
 void ASailingMegaIsland::BuildBayfront()
 {
     constexpr double DeckZ=1.8, Spacing=12., FirstX=156.;
+    constexpr double BoardwalkWidth=7., ApproachWidth=4.5;
+    constexpr double PierWidth=4.2, HeadWidth=4.2, FingerWidth=2.4, FingerLength=9.3;
     constexpr int32 Sections=32;
+    constexpr double DeckThickness=.29;
+    FVector2D Shore[Sections+1], Across[Sections+1];
+    for (int32 I=0; I<=Sections; ++I)
+        Shore[I]=BeachContour(FirstX+I*Spacing,1.25);
+    for (int32 I=0; I<=Sections; ++I)
+    {
+        const FVector2D Before=(Shore[I]-Shore[FMath::Max(0,I-1)]).GetSafeNormal();
+        const FVector2D After=(Shore[FMath::Min(Sections,I+1)]-Shore[I]).GetSafeNormal();
+        const FVector2D Bisector=(Before+After).GetSafeNormal();
+        Across[I]=FVector2D(-Bisector.Y,Bisector.X)/FVector2D::DotProduct(Bisector,I==Sections ? Before : After);
+    }
+    TArray<FVector> DeckVertices, DeckNormals;
+    TArray<FVector2D> DeckUV;
+    TArray<int32> DeckTriangles;
+    const auto DeckFace=[&](FVector A,FVector B,FVector C,FVector D)
+    {
+        const int32 Base=DeckVertices.Num();
+        const FVector Normal=FVector::CrossProduct(C-A,B-A).GetSafeNormal();
+        for (const FVector& P : {A,B,C,D})
+        {
+            DeckVertices.Add(P*100.);
+            DeckNormals.Add(Normal);
+            DeckUV.Add(FVector2D(P));
+        }
+        DeckTriangles.Append({Base,Base+1,Base+2,Base,Base+2,Base+3});
+    };
+    const FVector Down(0,0,-DeckThickness);
     FRandomStream Garden(65913);
     const auto& Promenade=Roads[5];
     BayLines=NewObject<UInstancedStaticMeshComponent>(this);
@@ -106,20 +136,33 @@ void ASailingMegaIsland::BuildBayfront()
     for (int32 I=0; I<Sections; ++I)
     {
         const double X=FirstX+I*Spacing;
-        const FVector2D A=BeachContour(X,1.25), B=BeachContour(X+Spacing,1.25);
+        const FVector2D A=Shore[I], B=Shore[I+1];
         const FVector2D Along=(B-A).GetSafeNormal(), Land(-Along.Y,Along.X);
         const double Yaw=FMath::RadiansToDegrees(FMath::Atan2(Along.Y,Along.X));
-        Bar(TEXT("Timber"),FVector(A,DeckZ),FVector(B,DeckZ),4.8,.29,true);
-        Bar(TEXT("White"),FVector(A-Land*2.29,DeckZ-.16),FVector(B-Land*2.29,DeckZ-.16),.28,.50);
+        // Mitered corners give the full width a continuous floor at each bend.
+        const FVector2D AHalf=Across[I]*(BoardwalkWidth*.5), BHalf=Across[I+1]*(BoardwalkWidth*.5);
+        const double Top=DeckZ+DeckThickness*.5;
+        const FVector SeaA(A-AHalf,Top), LandA(A+AHalf,Top), SeaB(B-BHalf,Top), LandB(B+BHalf,Top);
+        DeckFace(SeaA,LandA,LandB,SeaB);
+        DeckFace(SeaA+Down,SeaB+Down,LandB+Down,LandA+Down);
+        DeckFace(SeaA,SeaB,SeaB+Down,SeaA+Down);
+        DeckFace(LandA,LandA+Down,LandB+Down,LandB);
+        if (I==0) DeckFace(SeaA,SeaA+Down,LandA+Down,LandA);
+        if (I==Sections-1) DeckFace(SeaB,LandB,LandB+Down,SeaB+Down);
+        const double FasciaOffset=BoardwalkWidth*.5-.11;
+        Bar(TEXT("White"),FVector(A-Across[I]*FasciaOffset,DeckZ-.16),FVector(B-Across[I+1]*FasciaOffset,DeckZ-.16),.28,.50);
+        const double RailOffset=BoardwalkWidth*.5-.20;
+        const FVector2D RailA=A-Across[I]*RailOffset, RailB=B-Across[I+1]*RailOffset;
         const bool bPier=I==7 || I==20;
         if (!bPier)
         {
-            Bar(TEXT("Rail"),FVector(A-Land*2.20,DeckZ+1.05),FVector(B-Land*2.20,DeckZ+1.05),.10,.09,true);
-            Bar(TEXT("Rail"),FVector(A-Land*2.20,DeckZ+.55),FVector(B-Land*2.20,DeckZ+.55),.065,.065);
+            Bar(TEXT("Rail"),FVector(RailA,DeckZ+1.05),FVector(RailB,DeckZ+1.05),.10,.09,true);
+            Bar(TEXT("Rail"),FVector(RailA,DeckZ+.55),FVector(RailB,DeckZ+.55),.065,.065);
         }
         for (double F : {0.,.5})
         {
-            const FVector2D Post=FMath::Lerp(A,B,F)-Land*2.2;
+            if (bPier && F==.5) continue;
+            const FVector2D Post=FMath::Lerp(RailA,RailB,F);
             Box(TEXT("Timber"),FVector(Post,DeckZ+.39),{.18,.18,1.37},true,Yaw,75000);
         }
         if (I%2==0)
@@ -127,11 +170,11 @@ void ASailingMegaIsland::BuildBayfront()
             const FVector2D Palm=(A+B)*.5+Land*Garden.FRandRange(5.,8.);
             const double H=Garden.FRandRange(7.5,12.6);
             Model(TEXT("Coastal_CoconutPalm"),FVector(Palm,BayGrade(Palm)-.15),{H*.83,H*.88,H},Garden.FRandRange(0.,360.),false,230000);
-            const FVector2D Lamp=A+Land*2.08;
+            const FVector2D Lamp=A+Land*(BoardwalkWidth*.5-.32);
             Model(TEXT("StreetLamp"),FVector(Lamp,DeckZ+.14),{1.05,1.10,4.35},Yaw+90.,false,145000);
             Box(TEXT("LightWarm"),FVector(Lamp,DeckZ+4.34),{.52,.45,.17},false,Yaw,220000);
             AddStreetLight(FVector(Lamp,DeckZ+4.08),FLinearColor(1.,.69,.42),1320.f);
-            if (I%4==0) Model(TEXT("Bench"),FVector((A+B)*.5+Land*1.55,DeckZ+.14),{2.1,.65,.91},Yaw,false,30000);
+            if (I%4==0) Model(TEXT("Bench"),FVector((A+B)*.5+Land*(BoardwalkWidth*.5-.85),DeckZ+.14),{2.1,.65,.91},Yaw,false,30000);
         }
         if (I==0 || I==17 || I==30)
         {
@@ -139,62 +182,76 @@ void ASailingMegaIsland::BuildBayfront()
             const FVector* Join=Algo::MinElementBy(MakeArrayView(Promenade.Points,Promenade.Count),
                 [X](const FVector& P){return FMath::Abs(P.X-X);});
             const FVector2D End(Join->X,Join->Y);
-            FVector Previous(A+Land*2.,DeckZ+.01);
+            const FVector2D Start=A+Land*(BoardwalkWidth*.5-.4);
+            FVector Previous(Start,DeckZ+.01);
             for (int32 Step=1; Step<=16; ++Step)
             {
-                const FVector2D XY=FMath::Lerp(A+Land*2.,End,Step/16.);
+                const FVector2D XY=FMath::Lerp(Start,End,Step/16.);
                 const FVector Next(XY,BayGrade(XY)+.13);
-                Bar(TEXT("Paving"),Previous,Next,3.15,.24,true);
+                Bar(TEXT("Paving"),Previous,Next,ApproachWidth,.24,true);
                 Previous=Next;
             }
         }
         if (!bPier) continue;
         const FVector2D Head=BeachContour(X+6.,-3.8);
-        const FVector2D BeachEnd=(A+B)*.5-Land*2.2;
-        Bar(TEXT("Timber"),FVector(BeachEnd,DeckZ),FVector(Head,VisitorDeckM-.155),2.45,.31,true);
-        Bar(TEXT("Timber"),FVector(Head-Along*25.,VisitorDeckM-.155),FVector(Head+Along*25.,VisitorDeckM-.155),2.38,.31,true);
-        for (double End : {-16.,21.})
-            AddPierLadder(FVector(Head+Along*End-Land*1.19,VisitorDeckM),Land);
+        const FVector2D BeachEnd=(RailA+RailB)*.5;
+        Bar(TEXT("Timber"),FVector(BeachEnd,DeckZ),FVector(Head+Land*(HeadWidth*.5-.2),VisitorDeckM-.155),PierWidth,.31,true);
+        Bar(TEXT("Timber"),FVector(Head-Along*25.,VisitorDeckM-.155),FVector(Head+Along*25.,VisitorDeckM-.155),
+            HeadWidth,.31,true,TEXT("ClimbablePierDeck"));
         for (int32 Berth=0; Berth<4; ++Berth)
         {
-            const FVector2D Foot=Head+Along*(-20.+Berth*13.);
-            Bar(TEXT("Timber"),FVector(Foot,VisitorDeckM-.13),FVector(Foot-Land*10.5,VisitorDeckM-.13),1.19,.26,true);
-            Box(TEXT("Timber"),FVector(Foot-Land*9.8,VisitorDeckM-2.58),{.33,.35,5.9},true,Yaw);
-            Model(TEXT("Bollard"),FVector(Foot-Land*6.6,VisitorDeckM),{.29,.29,.49},Yaw,false,36000);
-            Box(TEXT("LightWarm"),FVector(Foot-Land*9.8,VisitorDeckM+.43),{.35,.34,.13},false,Yaw,190000);
+            const FVector2D Foot=Head+Along*(-20.+Berth*13.)-Land*(HeadWidth*.5);
+            Bar(TEXT("Timber"),FVector(Foot,VisitorDeckM-.13),FVector(Foot-Land*FingerLength,VisitorDeckM-.13),
+                FingerWidth,.26,true,TEXT("ClimbablePierDeck"));
+            const FVector2D Edge=Foot+Along*(FingerWidth*.5-.28);
+            const FVector2D NearCleat=Edge-Land*.85, FarCleat=Edge-Land*(FingerLength-1.3);
+            const FVector2D Pile=Edge-Land*(FingerLength-.42);
+            Box(TEXT("Timber"),FVector(Pile,VisitorDeckM-2.58),{.33,.35,5.9},true,Yaw);
+            for (const FVector2D& Cleat : {NearCleat,FarCleat})
+                Model(TEXT("Bollard"),FVector(Cleat,VisitorDeckM),{.29,.29,.49},Yaw,false,36000);
+            Box(TEXT("LightWarm"),FVector(Pile,VisitorDeckM+.43),{.35,.34,.13},false,Yaw,190000);
             if (I==20 && Berth==2) continue;
             const bool bSail=(I==7 && Berth==1) || (I==20 && Berth==3);
             const bool bTender=!bSail && (I+Berth)%3==0;
             const double Length=bSail ? 11.75 : bTender ? 5.4+.45*Berth : 8.1+.75*Berth;
             const double Beam=Length*(bSail ? .49 : bTender ? .36 : .315);
-            const FVector2D Position=Foot-Land*(Length*.57+1.6)+Along*(Beam*.5+1.05);
+            const FVector2D Position=Foot-Land*(Length*.57+.41)+Along*(Beam*.5+FingerWidth*.5+.455);
             MoorBoat(bSail ? TEXT("Coastal_Catamaran") : bTender ? TEXT("Workboat") : TEXT("Launch"),
-                     {Position,Foot,-Land,{Length,Beam,Length*.24},Yaw+(Berth%2 ? 90. : -90.),bSail ? .70 : bTender ? .23 : .38,bSail});
+                     {Position,NearCleat,FarCleat,-Land,{Length,Beam,Length*.24},Yaw+(Berth%2 ? 90. : -90.),bSail ? .70 : bTender ? .23 : .38,bSail});
         }
     }
+    auto* Deck=NewObject<UProceduralMeshComponent>(this);
+    Deck->SetupAttachment(GetRootComponent());
+    Deck->SetMobility(EComponentMobility::Static);
+    Deck->SetCollisionProfileName(TEXT("BlockAll"));
+    Deck->SetCanEverAffectNavigation(false);
+    Deck->CreateMeshSection_LinearColor(0,DeckVertices,DeckTriangles,DeckNormals,DeckUV,{},{},true);
+    Deck->SetMaterial(0,Finish(TEXT("Timber")));
+    Deck->RegisterComponent();
     // Side ties along the long visitor jetties leave the player berths,
     // the service launch and the marked entrance channel free.
     const struct FVisitorBoat
     {
         const TCHAR* Mesh;
-        double JettyX, Y, Yaw;
+        double JettyX, Side, Y, Yaw;
         FVector Size;
         double Draft, CleatHeight;
         bool bSailingYacht=false;
     } Visitors[]={
-        {TEXT("MarinaCruiser"),-367.,-322.,90.,{10.24,3.14,4.01},.66,1.82},
-        {TEXT("MarinaYacht"),-367.,-346.,-90.,{11.40,3.51,3.64},.78,1.46},
-        {TEXT("MarinaMotorboat"),-146.,-322.,90.,{6.01,2.35,1.79},.40,1.12},
-        {TEXT("Coastal_Catamaran"),-146.,-346.,-90.,{11.45,5.61,2.75},.70,0.,true}
+        {TEXT("MarinaCruiser"),WestVisitorPierX,-1.,-322.,90.,{10.24,3.14,4.01},.66,1.82},
+        {TEXT("MarinaYacht"),WestVisitorPierX,1.,-351.,-90.,{11.40,3.51,3.64},.78,1.46},
+        {TEXT("MarinaMotorboat"),EastVisitorPierX,-1.,-322.,90.,{6.01,2.35,1.79},.40,1.12},
+        {TEXT("Coastal_Catamaran"),EastVisitorPierX,-1.,-346.,-90.,{11.45,5.61,2.75},.70,0.,true}
     };
     for (const auto& Visitor : Visitors)
     {
-        const FVector2D Cleat(Visitor.JettyX-1.85,Visitor.Y+5.4);
-        const FVector2D Center(Visitor.JettyX-2.85-Visitor.Size.Y*.5,Visitor.Y);
-        MoorBoat(Visitor.Mesh,{Center,Cleat,{0,-1},Visitor.Size,Visitor.Yaw,Visitor.Draft,
+        const double EdgeX=Visitor.JettyX+Visitor.Side*VisitorPierWidthM*.5;
+        const FVector2D NearCleat(EdgeX-Visitor.Side*.4,Visitor.Y+5.4), FarCleat=NearCleat-FVector2D(0.,10.);
+        const FVector2D Center(EdgeX+Visitor.Side*(.6+Visitor.Size.Y*.5),Visitor.Y);
+        MoorBoat(Visitor.Mesh,{Center,NearCleat,FarCleat,{0,-1},Visitor.Size,Visitor.Yaw,Visitor.Draft,
                               Visitor.bSailingYacht,Visitor.CleatHeight});
-        Model(TEXT("Bollard"),FVector(Cleat,VisitorDeckM),{.32,.32,.42},0.,false,42000);
-        Model(TEXT("Bollard"),FVector(Cleat-FVector2D(0,10.),VisitorDeckM),{.32,.32,.42},0.,false,42000);
+        for (const FVector2D& Cleat : {NearCleat,FarCleat})
+            Model(TEXT("Bollard"),FVector(Cleat,VisitorDeckM),{.32,.32,.42},0.,false,42000);
     }
     BayLineSegments.Init(FTransform::Identity,BayBerths.Num()*2*RopeSegments);
     BayLines->AddInstances(BayLineSegments,false,false);
@@ -350,8 +407,8 @@ void ASailingMegaIsland::UpdateBayBoats(const ASailingYachtPawn& Yacht)
         for (int32 Line=0; Line<2; ++Line)
         {
             const bool bBow=Line==0;
-            const FVector Anchor(Berth.Finger+Berth.Seaward*(bBow ? 1.3 : 9.7),VisitorDeckM+.11);
-            const double TowardFinger=FVector2D::DotProduct(Berth.Finger-Berth.Position,Beam)>0. ? 1. : -1.;
+            const FVector Anchor(bBow ? Berth.NearCleat : Berth.FarCleat,VisitorDeckM+.11);
+            const double TowardFinger=FVector2D::DotProduct(Berth.NearCleat-Berth.Position,Beam)>0. ? 1. : -1.;
             const double End=FVector2D::DotProduct(Bow,Berth.Seaward)>0. ? -1. : 1.;
             const double CleatZ=Berth.bSailingYacht ? Berth.Size.X*.118 :
                 (Berth.CleatHeight>0. ? Berth.CleatHeight : Berth.Size.Z*.45)-Berth.Draft;

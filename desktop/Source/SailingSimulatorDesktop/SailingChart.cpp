@@ -56,6 +56,7 @@ TArray<FIntVector> Triangulate(TConstArrayView<FVector2D> Rim)
 
 void FSailingChart::Open(UWorld& World, const ASailingYachtPawn& Yacht)
 {
+    UpdateWreckMark(Yacht);
     RefreshArrival(Yacht);
     if (!bSurveyed || bFollowing) Recenter(Yacht);
     if (bSurveyed) return;
@@ -83,11 +84,6 @@ void FSailingChart::Open(UWorld& World, const ASailingYachtPawn& Yacht)
         Name.RemoveFromStart(TEXT("SM_"));
         const FVector2D Origin = FVector2D(Mesh->GetComponentLocation()) * .01;
         const bool bLight = Name == TEXT("LightStation") || Name == TEXT("Lighthouse");
-        if (It->ActorHasTag(TEXT("SailingPirate")))
-        {
-            Marks.Add({TEXT("Pirate ship"), Origin});
-            continue;
-        }
         if (bLight || It->ActorHasTag(TEXT("SailingMerchant")))
         {
             const TCHAR* Label = bLight ? TEXT("Coral Pass Light")
@@ -139,9 +135,20 @@ FVector2D FSailingChart::WorldAt(FVector2D Cursor, const FBox2D& Area) const
     return Center + FromPaper(Cursor - Area.GetCenter()) * MetersPerPixel;
 }
 
-void FSailingChart::Track(FVector YachtPosition)
+void FSailingChart::UpdateWreckMark(const ASailingYachtPawn& Yacht)
 {
-    const FVector2D Point = FVector2D(YachtPosition) * .01;
+    if (!bWreckMarked && Yacht.Meridian())
+        if (const auto Place = Yacht.Meridian()->ChartedWreckM())
+        {
+            Marks.Add({TEXT("Pirate ship"), *Place});
+            bWreckMarked = true;
+        }
+}
+
+void FSailingChart::Track(const ASailingYachtPawn& Yacht)
+{
+    UpdateWreckMark(Yacht);
+    const FVector2D Point = FVector2D(Yacht.GetActorLocation()) * .01;
     if (!bBreakNext && !Trail.IsEmpty() && FVector2D::DistSquared(Point, Trail.Last().Point) < 64) return;
     if (Trail.Num() == 512) Trail.RemoveAt(0, 1, EAllowShrinking::No);
     Trail.Add({Point,bBreakNext});

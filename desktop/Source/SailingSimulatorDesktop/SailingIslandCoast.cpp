@@ -53,4 +53,49 @@ TArray<FVector2D> BreakwaterRim(const FBreakwater& Part)
     return {OriginM+Part.Start+Offset,OriginM+Part.Start-Offset,
             OriginM+Part.End-Offset,OriginM+Part.End+Offset};
 }
+
+FStreetCrossing StreetCrossing(int32 Index)
+{
+    const auto& Boulevard=Roads[1];
+    const FVector Target(BoulevardCrossings[Index],0.);
+    double Nearest=DBL_MAX;
+    FStreetCrossing Cross{BoulevardCrossings[Index],{1.,0.}};
+    for (int32 I=1; I<Boulevard.Count; ++I)
+    {
+        const FVector A(FVector2D(Boulevard.Points[I-1]),0.),B(FVector2D(Boulevard.Points[I]),0.);
+        const FVector P=FMath::ClosestPointOnSegment(Target,A,B);
+        const double D=FVector::DistSquared(Target,P);
+        if (D>=Nearest) continue;
+        Nearest=D;
+        const FVector Dir=(B-A).GetSafeNormal2D();
+        Cross={FVector2D(P),{Dir.Y,-Dir.X}};
+    }
+    return Cross;
+}
+}
+
+bool Sailing::InPortWater(FVector2D WorldM, double MarginM)
+{
+    using namespace Meridian;
+    const auto InReach = [MarginM](FVector2D P, FVector2D A, FVector2D B, double Width)
+    {
+        const FVector2D Leg = B-A;
+        const double Along = FMath::Clamp(FVector2D::DotProduct(P-A,Leg)/Leg.SizeSquared(),0.,1.);
+        return FVector2D::DistSquared(P,A+Leg*Along) <= FMath::Square(Width+MarginM);
+    };
+    // Coral Pass light station, its tanker berth and the water inside the last buoy pair.
+    if (InReach(WorldM,{439.,-240.},{439.,-90.},55.) ||
+        InReach(WorldM,{388.,6.},{435.,-104.},47.)) return true;
+
+    const FVector2D P = WorldM-OriginM;
+    const auto InBox = [&](double W, double E, double S, double N)
+    {
+        return P.X >= W-MarginM && P.X <= E+MarginM && P.Y >= S-MarginM && P.Y <= N+MarginM;
+    };
+    // Enclose both breakwaters, the pontoons and the independently dredged cargo dock.
+    if (InBox(Breakwaters[0].Start.X,Breakwaters[1].End.X,Breakwaters[0].End.Y,QuayV+4.) ||
+        InBox(-120.,120.,-553.,-380.)) return true;
+    if (InReach(P,{0.,-630.},{0.,-535.},68.)) return true;
+    // Only the final buoyed legs are port waters. The route originates offshore.
+    return InReach(P,Approach[4],Approach[5],37.) || InReach(P,Approach[5],Approach[6],37.);
 }

@@ -2796,6 +2796,7 @@ constexpr FTranslation Translations[] = {
     {8, TEXT("E   Climb onto the pontoon"), TEXT("E   Взобраться на понтон")},
     {8, TEXT("E   Climb the pier ladder"), TEXT("E   Подняться по лестнице на причал")},
     {8, TEXT("On the pier ladder"), TEXT("На лестнице причала")},
+    {8, TEXT("Climbing onto the pier"), TEXT("Подъём на пирс")},
     {8, TEXT("T   Enter the water   ·   E at a pier ladder"), TEXT("T   Спуститься в воду   ·   E у лестницы причала")},
     {8, TEXT("Moor parallel below 1.3 kn   ·   T to swim to a pier ladder"), TEXT("Для швартовки встаньте параллельно, до 1,3 узла   ·   T — в воду к лестнице")},
     {8, TEXT("E   Open door"), TEXT("E   Открыть дверь")},

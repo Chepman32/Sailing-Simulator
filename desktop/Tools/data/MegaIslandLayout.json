@@ -22,12 +22,12 @@
     {"name":"Gallery passage", "width":3.4, "walk":true, "nodes":[[-85,-95,9],[-86,-114,9.56],[-81,-126,9.85],[-62,-123,9.9],[-62,-119,9.9]]},
     {"name":"Tower plaza", "width":4.0, "walk":true, "nodes":[[130,-68,10.95],[154,-70,11.23],[183,-68,11.4],[183,-64.5,11.4]]},
     {"name":"Hotel colonnade", "width":4.8, "walk":true, "nodes":[[290,-317,4.11],[290,-302,4.94],[289,-289.5,5.55]]},
-    {"name":"Quayside arcade", "width":5.2, "walk":true, "onDeck":true, "nodes":[[-369,-282,2.42],[-298,-282,2.42],[-219,-282,2.42],[-146,-282,2.42]]}
+    {"name":"Quayside arcade", "width":8.0, "walk":true, "onDeck":true, "nodes":[[-369,-282,2.42],[-298,-282,2.42],[-219,-282,2.42],[-146,-282,2.42]]}
   ],
   "buildings": [
-    ["tower-quay",-184,-259,37,31,55,14,"stepped-stone-tower"], ["tower-harbor-hotel",66,-162,44,35,72,18,"hotel-tower"],
-    ["tower-atrium",182,-142,42,38,104,26,"triangle-tower"], ["tower-breakers",302,-140,46,39,92,24,"residential-tower"],
-    ["tower-lantern",-34,-38,38,30,65,17,"round-tower"], ["tower-trade",70,-28,42,37,126,31,"slanted-top-tower"],
+    ["tower-quay",-184,-259,35,31,80,20,"art-deco-tower"], ["tower-harbor-hotel",66,-162,47,42,57,15,"meridian-plaza-tower"],
+    ["tower-atrium",182,-142,42,38,104,26,"modern-office-tower"], ["tower-breakers",302,-140,44,39,105,25,"setback-tower"],
+    ["tower-lantern",-34,-38,38,30,65,17,"round-tower"], ["tower-trade",70,-28,37,43,137,34,"london-tower"],
     ["tower-spire",183,-51,49,44,154,38,"needle-tower"], ["tower-rain",314,-26,38,34,81,21,"twisted-tower"],
     ["harbor-office",-322,-265,26,18,7.8,2], ["quay-lounge",-259,-77,24,16,6.4,1],
     ["passage-gallery",-62,-109,42,20,5.8,1], ["boat-yard",-353,-205,36,23,8.4,1],
@@ -40,7 +40,15 @@
     ["bay-sundial",-122,98,43,31,70,18], ["bay-cascade",7,117,39,32,57,14],
     ["bay-civic-gardens",182,161,47,30,66,17], ["bay-sirocco",359,111,41,30,78,20],
     ["bay-seaglass",505,-159,35,30,63,16], ["bay-pavilion",495,76,44,27,41,10],
-    ["bay-palmera",268,-190,36,24,38,10], ["bay-tideway",-470,82,40,31,35,9]
+    ["bay-palmera",268,-190,36,24,38,10], ["bay-tideway",-470,82,40,31,35,9],
+    ["tower-singapore",-112,-28,55,53,100,26,"singapore-tower"],
+    ["tower-shard",-136,-171,46,47,176,43,"shard-tower"],
+    ["tower-cityscape",254,-32,39,39,192,49,"cityscape-tower"],
+    ["tower-exchange-office",-327,-151,34,27,83,20,"exchange-office-tower"],
+    ["tower-pinnacle",43,67,17,17,178,47,"pinnacle-tower"],
+    ["tower-glass-court",157,62,25,30,20.4,6,"glass-court-tower"],
+    ["tower-studio",-313,-44,25,40,42,12,"studio-tower"],
+    ["tower-glass-arc",-250,90,48,34,99,25,"glass-arc-tower"]
   ],
   "platforms": {"harbor-office":2.28,"quay-lounge":9.1,"passage-gallery":9.9,"boat-yard":5.45,"island-garage":10.4,"meridian-tower":11.4,"hotel-sails":5.55},
   "squares": [[-178,-125,58,44,9], [211,63,58,46,12], [26,557,26,16,76], [-265.5,-88.3,15,6.5,9.1], [-340,-218.5,8,3.4,5.45]],

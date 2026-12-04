@@ -15,6 +15,8 @@ struct FPlace { const TCHAR* Name; FVector2D Position; };
 
 inline const FVector2D BoulevardCrossings[]={{123.,-86.},{115.,38.}};
 inline bool PedestrianGreen(int32 Crossing,double Time) { return FMath::Fmod(Time+Crossing*11.,26.)<8.; }
+struct FStreetCrossing { FVector2D Centre, Across; };
+FStreetCrossing StreetCrossing(int32 Index);
 
 struct FCoastSample
 {
@@ -33,4 +35,10 @@ TArray<FVector2D> BreakwaterRim(const FBreakwater& Part);
 inline FVector At(FVector2D Local, double Height = 0) { return FVector(OriginM + Local,Height)*100.; }
 inline FVector At(const FVector& Local) { return At(FVector2D(Local),Local.Z); }
 inline FVector2D LocalXY(FVector WorldCm) { return FVector2D(WorldCm)*.01-OriginM; }
+}
+
+namespace Sailing
+{
+// Port basins and their final navigable approaches, in world metres.
+bool InPortWater(FVector2D WorldM, double MarginM = 0.);
 }

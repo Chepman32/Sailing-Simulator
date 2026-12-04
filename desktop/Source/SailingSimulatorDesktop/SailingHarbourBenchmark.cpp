@@ -40,9 +40,9 @@ void USailingViewportClient::UpdateHarbourRoute(FIntPoint Size, double Now)
     // Coast channel, inside the breakwaters, turn along the marina and stop seaward of M07.
     const FVector2D Stops[]={{-258.,-483.},{-237.,-388.},{-211.,-337.},{-182.,-313.}};
     constexpr double BerthX=BerthU[6];
-    const FVector2D Landing(BerthX+5.5,QuayV-FloatSetbackM-2.65);
-    const FVector2D Walk[]={{BerthX+7.35,QuayV-FloatSetbackM},{BerthX+7.35,QuayV+1.8},
-        {BerthX+7.35,-282.},{BerthX+19.5,-282.}};
+    const double LadderX=BerthX+QuayLadderRightM;
+    const FVector2D Landing(LadderX,QuayV-1.20);
+    const FVector2D Walk[]={{LadderX,QuayV+3.},{LadderX,-282.},{LadderX+4.,-282.},{BerthX+19.5,-282.}};
     if (!bHarbourRoutePrepared)
     {
         bHarbourRoutePrepared=true;

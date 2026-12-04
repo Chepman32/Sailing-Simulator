@@ -479,15 +479,14 @@ def coastal_rock(label, boulder, position, yaw, scale):
 
 
 def place_pirate_wreck(ship, boulder):
-    # The western shelf of Long Cay gives the rock roots a seabed and leaves the channel open.
-    x0, y0, ship_yaw = 190, 168, -53
+    # The volcanic ridge screens this outer shore from the departure channel and Meridian.
+    x0, y0, ship_yaw = 885., -2593., 4.
     wreck = static("The Siren's Light", ship, (x0, y0, 4.65), yaw=ship_yaw, collision=True)
     wreck.set_actor_rotation(unreal.Rotator(yaw=ship_yaw, roll=5), False)
-    wreck.set_editor_property("tags", ["SailingPirate"])
+    wreck.set_editor_property("tags", ["SailingPirate", "CoralPassGenerated"])
 
     angle = math.radians(ship_yaw)
     c, s = math.cos(angle), math.sin(angle)
-    cay = CAYS[0]
     # Along and across the wreck, horizontal scale, crest above water, local yaw.
     # The first two rocks meet the keel where the shelf is deepest.
     rocks = [(-13.5, -.1, 5.1, 1.55, 90), (9.6, .25, 5.5, 1.53, -90),
@@ -497,11 +496,25 @@ def place_pirate_wreck(ship, boulder):
     rock_height = boulder.get_bounding_box().max.z * .01
     for i, (along, across, size, crest, yaw) in enumerate(rocks):
         x, y = x0 + along*c - across*s, y0 + along*s + across*c
-        base = min(relief(cay, x - cay.x + dx*size, y - cay.y + dy*size)[0]
+        base = min(volcano_relief(x - VOLCANO_X + dx*size, y - VOLCANO_Y + dy*size)[0]
                    for dx, dy in ((0, 0), (-.8, 0), (.8, 0), (0, -.8), (0, .8))) - .4
         rock = coastal_rock(f"Siren's Light reef rock {i+1}", boulder, (x, y, base),
                             ship_yaw + yaw, (size, size, (crest - base)/rock_height))
-        rock.set_editor_property("tags", ["SailingRock", "SailingWreckRock"])
+        rock.set_editor_property("tags", ["SailingRock", "SailingWreckRock", "CoralPassGenerated"])
+
+    # Across the wreck's shoreward rail, above the wash on the same beach.
+    x, y = x0 + 9*c - 29*s, y0 + 9*s + 29*c
+    z, _ = volcano_relief(x - VOLCANO_X, y - VOLCANO_Y)
+    castaway = spawn(cpp("SailingCastaway"), "Survivor of The Siren's Light", (x, y, z),
+                     yaw=math.degrees(math.atan2(y0 - y, x0 - x)))
+    figure = ASSETS.load_asset(f"{ROOT}/People/SK_Castaway")
+    motions = "/Game/MegaIsland/People/Motion/StreetBase"
+    idle = ASSETS.load_asset(f"{motions}/Wait/A_Wait_01")
+    greeting = ASSETS.load_asset(f"{motions}/Welcome/A_Welcome_01")
+    if not all((figure, idle, greeting)):
+        raise RuntimeError("The wreck needs its castaway mesh and standing performances")
+    castaway.get_editor_property("figure").set_skeletal_mesh_asset(figure)
+    configure(castaway, wreck=wreck, idle=idle, greeting=greeting, tags=["CoralPassGenerated"])
 
 
 def rocky_shore_and_reef(boulder):
@@ -644,13 +657,27 @@ def build_level(material, meshes, cays, palms, trees, coastal_models):
     atmosphere(material)
 
     for actor in set(ACTORS.get_all_level_actors()) - existing:
-        actor.set_editor_property("tags", [*actor.get_editor_property("tags"), "CoralPassGenerated"])
+        tags = actor.get_editor_property("tags")
+        if "CoralPassGenerated" not in map(str, tags):
+            actor.set_editor_property("tags", [*tags, "CoralPassGenerated"])
     if not LEVELS.save_current_level():
         raise RuntimeError(f"Could not save {LEVEL}")
     unreal.log(f"Created playable level {LEVEL}")
 
 
 def main():
+    if os.environ.get("SAILING_WRECK_ONLY") == "1":
+        if not LEVELS.load_level(LEVEL):
+            raise RuntimeError(f"Could not open {LEVEL}")
+        for actor in ACTORS.get_all_level_actors():
+            if ({"SailingPirate", "SailingWreckRock"}.intersection(map(str, actor.get_editor_property("tags")))
+                    or isinstance(actor, unreal.SailingCastaway)):
+                ACTORS.destroy_actor(actor)
+        place_pirate_wreck(ASSETS.load_asset(f"{ROOT}/Meshes/SM_SirensLight"),
+                           ASSETS.load_asset(f"{ROOT}/Meshes/SM_Boulder"))
+        if not LEVELS.save_current_level():
+            raise RuntimeError(f"Could not save {LEVEL}")
+        return
     material = create_materials(SOURCES)
     if os.environ.get("SAILING_MATERIALS_ONLY") == "1":
         return
@@ -678,6 +705,8 @@ def main():
     }
     for kind in ("Red","Blue"):
         import_mesh("Crab"+kind,material["crab_"+kind.lower()],nanite=False)
+    from import_seabed_life import build_life
+    build_life(import_mesh)
     for aircraft in ("Floatplane","Airliner","StuntPlane"):
         import_mesh(aircraft, material["aircraft_paint"], nanite=False)
     cays = {cay.name: import_mesh(cay.name, material["ground"], collision=True) for cay in CAYS}

@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -214,8 +215,7 @@ bool FMeridianCharacterCollision::RunTest(const FString&)
         ++TestedCars;
     }
     TestTrue(TEXT("The test exercised live street traffic"),TestedCars>0);
-    // An actual walking resident must stop before a stationary player, then
-    // continue down the same path after the player steps aside.
+    // An actual walking resident passes a stationary player on the pavement.
     TMap<UCapsuleComponent*,FVector> Previous;
     for (auto* Body : People) if (Body->IsQueryCollisionEnabled()) Previous.Add(Body,Body->GetComponentLocation());
     City.Advance(*Yacht,.16f);
@@ -232,23 +232,19 @@ bool FMeridianCharacterCollision::RunTest(const FString&)
         Place(Feet,0.);
         const FVector Standing=Explorer.ShoreFooting();
         if (FMath::Abs(Standing.Z-Feet.Z)>45.) continue;
-        double Nearest=DBL_MAX;
-        for (int32 I=0;I<72;++I)
+        double Nearest=DBL_MAX, Passed=0.;
+        for (int32 I=0;I<114;++I)
         {
             City.Advance(*Yacht,.05f);
             Nearest=FMath::Min(Nearest,FVector::Dist2D(Walker->GetComponentLocation(),Standing));
+            Passed=FMath::Max(Passed,FVector::DotProduct(Walker->GetComponentLocation()-Standing,Direction));
         }
-        if (Nearest>88.) continue; // A turn or a red crossing did not intersect the player.
-        TestTrue(FString::Printf(TEXT("A moving resident yields at %.1f cm"),Nearest),Nearest>=51.);
-        const FVector Stopped=Walker->GetComponentLocation();
-        Place(Standing+FVector::CrossProduct(FVector::UpVector,Direction)*230.,0.);
-        for (int32 I=0;I<32;++I) City.Advance(*Yacht,.05f);
-        TestTrue(TEXT("The resident continues after the player clears the path"),
-            FVector::DotProduct(Walker->GetComponentLocation()-Stopped,Direction)>40.);
+        if (Nearest>116. || Passed<65.) continue;
+        TestTrue(FString::Printf(TEXT("A moving resident passes outside the player's body at %.1f cm"),Nearest),Nearest>=51.);
         bMetWalker=true;
         break;
     }
-    TestTrue(TEXT("An active pedestrian approached the standing player"),bMetWalker);
+    TestTrue(TEXT("A resident walked past while the player held position"),bMetWalker);
 
     // Follow the delivery van on its straight freight-apron lane. Use its
     // visible bounds and the normal traffic simulation to measure bumper clearance.
@@ -289,6 +285,107 @@ bool FMeridianCharacterCollision::RunTest(const FString&)
     TestTrue(TEXT("Hidden traffic releases its collision"),
         !Traffic.ContainsByPredicate([](const auto* C){return C->Mobility==EComponentMobility::Movable && !C->IsVisible() && C->IsQueryCollisionEnabled();}));
     AddInfo(FString::Printf(TEXT("Checked %d architectural meshes, %d offshore lighthouses, %d doorways and %d live traffic vehicles"),Confirmed.Num(),Stations,Doors,TestedCars));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianSwimPassages,"Sailing.Meridian.SwimPassages",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FMeridianSwimPassages::RunTest(const FString&)
+{
+    UWorld* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Player=World ? World->GetFirstPlayerController() : nullptr;
+    auto* Yacht=Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
+    if (!Yacht || !Yacht->Meridian()) { AddError(TEXT("Swim passages need the playable Coral Pass map")); return false; }
+    auto& Diver=Yacht->Explorer();
+    if (!Diver.Away()) Yacht->ToggleExplorer();
+    ON_SCOPE_EXIT { Diver.ClearInput(); if (Diver.Away()) Yacht->ToggleExplorer(); };
+    constexpr float Frame=1.f/60.f;
+    const auto StartSwim=[&](FVector Eye,double Heading)
+    {
+        Diver.Arrive(*Yacht,Eye-FVector(0,0,24.),false);
+        Diver.Look(0.,0.);
+        const FRotator View=Diver.GetComponentRotation();
+        Diver.Look(FMath::FindDeltaAngleDegrees(View.Yaw,Heading)/.13,-View.Pitch/.13);
+        Diver.SetMovement({},false,false,true);
+        Diver.Advance(*Yacht,Frame);
+    };
+    const auto Cross=[&](const TCHAR* Site,FVector2D From,FVector2D To,double DepthM)
+    {
+        const FVector2D Axis=(To-From).GetSafeNormal();
+        const double EyeZ=Yacht->RenderedSurfaceHeightM(OriginM+From)-DepthM;
+        StartSwim(At(From,EyeZ),FVector(Axis,0.).Rotation().Yaw);
+        Yacht->Meridian()->Advance(*Yacht,.35f);
+        Diver.SetMovement({1.,0.},false,false,false);
+        const FVector End=At(To,EyeZ);
+        const int32 MaxFrames=FMath::CeilToInt((FVector2D::Distance(From,To)/2.6+1.)/Frame);
+        double DriftZ=0.;
+        for (int32 I=0; I<MaxFrames && Diver.Mode()==ESkipperMode::Swim &&
+             FVector2D::DotProduct(FVector2D(End-Diver.GetComponentLocation()),Axis)>4.; ++I)
+        {
+            Diver.Advance(*Yacht,Frame);
+            DriftZ=FMath::Max(DriftZ,FMath::Abs(Diver.GetComponentLocation().Z-End.Z));
+        }
+        const double Shortfall=FVector::Dist2D(Diver.GetComponentLocation(),End)*.01;
+        TestTrue(FString::Printf(TEXT("%s at %.2f m: still swimming, %.2f m from exit, %.0f cm vertical drift"),Site,DepthM,Shortfall,DriftZ),
+            Diver.Mode()==ESkipperMode::Swim && Shortfall<.12 && DriftZ<15.);
+    };
+
+    const double X=BerthU[4], SeaY=QuayV-PontoonOuterSetbackM, BerthY=QuayV-PontoonBerthEdgeSetbackM;
+    Cross(TEXT("Between the outer pontoon piles"),{X,SeaY-2.},{X,BerthY+1.5},.68);
+    Cross(TEXT("Between the piles in the other direction"),{X,BerthY+1.5},{X,SeaY-2.},1.23);
+    Cross(TEXT("Along the row below the floating platforms"),{X-12.,SeaY+1.25},{X+12.,SeaY+1.25},.82);
+    Cross(TEXT("Below a pontoon at depth"),{X+2.,SeaY-2.},{X+2.,BerthY+1.5},2.8);
+    for (double Jetty : {WestVisitorPierX,EastVisitorPierX})
+        Cross(TEXT("Under the long guest pier between concrete piles"),{Jetty-5.,-329.5},{Jetty+5.,-329.5},.76);
+    Cross(TEXT("Across the sloping beach pier"),{240.,-547.},{252.,-547.},.67);
+    Cross(TEXT("Under a bayfront finger"),{235.,-559.},{241.,-559.},1.08);
+    const double CatX=EastVisitorPierX-VisitorPierWidthM*.5-.6-5.61*.5;
+    Cross(TEXT("Along the water tunnel between the visitor catamaran hulls"),{CatX,-338.},{CatX,-354.},.47);
+
+    // A direct approach must still stop against a real pile and the underside of the slab.
+    StartSwim(At({X-9.,SeaY-2.},-.85),90.);
+    Diver.SetMovement({1.,0.},true,false,false);
+    for (int32 I=0; I<90; ++I) Diver.Advance(*Yacht,Frame);
+    const double PileGap=SeaY+.35-.18-LocalXY(Diver.GetComponentLocation()).Y;
+    TestTrue(FString::Printf(TEXT("The guide pile stops the swimmer at its face (gap %.2f m)"),PileGap),
+        Diver.Mode()==ESkipperMode::Swim && PileGap>.20 && PileGap<.27);
+    StartSwim(At({WestVisitorPierX,-329.5},-1.8),0.);
+    Diver.SetMovement({},false,true,false);
+    for (int32 I=0; I<135; ++I) Diver.Advance(*Yacht,Frame);
+    const double RoofGap=(VisitorDeckM-.32)*100.-Diver.GetComponentLocation().Z;
+    TestTrue(FString::Printf(TEXT("Surfacing meets the jetty underside (gap %.1f cm)"),RoofGap),
+        Diver.Mode()==ESkipperMode::Swim && RoofGap>21. && RoofGap<28.);
+
+    // A shallow shelf with a low roof admits a swimmer, then has room to stand beyond the roof.
+    AActor* Shelf=World->SpawnActor<AActor>();
+    if (!TestNotNull(TEXT("Shallow covered passage"),Shelf)) return false;
+    ON_SCOPE_EXIT { Shelf->Destroy(); };
+    const FVector2D ShelfXY(-244.,-371.);
+    const double Water=Yacht->RenderedSurfaceHeightM(OriginM+ShelfXY);
+    const auto Box=[&](FVector Center,FVector Extent)
+    {
+        auto* Body=NewObject<UBoxComponent>(Shelf);
+        if (auto* Root=Shelf->GetRootComponent()) Body->SetupAttachment(Root);
+        else Shelf->SetRootComponent(Body);
+        Body->SetBoxExtent(Extent);
+        Body->SetCollisionProfileName(TEXT("BlockAll"));
+        Body->SetWorldLocation(Center);
+        Body->RegisterComponent();
+    };
+    Box(At(ShelfXY,Water-1.),{650.,180.,12.});
+    Box(At(ShelfXY-FVector2D(2.,0.),Water-.15),{240.,180.,8.});
+    const FVector Start=At(ShelfXY-FVector2D(3.2,0.),Water-.56);
+    StartSwim(Start,0.);
+    Diver.SetMovement({1.,0.},false,false,false);
+    for (int32 I=0; I<54; ++I) Diver.Advance(*Yacht,Frame);
+    const FVector Under=Diver.GetComponentLocation();
+    TestTrue(TEXT("Low headroom retains swimming and permits forward travel below the roof"),
+        Diver.Mode()==ESkipperMode::Swim && Under.X>Start.X+125. && Under.Z<=Water*100.-45.);
+    for (int32 I=0; I<100 && Diver.Mode()==ESkipperMode::Swim; ++I) Diver.Advance(*Yacht,Frame);
+    TestTrue(TEXT("The swimmer stands on the shallow shelf after clearing its roof"),
+        Diver.Mode()==ESkipperMode::Shore && Diver.ShoreFooting().X>At(ShelfXY).X+40. &&
+        FMath::Abs(Diver.ShoreFooting().Z-(Water-.88)*100.)<2.);
     return true;
 }
 #endif

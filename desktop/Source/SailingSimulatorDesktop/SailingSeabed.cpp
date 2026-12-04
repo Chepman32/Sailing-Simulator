@@ -4,7 +4,58 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Materials/MaterialInterface.h"
+#include "SailingIslandCoast.h"
 #include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+bool NaturalSurface(const FHitResult& Hit, FName& Name)
+{
+    const auto* Mesh = Cast<UStaticMeshComponent>(Hit.GetComponent());
+    if (!Mesh || !Mesh->GetStaticMesh()) return false;
+    Name = Mesh->GetStaticMesh()->GetFName();
+    if (Mesh->ComponentHasTag(TEXT("MeridianEarth")) || Sailing::Seabed::IsTerrain(Name)) return true;
+    return Name == TEXT("SM_CloudHead") || Name == TEXT("SM_Volcano") || Name == TEXT("SM_Boulder") ||
+        Name == TEXT("SM_CoastRocks") || Name == TEXT("SM_ReefShelf") ||
+        (Name == TEXT("Cube") && Hit.ImpactPoint.Z < -3500.) || Name.ToString().EndsWith(TEXT("Cay")) ||
+        (Name == TEXT("Sphere") && Mesh->GetMaterial(0) && Mesh->GetMaterial(0)->GetFName() == TEXT("M_TrialSand"));
+}
+}
+
+bool SailingCoastalGround(const AActor& Owner, FVector2D XY, FVector& Point, FVector& Normal,
+                         double TraceTopCm, FName* MeshName)
+{
+    FHitResult Hit;
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(CoastalGround),true,&Owner);
+    FName Name;
+    if (!Owner.GetWorld()->LineTraceSingleByObjectType(Hit,FVector(XY,TraceTopCm),FVector(XY,Sailing::Seabed::TraceFloorCm),
+        FCollisionObjectQueryParams(ECC_WorldStatic),Query) || Hit.ImpactNormal.Z < .75 || !NaturalSurface(Hit,Name)) return false;
+    Point = Hit.ImpactPoint;
+    Normal = Hit.ImpactNormal;
+    if (MeshName) *MeshName = Name;
+    return true;
+}
+
+bool Sailing::Seabed::HabitatGround(const AActor& Owner,FVector2D XY,FVector& Point,FVector& Normal)
+{
+    // Object traces return every intersected component in distance order. A dock
+    // can overhang habitat, but dry ground and the first rock surface cover it.
+    TArray<FHitResult> Hits;
+    Owner.GetWorld()->LineTraceMultiByObjectType(Hits,FVector(XY,30000.),FVector(XY,TraceFloorCm),
+        FCollisionObjectQueryParams(ECC_WorldStatic),FCollisionQueryParams(SCENE_QUERY_STAT(SeabedHabitat),true,&Owner));
+    for (int32 I=0; I<Hits.Num(); ++I)
+    {
+        const FHitResult& Hit = Hits[I];
+        FName Name;
+        if (!NaturalSurface(Hit,Name)) continue;
+        if (Hit.ImpactNormal.Z < .65 || (I>0 && Hit.ImpactPoint.Z>=0.)) return false;
+        Point = Hit.ImpactPoint;
+        Normal = Hit.ImpactNormal;
+        return true;
+    }
+    return false;
+}
 
 namespace Sailing::Seabed
 {
@@ -91,9 +142,17 @@ USailingSeabed::USailingSeabed()
         ConstructorHelpers::FObjectFinder<UStaticMesh> Model(*Path);
         Models.Add(Model.Object);
     }
+    const TCHAR* Names[]={TEXT("SeaFronds"),TEXT("SeaGrass"),TEXT("ReefCoral"),TEXT("ReefHead"),TEXT("RockUrchin")};
+    static_assert(UE_ARRAY_COUNT(Names)==int32(EGrowth::Count));
+    for (int32 I=0; I<UE_ARRAY_COUNT(Names); ++I)
+    {
+        const FString Path=FString::Printf(TEXT("/Game/Coastal/Meshes/SM_%s"),Names[I]);
+        const ConstructorHelpers::FObjectFinder<UStaticMesh> Model(*Path);
+        GrowthModels[I]=Model.Object;
+    }
 }
 
-void USailingSeabed::Populate()
+void USailingSeabed::Populate(bool bCoralPass)
 {
     using namespace Sailing::Seabed;
     if (Terrain || Models.Contains(nullptr)) return;
@@ -103,7 +162,11 @@ void USailingSeabed::Populate()
     TArray<FTransform> Tiles[int32(EKind::Count)];
     for (int32 Y = -Extent; Y < Extent; ++Y)
         for (int32 X = -Extent; X < Extent; ++X)
-            Tiles[int32(Kind({X,Y}))].Add(TilePose({X,Y}));
+        {
+            FTransform Pose=TilePose({X,Y});
+            if (!bCoralPass) Pose.AddToTranslation(FVector(0,0,-1560.));
+            Tiles[int32(Kind({X,Y}))].Add(Pose);
+        }
 
     for (int32 Index = 0; Index < Models.Num(); ++Index)
     {
@@ -125,7 +188,30 @@ void USailingSeabed::Populate()
         Bed->RegisterComponent();
     }
 
+    constexpr int32 Ranges[][2]={{2700,5400},{2700,5400},{3400,6700},{4300,7300},{1300,2450}};
+    for (int32 I=0; I<int32(EGrowth::Count); ++I)
+    {
+        if (!GrowthModels[I]) continue;
+        auto* Mesh=NewObject<UInstancedStaticMeshComponent>(Terrain);
+        Terrain->AddInstanceComponent(Mesh);
+        Mesh->SetMobility(EComponentMobility::Movable);
+        Mesh->SetStaticMesh(GrowthModels[I]);
+        Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Mesh->SetCanEverAffectNavigation(false);
+        Mesh->SetGenerateOverlapEvents(false);
+        Mesh->SetAffectDistanceFieldLighting(false);
+        Mesh->SetAffectDynamicIndirectLighting(false);
+        Mesh->SetVisibleInRayTracing(false);
+        Mesh->SetCullDistances(Ranges[I][0],Ranges[I][1]);
+        Mesh->SetWorldPositionOffsetDisableDistance(3300);
+        Mesh->SetCastShadow(I!=int32(EGrowth::Urchin));
+        Mesh->ComponentTags.Add(TEXT("SailingSeabedGrowth"));
+        Mesh->RegisterComponent();
+        Growth[I]=Mesh;
+    }
+
     // Older Coral Pass maps still carry the original flat backing mesh.
+    if (!bCoralPass) return;
     for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
     {
         auto* Component = It->GetStaticMeshComponent();
@@ -135,6 +221,86 @@ void USailingSeabed::Populate()
         Component->SetVisibility(false);
         Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     }
+}
+
+namespace
+{
+constexpr double GrowthCellCm=355.;
+constexpr int32 CellsPerBlock=3;
+constexpr int32 LifeRadiusCells=25;
+}
+
+USailingSeabed::FPatch USailingSeabed::Plant(FIntPoint Cell) const
+{
+    FPatch Patch;
+    FRandomStream Draw(GetTypeHash(Cell)^0x6ae72b41u);
+    const FVector2D XY((Cell.X+Draw.FRandRange(.10,.90))*GrowthCellCm,
+                       (Cell.Y+Draw.FRandRange(.10,.90))*GrowthCellCm);
+    FVector Foot,Up;
+    if (!Sailing::Seabed::HabitatGround(*GetOwner(),XY,Foot,Up) || Foot.Z> -46.) return Patch;
+    const FVector2D Metres=XY*.01;
+    const bool bPort=Sailing::InPortWater(Metres,2.5);
+    const double Depth=-Foot.Z*.01;
+    const double Shoal=1.-FMath::SmoothStep(10.,25.,Depth);
+    const double Reef=FMath::SmoothStep(.24,.79,.5+.22*FMath::Sin(Metres.X*.161+Metres.Y*.13)+
+        .16*FMath::Sin(Metres.Y*.274-Metres.X*.19)*FMath::Cos(Metres.X*.33-Metres.Y*.14));
+    const double Meadow=.5+.30*FMath::Sin(Metres.X*.20+FMath::Sin(Metres.Y*.243))+.20*FMath::Cos(Metres.Y*.43-Metres.X*.27);
+    const auto Pose=[&](FVector Position,double Scale,double Height) {
+        const FVector Along=FRotator(0,Draw.FRandRange(0.,360.),0).Vector();
+        return FTransform(FRotationMatrix::MakeFromZX(Up,Along).ToQuat(),Position,
+            FVector(Scale,Scale*Draw.FRandRange(.86,1.15),Scale*Height));
+    };
+    const double Roll=Draw.FRand();
+    if (!bPort && Depth>=2.4 && Depth<39. && Up.Z>.79 && Roll<.07+.33*Reef)
+    {
+        const double Size=Draw.FRandRange(.60,1.57)*(1.+.33*Reef);
+        Patch.Add(EGrowth::Reef,Pose(Foot-Up*11.,Size,Draw.FRandRange(.66,1.14)));
+        if (Draw.FRand()<.83)
+            Patch.Add(EGrowth::Coral,Pose(Foot+Up*(48.*Size),Draw.FRandRange(.44,.86)*Size,.90));
+    }
+    else if (Roll<.57+.36*Meadow)
+    {
+        const bool bGrass=Depth<19. && Draw.FRand()<(.14+.46*Meadow)*(.41+.59*Shoal);
+        const double Size=Draw.FRandRange(.60,1.45)*(bPort ? .84 : 1.);
+        double Height=bPort ? Draw.FRandRange(.30,.61) : Draw.FRandRange(.60,1.07);
+        Height*=FMath::Clamp((Depth-.18)/.95,.22,1.);
+        Patch.Add(bGrass ? EGrowth::Grass : EGrowth::Fronds,Pose(Foot-Up*4.,Size,Height));
+    }
+    if (Draw.FRand()<.22 && (Patch.Poses.IsEmpty() || bPort))
+    {
+        const FVector2D Offset=FVector2D(62.,0.).GetRotated(Draw.FRandRange(0.,360.));
+        FVector Rock,Normal;
+        if (Sailing::Seabed::HabitatGround(*GetOwner(),XY+Offset,Rock,Normal) && Rock.Z< -46.)
+            Patch.Add(EGrowth::Urchin,Pose(Rock-Normal*1.4,Draw.FRandRange(.66,1.20),1.));
+    }
+    return Patch;
+}
+
+void USailingSeabed::Advance(FVector Eye)
+{
+    constexpr double BlockCm=GrowthCellCm*CellsPerBlock;
+    const FIntPoint Block(FMath::FloorToInt(Eye.X/BlockCm),FMath::FloorToInt(Eye.Y/BlockCm));
+    if (!Terrain || Eye.Z>1600. || (LastBlock && *LastBlock==Block)) return;
+    LastBlock=Block;
+    const FIntPoint Centre=Block*CellsPerBlock+FIntPoint(1,1);
+    TArray<FTransform> Transforms[int32(EGrowth::Count)];
+    for (auto It=Patches.CreateIterator(); It; ++It)
+        if (FMath::Abs(It.Key().X-Centre.X)>LifeRadiusCells || FMath::Abs(It.Key().Y-Centre.Y)>LifeRadiusCells)
+            It.RemoveCurrent();
+    for (int32 Y=-LifeRadiusCells; Y<=LifeRadiusCells; ++Y)
+        for (int32 X=-LifeRadiusCells; X<=LifeRadiusCells; ++X)
+        {
+            const FIntPoint Key=Centre+FIntPoint(X,Y);
+            auto* Patch=Patches.Find(Key);
+            if (!Patch) Patch=&Patches.Add(Key,Plant(Key));
+            for (int32 I=0; I<Patch->Poses.Num(); ++I) Transforms[int32(Patch->Kinds[I])].Add(Patch->Poses[I]);
+        }
+    for (int32 I=0; I<int32(EGrowth::Count); ++I)
+        if (auto* Mesh=Growth[I].Get())
+        {
+            Mesh->ClearInstances();
+            Mesh->AddInstances(Transforms[I],false,false,false);
+        }
 }
 
 void USailingSeabed::EndPlay(const EEndPlayReason::Type Reason)

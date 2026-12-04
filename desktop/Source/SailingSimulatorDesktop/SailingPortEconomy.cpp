@@ -13,6 +13,9 @@
 #include "SailingLocalization.h"
 #include "SailingPlayerController.h"
 #include "SailingPortState.h"
+#include "SailingCastaway.h"
+#include "Engine/StaticMeshActor.h"
+#include "EngineUtils.h"
 #include "SailingTrial.h"
 #include "SailingWallet.h"
 #include "SailingWeather.h"
@@ -118,6 +121,7 @@ void ASailingMegaIsland::LoadEconomy(USailingWallet& Wallet)
 {
     if (bEconomyLoaded) return;
     bEconomyLoaded=true;
+    if (TActorIterator<ASailingCastaway> It(GetWorld()); It) Castaway=*It;
     if (!VolatilePort())
     {
         auto* A=Cast<USailingPortSave>(UGameplayStatics::LoadGameFromSlot(Slot(0),0));
@@ -133,7 +137,7 @@ void ASailingMegaIsland::LoadEconomy(USailingWallet& Wallet)
 
 void ASailingMegaIsland::EndPlay(EEndPlayReason::Type Reason)
 {
-    if (Economy && Economy->State.bPortDiscovered)
+    if (Economy && (Economy->State.bPortDiscovered || Economy->State.bWreckDiscovered))
         if (auto* Instance=GetGameInstance())
             if (auto* Wallet=Instance->GetSubsystem<USailingWallet>()) SaveEconomy(*Wallet);
     Super::EndPlay(Reason);
@@ -171,6 +175,15 @@ void ASailingMegaIsland::AdvanceEconomy(ASailingYachtPawn& Yacht, float Dt)
     LoadEconomy(*Wallet);
     auto& P=Economy->State;
     P.Clock+=Dt;
+    if (!P.bWreckDiscovered && Castaway.IsValid() && P.Clock>=NextWreckLook)
+    {
+        NextWreckLook=P.Clock+.5;
+        if (Castaway->CanSpotWreck(Yacht))
+        {
+            P.bWreckDiscovered=true;
+            if (!SaveEconomy(*Wallet)) P.bWreckDiscovered=false;
+        }
+    }
     if (P.bSprintColours && !RacingPennant)
     {
         RacingPennant=MovingMesh(TEXT("Cube"),TEXT("Blue"),false);
@@ -189,7 +202,7 @@ void ASailingMegaIsland::AdvanceEconomy(ASailingYachtPawn& Yacht, float Dt)
     if (RacingPennant) RacingPennant->SetRelativeRotation(FRotator(0.,8.+12.*FMath::Sin(CityTime*3.4),5.*FMath::Cos(CityTime*4.8)));
     if ((P.bDrone && !SurveyStations[0]) || (P.bSubmersible && !SurveyStations[1])) FitSurveyStations(Yacht);
     if (P.bWorkboat && !HarbourLaunch)
-        HarbourLaunch=Yacht.RegisterHarbourLaunch(Asset(TEXT("Launch")),OriginM+FVector2D(-362.7,-321.));
+        HarbourLaunch=Yacht.RegisterHarbourLaunch(Asset(TEXT("Launch")),OriginM+FVector2D(WestVisitorPierX+VisitorPierWidthM*.5+2.05,-321.));
     AdvanceTradeBoat(Yacht,0,FMath::Clamp(1.-(P.NextRoutePayout-P.Clock)/PayoutSeconds,0.,1.),P.Route!=INDEX_NONE);
     for (int32 I=0; I<P.AdditionalLines.Num(); ++I)
         AdvanceTradeBoat(Yacht,I+1,FMath::Clamp(1.-(P.AdditionalLines[I].Due-P.Clock)/PayoutSeconds,0.,1.),true);
@@ -360,6 +373,12 @@ void ASailingMegaIsland::OnTravel(USailingWallet& Wallet)
 
 bool ASailingMegaIsland::HasSonar() const { return Economy && Economy->State.bSonar; }
 bool ASailingMegaIsland::HasTraversalKit() const { return Economy && Economy->State.bTraversalKit; }
+
+TOptional<FVector2D> ASailingMegaIsland::ChartedWreckM() const
+{
+    if (!Economy || !Economy->State.bWreckDiscovered || !Castaway.IsValid() || !Castaway->Wreck) return {};
+    return FVector2D(Castaway->Wreck->GetActorLocation())*.01;
+}
 
 TOptional<FVector2D> ASailingMegaIsland::ContractLocation() const
 {

@@ -292,9 +292,9 @@ void ASailingYachtPawn::BeginPlay()
     {
         ASailingJetSki::SpawnFleet(*this, JetSkiFleet);
         MarineTraffic->Launch(*this);
-        Seabed->Populate();
-        ShoreCrabs->Populate();
     }
+    Seabed->Populate(bCoralPass);
+    ShoreCrabs->Populate();
 }
 
 void ASailingYachtPawn::EndPlay(const EEndPlayReason::Type Reason)
@@ -394,7 +394,8 @@ void ASailingYachtPawn::ActivateView()
 TOptional<FVector> ASailingYachtPawn::FindTravelSpot(FVector2D PinM) const
 {
     const auto Mode = SkipperView->Mode();
-    if (Mode==ESkipperMode::RoadCar || Mode==ESkipperMode::SurveyCraft || Mode==ESkipperMode::Gangway || Mode==ESkipperMode::PierLadder) return {};
+    if (Mode==ESkipperMode::RoadCar || Mode==ESkipperMode::SurveyCraft || Mode==ESkipperMode::Gangway ||
+        Mode==ESkipperMode::PierLadder || Mode==ESkipperMode::PierMantle) return {};
     const bool bWalking = Mode == ESkipperMode::Deck || Mode == ESkipperMode::Shore;
     const auto* Ski = SkipperView->MountedJetSki();
     const FVector2D Bow(GetActorForwardVector().GetSafeNormal2D());
@@ -680,6 +681,7 @@ void ASailingYachtPawn::Tick(float DeltaSeconds)
     Helm.Mooring.Advance(DeltaSeconds);
     if (bRefloatRequested.exchange(false)) RefloatIfGrounded();
     MarineTraffic->Advance(*this,SeaFrame().TimeS);
+    Seabed->Advance(CoastalViewLocation());
     ShoreCrabs->Advance(*this,DeltaSeconds);
     CoastalFinds->Update(*this);
     UpdateBowContact();

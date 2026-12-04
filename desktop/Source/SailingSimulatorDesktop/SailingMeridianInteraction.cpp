@@ -47,7 +47,7 @@ bool GangwayEndpoints(const ASailingYachtPawn& Yacht, FVector& Deck, FVector& Pi
     const FVector WorldDeck=Yacht.GetActorTransform().TransformPosition(Deck);
     const double X=FMath::Clamp(LocalXY(WorldDeck).X,BerthU[Lines.Berth]-8.7,BerthU[Lines.Berth]+8.7);
     const double Heave=Yacht.SurfaceHeightM(OriginM+FVector2D(BerthU[Lines.Berth],QuayV-FloatSetbackM));
-    Pier=At({X,QuayV-FloatSetbackM+1.18},PontoonDeckM+Heave);
+    Pier=At({X,QuayV-PontoonBerthEdgeSetbackM-.27},PontoonDeckM+Heave);
     const auto& Explorer=Yacht.Explorer();
     if (Explorer.Mode()!=ESkipperMode::Deck && Explorer.Mode()!=ESkipperMode::Shore) return false;
     const FVector Feet=Explorer.Mode()==ESkipperMode::Deck ? Yacht.GetActorTransform().TransformPosition(Explorer.ShoreFooting()) : Explorer.ShoreFooting();
@@ -133,11 +133,18 @@ TOptional<int32> ASailingMegaIsland::NearbyPoint(const USailingExplorer& Explore
     for (int32 I=0; I<Points.Num(); ++I)
     {
         const auto& Point=Points[I];
-        const FVector To=Point.Location-Eye;
+        FVector Target=Point.Location;
+        // Aim at the usable face of a door, including near the sides of the opening.
+        if (Point.Kind==EUse::Door)
+        {
+            Target.X=FMath::Clamp(Eye.X,Target.X-88.,Target.X+88.);
+            Target.Z=FMath::Clamp(Eye.Z,Target.Z-110.,Target.Z+110.);
+        }
+        const FVector To=Target-Eye;
         const double D=To.SizeSquared();
         if (D>=Best || FVector::DotProduct(Forward,To.GetSafeNormal())<.55) continue;
         FHitResult Block;
-        if (GetWorld()->LineTraceSingleByChannel(Block,Eye,Point.Location,ECC_Visibility,Query) &&
+        if (GetWorld()->LineTraceSingleByChannel(Block,Eye,Target,ECC_Visibility,Query) &&
             (Point.Kind!=EUse::Door || Block.GetComponent()!=Doors[Point.Door].Mesh.Get())) continue;
         Choice=I;
         Best=D;

@@ -30,7 +30,6 @@ private:
         int32 Species=INDEX_NONE;
         bool bMoving=false, bVisible=false;
     };
-    bool Ground(FVector2D XY, FVector& Point, FVector& Normal) const;
     void Place(FCrab& Crab,FIntPoint Cell);
     UPROPERTY() TObjectPtr<UStaticMesh> Models[2];
     UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Meshes[2];

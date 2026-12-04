@@ -50,9 +50,10 @@ def main():
             calm=capture(support['take'])
             standing=round((support['start_s']-calm[-1])*FPS)
         for role,rig in rigs.items():
-            loc,trans,speed=rig.retarget(take,start,end,group=='Walk',contacts,64. if group=='Dance' else 29.)
+            loc,trans,speed=rig.retarget(take,start,end,group=='Walk',contacts,64. if group=='Dance' else 29.,
+                                        plant_soles=group!='Dance')
             if support:
-                balance,trans,_=rig.retarget(calm,standing,standing+end-start,False,[])
+                balance,trans,_=rig.retarget(calm,standing,standing+end-start,False,[],plant_soles=True)
                 for bone,source in rig.mapping.items():
                     if source=='Hips' or any(part in source for part in ('Leg','Foot','Toe')):
                         loc[bone]=balance[bone]

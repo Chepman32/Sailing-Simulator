@@ -20,7 +20,6 @@ OUTPUT = unreal.CustomMaterialOutputType
 MAT = unreal.MaterialShadingModel
 WATER_EXTINCTION_CM = (.00384, .00103, .00068)
 FOAM_ALBEDO = (.80, .86, .90)
-FOAM_DIFFUSE_SHARE = .25
 FOAM_GRAIN_SCALE = 24.
 CHANNEL_BUOY_MODELS = ("OceanBuoy", "GreenBuoy")
 
@@ -94,7 +93,7 @@ def material(name, shading=MAT.MSM_DEFAULT_LIT, blend=unreal.BlendMode.BLEND_OPA
 def apply_distance_visibility(asset):
     name = asset.get_name()
     foliage_start = {"M_SeaGrass": 4500/8800, "M_ReefCoral": 4500/8800, "M_DuneGrass": 6500/10800,
-                     "M_Fern02_0": 10500/14500, "M_Anthurium_0": 10500/14500}
+                     "M_Fern02_0": 10500/14500, "M_Anthurium_0": 10500/14500, "M_LawnBlades": 2100/3900}
     if name not in foliage_start and name not in ("M_CrabRed", "M_CrabBlue") and not name.startswith("M_Find"):
         return False
     mask = PROP.MP_OPACITY_MASK
@@ -1773,9 +1772,8 @@ def water(source):
         // Most bubbles rise through the wake in patches. The broad turquoise
         // plume belongs to the water column; only fresh clusters whiten its surface.
         float raftEdge = smoothstep(.47,.73,Density+.19*(Fine.g-.5));
-        float stern = .32*smoothstep(.30,1.,Trail.r)*raft;
-
-        float propeller = .72*smoothstep(.31,1.,Trail.b)*dense;
+        float stern = .29*smoothstep(.30,1.,Trail.r)*raft;
+        float propeller = .57*smoothstep(.35,1.,Trail.b)*dense;
         float wake = (.14+.86*raftEdge)*max(stern,propeller);
         float coverage=max(max(localFoam,wake),(1-(1-cap)*(1-afterwash))*(1-.84*Shore.z));
         // Thick young foam covers the centres of cells. As the film thins,
@@ -1833,6 +1831,12 @@ def water(source):
         // The coherent gravity-wave faces leave less small-scale slope variance.
         return smoothstep(.0025,.035,dot(Fleet.yz,Fleet.yz))*smoothstep(.65,1.3,Grid.x);
         """, {"Fleet":fleet,"Grid":grid}, OUTPUT.CMOT_FLOAT1)
+    churn = shader(asset, """
+        // Each channel tracks a different source of aerated water. The
+        // disturbed surface persists in the gaps between visible foam cells.
+        float wash=max(Trail.r*.79+Trail.g*.32, max(Trail.b,Trail.a*.85));
+        return smoothstep(.025,.76,wash);
+        """, {"Trail":history}, OUTPUT.CMOT_FLOAT1)
     normal = shader(asset, """
         float slick=max(WhaleWash.y,saturate(Trail.r*.7+Trail.b*.4+Sea.w*.44+.65*Trail.a));
         // Shelter behind the breaking ridge leaves broader reflecting facets.
@@ -1842,8 +1846,9 @@ def water(source):
         float film = Shore.z*(1-smoothstep(.08,.90,Depth.y));
         float grazing = 1-smoothstep(.045,.26,abs(View.z));
         float2 breakerRipple=(Transport.ba-.5)*float2(.072,.063)*Shore.z*smoothstep(.08,.58,Sea.w);
-        float2 slopes=breakerRipple+Detail.xy*(1-.50*shelter)*(1-.70*max(slick,Foam))
-            *(1-.38*film)*(1-.26*grazing)*(1-.44*WakeFaces);
+        float2 slopes=breakerRipple+Detail.xy*(1-.50*shelter)*(1-.56*max(slick,Foam))
+            *(1-.38*film)*(1-.26*grazing)*(1-.44*WakeFaces)*(1+.36*Churn);
+        slopes+=(Transport.ba-.5)*(.094*Churn*(1-Foam));
         if (Rain>0 && Pixel<.05) {
             // Short dispersing wave packets from independent impacts, in metres.
             // A ring fits inside its cell throughout its lifetime.
@@ -1858,41 +1863,43 @@ def water(source):
             slopes+=dp/max(.025,r)*cos(wave*82)*envelope*.23*Rain*(1-Foam)*(1-smoothstep(.004,.045,Pixel));
         }
         return normalize(float3(-Sea.yz-slopes,1));
-        """,{"Transport":transport,"WhaleWash":whale_wash,"Sea":sea,"Detail":detail,"Trail":history,"Foam":foam,"P":drift,"Rain":rainfall,
+        """,{"Transport":transport,"WhaleWash":whale_wash,"Sea":sea,"Detail":detail,"Trail":history,"Foam":foam,"Churn":churn,"P":drift,"Rain":rainfall,
               "Pixel":pixel,"T":time,"Scale":scale,"Shore":shore,"Depth":depth,"View":view,"WakeFaces":wake_faces},OUTPUT.CMOT_FLOAT3)
     opacity = shader(asset, "return lerp(.026+.052*smoothstep(.14,1.8,Depth.y),.96,Foam);",
                      {"Foam": foam, "Depth": depth}, OUTPUT.CMOT_FLOAT1)
     base = shader(asset, """
-        float air = max(Air.w,max(Trail.r+Trail.g,Trail.b));
-        float3 face = lerp(float3(.003,.006,.010),float3(.068,.093,.108),saturate(air)*.85);
         // Single Layer Water multiplies this diffuse colour by coverage. Apply
-        // the foam fraction once so the fine strands survive at the edges.
-        return lerp(face,FoamColor,saturate(Foam/Opacity));
-        """, {"Foam":foam,"Opacity":opacity,"Air":sea,"Trail":history,
-              "FoamColor": number(asset, tuple(x * (1-FOAM_DIFFUSE_SHARE) for x in FOAM_ALBEDO))},OUTPUT.CMOT_FLOAT3)
+        // the foam fraction once. Bubbles below it belong to the water volume.
+        return lerp(float3(.003,.006,.010),FoamColor,saturate(Foam/Opacity));
+        """, {"Foam":foam,"Opacity":opacity,"FoamColor":number(asset,FOAM_ALBEDO)},OUTPUT.CMOT_FLOAT3)
     rough = shader(asset, """
         // Slopes lost to minification become a wider specular lobe on the horizon.
         float distanceFilter=smoothstep(.045,1.8,Pixel);
         float grazing=1-smoothstep(.045,.23,abs(View.z));
         float film=Shore.z*(1-smoothstep(.05,.50,Depth.y));
-        float base=lerp(.057+.024*distanceFilter+.026*grazing,.088,film)+.044*Rain;
+        float base=lerp(.117+.038*distanceFilter+.028*grazing,.131,film)+.048*Rain;
         // UE's GGX alpha is perceptual roughness squared. Add unresolved
         // slope variance before converting the lobe width back to roughness.
-        float rough=pow(pow(base,4)+.09*max(0,Detail.z)*(1-.77*film)*(1-.38*WakeFaces),.25);
+        float rough=pow(pow(base,4)+.115*max(0,Detail.z)*(1-.68*film)*(1-.34*WakeFaces),.25);
         float gale=smoothstep(2.4,4.5,Scale);
         float shelter=smoothstep(.08,.67,dot(Sea.yz,float2(-.052336,-.998630)));
         rough=lerp(rough,rough*(1-.30*shelter)+.016*(1-shelter),gale);
-        // Air films scatter sky light diffusely. In the gaps the clean surface
-        // keeps the dark troughs and angled bands of reflected sky.
-        return lerp(rough,.72,smoothstep(.12,.88,Foam));
-        """, {"Foam":foam,"Detail":detail,"Sea":sea,"Pixel":pixel,"Scale":scale,"Rain":rainfall,
+        // Overlapping capillary wakes spread the lobe before the bubbles reach
+        // the surface. A continuous foam raft is wider and mostly diffuse.
+        rough=pow(pow(rough,4)+pow(.48*Churn,4),.25);
+        return lerp(rough,.76,smoothstep(.06,.90,Foam));
+        """, {"Foam":foam,"Churn":churn,"Detail":detail,"Sea":sea,"Pixel":pixel,"Scale":scale,"Rain":rainfall,
               "Shore":shore,"Depth":depth,"View":view,"WakeFaces":wake_faces}, OUTPUT.CMOT_FLOAT1)
     assign(offset, PROP.MP_WORLD_POSITION_OFFSET)
     assign(normal, PROP.MP_NORMAL)
     assign(base, PROP.MP_BASE_COLOR)
     assign(rough, PROP.MP_ROUGHNESS)
     assign(opacity, PROP.MP_OPACITY)
-    assign(number(asset, .255), PROP.MP_SPECULAR)
+    assign(shader(asset, """
+        // Clear seawater reflects about 2% head-on. In the aerated wake,
+        // only the uncovered fraction contributes a coherent surface reflection.
+        return .255*(1-.70*Churn)*(1-.92*smoothstep(.05,.91,Foam));
+        """, {"Churn":churn,"Foam":foam}, OUTPUT.CMOT_FLOAT1), PROP.MP_SPECULAR)
     # Use the wave's refracted ray relative to calm water. The bounded offset
     # keeps a steep crest from dragging the unwarped shore across the screen.
     asset.set_editor_property("refraction_method", unreal.RefractionMode.RM_2D_OFFSET)
@@ -1928,6 +1935,14 @@ def water(source):
         """,{"Scale":scale,"Sea":sea},OUTPUT.CMOT_FLOAT1)
     view_cos = shader(asset, "return saturate(dot(N,View)*Side);",
                       {"N":normal,"View":view,"Side":side}, OUTPUT.CMOT_FLOAT1)
+    bubble_depth = shader(asset, """
+        float air=saturate(.46*Trail.r+.73*Trail.b+.64*Trail.a);
+        float pockets=lerp(.46,1.,smoothstep(.24,.75,Detail.w));
+        // The suspended bubble plume is shallow. It scatters only the light
+        // that crosses it, using the same optical depth on both sides.
+        float refractedCos=sqrt(.4375+.5625*Cosine*Cosine);
+        return .0072*air*pockets*min(max(0.,Depth.x),72./refractedCos);
+        """, {"Trail":history,"Detail":detail,"Cosine":view_cos,"Depth":depth}, OUTPUT.CMOT_FLOAT1)
     window = shader(asset, """
         // At the critical angle for a water-to-air ray, the moving surface
         // reflects the water column. Allow a pixel of transition as it ripples.
@@ -1944,9 +1959,10 @@ def water(source):
         return shelf+.000065*max(Rain,.61*smoothstep(1.55,3.8,Scale));
         """,{"Coast":coast,"Shore":shore,"Sea":sea,"Rain":rainfall,"Scale":scale},OUTPUT.CMOT_FLOAT1)
     behind = shader(asset, """
-        if (Side > 0) return 1.;
-        return lerp(.025,1.,Window)*exp(-(Extinction*Turbidity+Sediment)*Depth.x);
-        """, {"Side":side,"Window":window,"Extinction":extinction,"Turbidity":turbidity,"Depth":depth,"Sediment":sediment}, OUTPUT.CMOT_FLOAT3)
+        if (Side > 0) return exp(-BubbleDepth);
+        return lerp(.025,1.,Window)*exp(-(Extinction*Turbidity+Sediment)*Depth.x-BubbleDepth);
+        """, {"Side":side,"Window":window,"Extinction":extinction,"Turbidity":turbidity,"Depth":depth,
+              "BubbleDepth":bubble_depth,"Sediment":sediment}, OUTPUT.CMOT_FLOAT3)
     ground_light = unreal.MaterialExpressionSkyAtmosphereLightIlluminanceOnGround
     fill = shader(asset, """
         float pathCm = Depth.x;
@@ -1961,26 +1977,24 @@ def water(source):
         float3 opticalK=totalK*(1+refractedCos/lightCos);
         float3 mineral=lerp(float3(.23,.24,.24),float3(.34,.31,.24),thinShelf);
         float3 volume=(DiffuseAlbedo*waterK+mineral*Sediment)/opticalK*(1-exp(-opticalK*pathCm));
-        float3 diffuseVolume=incident*(1./(4*3.14159265))*volume*transmission;
-        // Submerged bubbles scatter the incident light along the fading trail.
-        float aerated = saturate(.33*Trail.r+.82*Trail.b);
-        diffuseVolume += incident * (float3(.008,.013,.018)*aerated
-                       + float3(.013,.021,.025)*Trail.a)*transmission;
+        // Mix the forward transmission with scattering in a shallow bubble
+        // layer. The wake receives a fraction of daylight, as the clear sea does.
+        float clear=exp(-BubbleDepth);
+        float3 waterAndBubbles=volume*clear+float3(.095,.168,.196)*(1.-clear);
+        float3 diffuseVolume=incident*(1./(4*3.14159265))*waterAndBubbles*transmission;
         // Light traversing a thin, aerated crest escapes on its shaded face.
         float lip = smoothstep(.16,.58,Sea.x)*smoothstep(.04,.45,length(Sea.yz));
         float through = .12+.88*pow(saturate(dot(-ViewDir,SunDir)),3);
         float crestAir = (.12+.76*smoothstep(2.4,4.5,Scale))*lip+.22*Sea.w*Shore.z;
         diffuseVolume += Sun*float3(.0017,.0034,.0045)*crestAir*through*transmission;
-        float3 diffuseFoam = (Sun * saturate(SunDir.z) + Moon * saturate(MoonDir.z)) / 3.14159265;
         float3 reflectedWater = (.6 + .4*Cosine) * incident * float3(.00007,.00043,.00055) * (1-Window);
-        return diffuseVolume + reflectedWater + diffuseFoam * FoamReflectance * Foam;
+        return diffuseVolume + reflectedWater;
         """, {"Sun": expression(asset, ground_light), "Moon": expression(asset, ground_light, light_index=1),
               "SunDir": expression(asset, unreal.MaterialExpressionSkyAtmosphereLightDirection),
               "MoonDir": expression(asset, unreal.MaterialExpressionSkyAtmosphereLightDirection, light_index=1),
-              "FoamReflectance":number(asset,tuple(x * FOAM_DIFFUSE_SHARE for x in FOAM_ALBEDO)), "Foam":foam,
               "DiffuseAlbedo": number(asset, diffuse_albedo), "Extinction": extinction,"Turbidity":turbidity,"Sediment":sediment,
               "Depth": depth, "Opacity": opacity, "Shore": shore, "Cosine":view_cos, "Window":window,
-              "ViewDir": view, "Sea":sea,"Scale":scale,"Trail":history}, OUTPUT.CMOT_FLOAT3)
+              "ViewDir": view, "Sea":sea,"Scale":scale,"BubbleDepth":bubble_depth}, OUTPUT.CMOT_FLOAT3)
     output = expression(asset, unreal.MaterialExpressionSingleLayerWaterMaterialOutput, -95, 1190)
     for pin, value in {
         "ScatteringCoefficients": direct,
@@ -2035,7 +2049,11 @@ def transparent_effect(name, alpha_code, luminosity, blend=unreal.BlendMode.BLEN
         assign(shader(asset,"return Streak.xyz;",{"Streak":streak},OUTPUT.CMOT_FLOAT3), PROP.MP_WORLD_POSITION_OFFSET)
         inputs["Strength"]=interpolate_water(asset,shader(asset,"return Streak.w;",{"Streak":streak},OUTPUT.CMOT_FLOAT1))
         inputs["Contact"] = expression(asset,unreal.MaterialExpressionDepthFade,fade_distance_default=32.)
-        inputs["Sun"] = expression(asset,unreal.MaterialExpressionSkyAtmosphereLightIlluminanceOnGround)
+        illuminance = unreal.MaterialExpressionSkyAtmosphereLightIlluminanceOnGround
+        inputs["Sun"] = expression(asset, illuminance)
+        inputs["Moon"] = expression(asset, illuminance, light_index=1)
+        inputs["SunDir"] = expression(asset, unreal.MaterialExpressionSkyAtmosphereLightDirection)
+        inputs["ToCamera"] = expression(asset, unreal.MaterialExpressionCameraVectorWS)
     assign(shader(asset, alpha_code, inputs, OUTPUT.CMOT_FLOAT1), PROP.MP_OPACITY)
     assign(shader(asset, luminosity, inputs, OUTPUT.CMOT_FLOAT3, 250), PROP.MP_EMISSIVE_COLOR)
     return save(asset)
@@ -2130,6 +2148,24 @@ def aircraft_paint(name):
     return save(asset)
 
 
+def climbing_hands(name):
+    asset=material(name)
+    paint=expression(asset,unreal.MaterialExpressionVertexColor)
+    uv=expression(asset,unreal.MaterialExpressionTextureCoordinate)
+    color=shader(asset,"""
+        float2 p=UV*float2(118.,34.);
+        float weave=.50+.23*sin(p.x+p.y)*cos(p.y)+.16*cos(1.91*p.y-2.41*p.x);
+        float detail=1.-smoothstep(.8,3.4,length(fwidth(p)));
+        float skin=smoothstep(.52,.88,Layer);
+        float3 tint=pow(max(Pigment,.001),2.15);
+        return tint*lerp(1.+(weave-.52)*.31*detail,.89+.13*weave,skin);
+        """,{"Pigment":paint,"Layer":(paint,"A"),"UV":uv},OUTPUT.CMOT_FLOAT3)
+    assign(color,PROP.MP_BASE_COLOR)
+    assign(shader(asset,"return lerp(.79,.56,Layer);",{"Layer":(paint,"A")},OUTPUT.CMOT_FLOAT1),PROP.MP_ROUGHNESS)
+    assign(number(asset,.27),PROP.MP_SPECULAR)
+    return save(asset)
+
+
 def storm_spindrift(source):
     asset = material("M_StormSpindrift", MAT.MSM_UNLIT, unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=True)
     uv = expression(asset,unreal.MaterialExpressionTextureCoordinate)
@@ -2205,7 +2241,10 @@ def distant_sky(source):
         [branch] if (Weights.b>0.) {
             storm=Texture2DSample(Storm,StormSampler,uv).rgb;
             float gray=dot(storm,float3(.2126,.7152,.0722));
-            storm=lerp(storm,gray.xxx,.81)*float3(.86,.96,1.10);
+            // The reference has a warm break on the horizon. An overcast hides
+            // that direct sun while the open sky still colours the cloud shadows.
+            float sunBreak=smoothstep(.03,.32,(storm.r-storm.b)/max(gray,.01));
+            storm=lerp(storm,gray.xxx,lerp(.26,.93,sunBreak))*float3(.83,.96,1.10);
         }
         float3 mix = Weights/max(total,.001);
         // Interpolate sky illuminance in stops; otherwise a little remaining
@@ -2249,11 +2288,15 @@ def distant_sky(source):
     return save(asset)
 
 
-def simple(name, color, roughness, *, metal=0.0, two_sided=False, emissive=None):
+def simple(name, color, roughness, *, metal=0.0, specular=None, anisotropy=0., two_sided=False, emissive=None):
     asset = material(name, two_sided=two_sided)
     assign(number(asset, color), PROP.MP_BASE_COLOR)
     assign(number(asset, roughness, 150), PROP.MP_ROUGHNESS)
     assign(number(asset, metal, 300), PROP.MP_METALLIC)
+    if specular is not None:
+        assign(number(asset, specular), PROP.MP_SPECULAR)
+    if anisotropy:
+        assign(number(asset, anisotropy), PROP.MP_ANISOTROPY)
     if emissive:
         assign(number(asset, emissive, 450), PROP.MP_EMISSIVE_COLOR)
     return save(asset)
@@ -2348,9 +2391,9 @@ def gelcoat():
         float2 ridge=cos(q*6.28318)*(1-smoothstep(.12,.5,fwidth(q)));
         float deck=smoothstep(.73,.96,N.z)*smoothstep(27,45,P.z);
         float grip=deck*(.5+.25*(ridge.x+ridge.y));
-        float dry=lerp(.22,.40+.16*grip,deck);
-        return float3(lerp(dry,.15+.12*grip,Wet),lerp(.63,.26,deck)*(1-Wet)+Wet,
-                      lerp(.115+.18*deck,.065+.05*grip,Wet));
+        float dry=lerp(.27,.43+.16*grip,deck);
+        return float3(lerp(dry,.21+.15*grip,Wet),lerp(.52,.25,deck)*(1-Wet)+.57*Wet,
+                      lerp(.156+.16*deck,.119+.075*grip,Wet));
         """, {"P":local,"N":vertex_normal,"Wet":wet},OUTPUT.CMOT_FLOAT3)
     unreal.CoralMaterialAuthoring.set_coat_finish(asset,finish)
     return save(asset)
@@ -2783,6 +2826,7 @@ def create_materials(source):
         "flight_banner": ("M_FlightBanner",lambda name: flight_banner(name,source)),
         "display_smoke": ("M_DisplaySmoke",display_smoke),
         "aircraft_paint": ("M_AircraftPaint", aircraft_paint),
+        "climb_hands": ("M_ClimbHands", climbing_hands),
         "tanker": ("M_ProductTanker", lambda name: marine_finish(name,source,"product",176)),
         "lng": ("M_GasCarrier", lambda name: marine_finish(name,source,"gas",184)),
         "blue_whale": ("M_BlueWhale", lambda _: blue_whale_skin(source)),
@@ -2813,8 +2857,8 @@ def create_materials(source):
         "beacon": ("M_LighthouseBeacon", lambda name: simple(name, (.61,.33,.10), .29, emissive=(7700, 3450, 690))),
         "wood": ("M_CoastalTimber", lambda name: pbr(name, maps()["wooden_planks"], rain_on_timber=True)),
         "gelcoat": ("M_SaltwaterGelcoat", lambda _: gelcoat()),
-        "glass": ("M_SmokedGlazing", lambda name: simple(name, (.023,.057,.069), .092, metal=.44)),
-        "steel": ("M_MarineSteel", lambda name: simple(name, (.39,.46,.47), .20, metal=.84)),
+        "glass": ("M_SmokedGlazing", lambda name: simple(name, (.018,.045,.058), .146, specular=.52)),
+        "steel": ("M_MarineSteel", lambda name: simple(name, (.49,.53,.55), .33, metal=.98, anisotropy=.38)),
         "rubber": ("M_MarineRubber", lambda name: simple(name, (.015,.022,.023), .74)),
         "sail": ("M_CoralSailcloth", lambda _: canvas()),
         "shirt": ("M_DeckShirt", lambda name: simple(name,(.56,.63,.62),.85,two_sided=True)),
@@ -2825,8 +2869,15 @@ def create_materials(source):
         "dolphin_body": ("M_DolphinSkin", lambda name: dolphin_skin(name, source)),
         "rain": ("M_SquallRain", lambda name: transparent_effect(name, """
             float x=2*UV.x-1;
-            return Contact*Strength*exp(-3*x*x)*sin(UV.y*3.14159)*lerp(.48,.81,1-UV.y);
-            """, "return .038*Sun + float3(.32,.38,.44) / max(Eye, .00001);")),
+            // Integrate the streak over a pixel as it recedes into the rain bank.
+            float footprint=min(fwidth(x),3.);
+            float variance=.14+footprint*footprint/12.;
+            float profile=sqrt(.14/variance)*exp(-.5*x*x/variance);
+            return Contact*Strength*profile*sin(UV.y*3.14159)*lerp(.40,.67,1-UV.y);
+            """, """
+            float forwardScatter=pow(saturate(dot(-ToCamera,SunDir)),4);
+            return Sun*(.014+.028*forwardScatter)+.035*Moon+float3(.058,.065,.073)/max(Eye,.00001);
+            """)),
         "lightning": ("M_Lightning", lambda name: transparent_effect(name, """
             float x = abs(UV.x*2-1); return Strength*Flash*(exp(-x*x*25)*.24 + exp(-x*x*136)*.76);
             """, "return float3(12000,31000,75000);", unreal.BlendMode.BLEND_ADDITIVE)),
