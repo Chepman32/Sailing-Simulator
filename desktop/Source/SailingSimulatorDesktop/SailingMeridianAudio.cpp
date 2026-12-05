@@ -144,7 +144,17 @@ UAudioComponent* USailingMeridianAudio::Loop(FName Key,const FString& Asset,FVec
         C=Voice(Find(Asset),Pos,bSpatial,Gain);
         if (!C) return nullptr;
         Item={C,*Asset};
-        C->FadeIn(.45f,Gain);
+        const bool bEngine=Asset.StartsWith(TEXT("Engine_"));
+        if (bEngine)
+        {
+            FSoundAttenuationSettings Road;
+            Road.bAttenuate=true;
+            Road.bSpatialize=true;
+            Road.AttenuationShapeExtents=FVector(500.,0.,0.);
+            Road.FalloffDistance=8200.;
+            C->AdjustAttenuation(Road);
+        }
+        C->FadeIn(.35f,bEngine ? 1.f : Gain);
     }
     else { C->SetWorldLocation(Pos); C->SetVolumeMultiplier(Gain); }
     return C;
@@ -193,22 +203,19 @@ void USailingMeridianAudio::Zones(const FVector2D& P,float Night,float Interior,
 
 void USailingMeridianAudio::Engine(FName Slot,const FString& Profile,FVector Pos,double Speed,double Max,float Load)
 {
-    if (Profile.IsEmpty()) return;
-    Wanted.Add(Slot);
-    FLoop& Item=Loops.FindOrAdd(Slot);
-    UAudioComponent* C=Item.Voice.Get();
-    if (!C || Item.Asset!=FName(*Profile))
+    const double Rpm=FMath::Clamp(Speed/FMath::Max(3.,Max)+.19*Load,0.,1.);
+    const float High=FMath::SmoothStep(.38,.86,Rpm);
+    const float Idle=1.f-FMath::SmoothStep(.025,.34,Rpm);
+    const float Gain=.50f+.25f*Load;
+    const TCHAR* Bands[]={TEXT("Idle"),TEXT("Low"),TEXT("High")};
+    const float Levels[]={Idle,1.f-Idle-High,High};
+    for (int32 Index=0; Index<UE_ARRAY_COUNT(Bands); ++Index)
     {
-        if (C) C->FadeOut(.3,0);
-        C=Voice(Find(TEXT("MS_Vehicle_Engine")),Pos,true,.31f);
-        if (!C) return;
-        for (const TCHAR* Band : {TEXT("Idle"),TEXT("Low"),TEXT("High")})
-            C->SetObjectParameter(Band,Find(FString::Printf(TEXT("Engine_%s_%s_Loop"),*Profile,Band)));
-        Item={C,*Profile};C->FadeIn(.4,.31f);
+        const FName Key(*FString::Printf(TEXT("%s_%s"),*Slot.ToString(),Bands[Index]));
+        const FString Asset=FString::Printf(TEXT("Engine_%s_%s_Loop"),*Profile,Bands[Index]);
+        if (auto* C=Loop(Key,Asset,Pos,Gain*FMath::Sqrt(FMath::Max(0.f,Levels[Index]))))
+            C->SetPitchMultiplier(FMath::Lerp(.84,1.19,Rpm));
     }
-    C->SetWorldLocation(Pos);
-    C->SetFloatParameter(TEXT("RPM"),FMath::Clamp(float(2.*Speed/FMath::Max(3.,Max)),0.f,2.f));
-    C->SetFloatParameter(TEXT("Throttle"),FMath::Clamp(Load,0.f,1.f));
 }
 
 void USailingMeridianAudio::Mix(const USailingVoyageSound& Sound)
@@ -329,7 +336,7 @@ void USailingMeridianAudio::Advance(ASailingMegaIsland& City,ASailingYachtPawn& 
     {
         const FString Model=City.PlayerCar->GetStaticMesh()->GetName();
         const FString Profile=Model.Contains(TEXT("Offroad")) ? TEXT("Offroad") : Model.Contains(TEXT("Buggy")) ? TEXT("Buggy") : TEXT("Sport");
-        Engine(TEXT("PlayerEngine"),Profile,City.CarPosition,FMath::Abs(City.CarSpeed),City.CarMaxSpeed,FMath::Abs(City.CarInput.Y));
+        Engine(TEXT("PlayerEngine"),Profile,City.PlayerCar->Bounds.Origin,FMath::Abs(City.CarSpeed),City.CarMaxSpeed,FMath::Abs(City.CarInput.X));
         const float Speed=FMath::Abs(City.CarSpeed);
         if (LastRoadSpeed>3.f && BrakeCooldown<=0)
         {
@@ -343,15 +350,23 @@ void USailingMeridianAudio::Advance(ASailingMegaIsland& City,ASailingYachtPawn& 
         if (City.LastRain>.15f && FMath::Abs(City.CarSpeed)>2.)
             Loop(TEXT("Tyres"),TEXT("Veh_RollWet_Loop"),City.CarPosition,.12f*City.LastRain);
     }
-    const auto* Closest=static_cast<const ASailingMegaIsland::FCar*>(nullptr);
-    double CarRange=FMath::Square(7000.);
-    for (const auto& C : City.Cars)
-        if (C.Mesh && C.Mesh->IsVisible())
-        {
-            const double D=FVector::DistSquared(Eye,C.Mesh->Bounds.Origin);
-            if (D<CarRange) { Closest=&C;CarRange=D; }
-        }
-    if (Closest) Engine(TEXT("TrafficEngine"),Closest->bLoose ? TEXT("Truck") : TEXT("Sport"),Closest->Mesh->Bounds.Origin,Closest->Speed,16.,.36f);
+    TArray<TPair<double,int32>,TInlineAllocator<16>> AudibleCars;
+    for (int32 Index=0; Index<City.Cars.Num(); ++Index)
+    {
+        const auto& C=City.Cars[Index];
+        if (!C.Mesh || !C.Mesh->IsVisible()) continue;
+        const double Distance=FVector::DistSquared(Eye,C.Mesh->Bounds.Origin);
+        if (Distance<FMath::Square(8000.)) AudibleCars.Emplace(Distance,Index);
+    }
+    AudibleCars.Sort([](const auto& A,const auto& B){return A.Key<B.Key;});
+    for (int32 I=0; I<FMath::Min(3,AudibleCars.Num()); ++I)
+    {
+        const int32 Index=AudibleCars[I].Value;
+        const auto& C=City.Cars[Index];
+        const bool bDiesel=C.Size.Z>1.9;
+        Engine(FName(TEXT("TrafficEngine"),Index+1),bDiesel ? TEXT("Truck") : TEXT("Sport"),
+            C.Mesh->Bounds.Origin,C.Speed,USailingExplorer::SprintSpeedCmS*.03,.36f);
+    }
     if (City.bLiftingCar && City.OffroadCar) Loop(TEXT("Davit"),TEXT("Veh_DavitWinch_Loop"),City.OffroadCar->GetComponentLocation(),.33f);
     if (City.TradeBoats[0] && City.TradeBoats[0]->IsVisible() && FVector::DistSquared(City.TradeBoats[0]->Bounds.Origin,Eye)<FMath::Square(8500.))
         Loop(TEXT("Workboat"),TEXT("Veh_Workboat_Loop"),City.TradeBoats[0]->Bounds.Origin,.29f);
@@ -376,9 +391,7 @@ void USailingMeridianAudio::Advance(ASailingMegaIsland& City,ASailingYachtPawn& 
     }
     if (Explorer.Mode()==ESkipperMode::Swim)
     {
-        StrokeIn-=Elapsed;BreathIn-=Elapsed;
-        if (StrokeIn<=0 && Explorer.GetComponentVelocity().SizeSquared()>FMath::Square(12.))
-        { Event(TEXT("Move_SwimStroke"),Eye-FVector(0,0,35),.25f);StrokeIn=.82; }
+        BreathIn-=Elapsed;
         if (Depth>.7 && BreathIn<=0) { Event(TEXT("Gadget_ScubaBubbles"),Eye+Front*12.,.22f);BreathIn=3.75; }
     }
     LastMode=Mode;

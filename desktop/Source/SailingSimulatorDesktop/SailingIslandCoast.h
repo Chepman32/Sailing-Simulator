@@ -13,6 +13,11 @@ struct FPlace { const TCHAR* Name; FVector2D Position; };
 
 #include "MegaIslandLayout.inl"
 
+inline FVector2D ChannelBuoy(int32 Row, double Side)
+{
+    return {-258. - Row*1.8 + Side*25., -544. - Row*21.};
+}
+
 inline const FVector2D BoulevardCrossings[]={{123.,-86.},{115.,38.}};
 inline bool PedestrianGreen(int32 Crossing,double Time) { return FMath::Fmod(Time+Crossing*11.,26.)<8.; }
 struct FStreetCrossing { FVector2D Centre, Across; };

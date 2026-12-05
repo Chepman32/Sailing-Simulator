@@ -1,4 +1,4 @@
-"""Prepare the seven supplied people as game-ready skeletal meshes in Blender."""
+"""Prepare the supplied people as game-ready skeletal meshes in Blender."""
 
 import argparse
 from collections import defaultdict
@@ -14,7 +14,7 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from meridian_skin_atlas import pack
+from meridian_skin_atlas import fit_pixels, pack
 
 REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO/'assets/mega-island/characters/meridian'
@@ -26,7 +26,19 @@ CATALOG = {
     'Standing': ('standing_man.glb', 1.72),
     'Rigify': ('male-rigify.blend', 1.86),
     'Mike': ('rigged_t-pose_human_male_w_50_face_blendshapes.glb', 1.80),
+    'Ruffle': ('rigged_female_fashion_character_in_ruffle_dress.glb', 1.70),
+    'PhoneScan': ('human_3d_model_scanned_with_iphone_x.glb', 1.78),
+    'Plaid': ('hight_quality_realistic_man_character.glb', 1.81),
+    'Leather': ('hight_quality_realistic_girl_character.glb', 1.72),
+    'Rocketbox': ('female-adult-01.glb', 1.70),
+    'Jessica': ('jessica.glb', 1.71),
+    'Ankit': ('businessman_character_ankit_rigged.glb', 1.79),
+    'Nathan': ('rp_nathan_animated_003_walking.fbx', 1.81),
+    'BlueDress': ('rigged_female_character_in_blue_ruffle_dress.glb', 1.70),
+    'Ludovisions': ('ludovisions_FC1.glb', 1.70),
+    'BusinessGirl': ('business_girl.fbx', 1.68),
 }
+LOCOMOTION_ONLY = {'Ruffle','PhoneScan','Plaid','Leather','Rocketbox','Jessica','Ankit','Nathan','BlueDress','Ludovisions','BusinessGirl'}
 PARENTS = {'root': None, 'hips': 'root', 'spine': 'hips', 'spine1': 'spine',
            'chest': 'spine1', 'neck': 'chest', 'head': 'neck'}
 for side in ('L','R'):
@@ -39,6 +51,18 @@ JACKET = {'hips': 'root.x', 'spine': 'spine_01.x', 'spine1': 'spine_02.x',
           'chest': 'spine_03.x', 'neck': 'neck.x', 'head': 'head.x'}
 RIGIFY = {'hips': 'DEF-spine', 'spine': 'DEF-spine.001', 'spine1': 'DEF-spine.002',
           'chest': 'DEF-spine.004', 'neck': 'DEF-spine.005', 'head': 'DEF-spine.006'}
+CHARACTER_CREATOR = dict(zip(('hips','spine','spine1','chest','neck','head'),
+    ('CC_Base_Pelvis','CC_Base_Waist','CC_Base_Spine01','CC_Base_Spine02','CC_Base_NeckTwist01','CC_Base_Head')))
+ROCKETBOX = dict(zip(('hips','spine','spine1','chest','neck','head'),
+    ('Bip01 Pelvis','Bip01 Spine','Bip01 Spine1','Bip01 Spine2','Bip01 Neck','Bip01 Head')))
+PHONE_SCAN = dict(zip(('hips','spine','spine1','chest','neck','head'),
+    ('pelvis','spine1','spine2','spine3','neck','head')))
+JESSICA = dict(zip(('hips','spine','spine1','chest','neck','head'),
+    ('spine05','spine04','spine03','spine01','neck01','head')))
+RENDERPEOPLE = dict(zip(('hips','spine','spine1','chest','neck','head'),
+    ('hip','spine_01','spine_02','spine_03','neck','head')))
+BUSINESS_GIRL = dict(zip(('hips','spine','spine1','chest','neck','head'),
+    ('pelvis','spine_01','spine_03','spine_05','neck_01','head')))
 RIGIFY_DEFORM = {'pelvis':'hips', 'spine_01':'spine', 'spine_02':'spine',
                  'spine_03':'spine1', 'spine_04':'chest', 'spine_05':'chest',
                  'neck_01':'neck', 'neck_02':'neck', 'head':'head'}
@@ -56,9 +80,27 @@ for side, prefix in (('L','Left'),('R','Right')):
     for source,target in (('clavicle','shoulder'),('upperarm','upperarm'),('lowerarm','forearm'),
                           ('hand','hand'),('thigh','thigh'),('calf','calf'),('foot','foot'),('ball','toe')):
         RIGIFY_DEFORM[f'{source}_{side.lower()}']=f'{target}_{side}'
+        BUSINESS_GIRL[f'{target}_{side}']=f'{source}_{side.lower()}'
+    for target, biped, scan in (
+        ('shoulder','Clavicle','collar'), ('upperarm','UpperArm','shoulder'),
+        ('forearm','Forearm','elbow'), ('hand','Hand','wrist'), ('thigh','Thigh','hip'),
+        ('calf','Calf','knee'), ('foot','Foot','ankle'), ('toe','Toe0','ankle_end')):
+        key=f'{target}_{side}'
+        CHARACTER_CREATOR[key]=f'CC_Base_{side}_{biped if target!="toe" else "ToeBase"}'
+        ROCKETBOX[key]=f'Bip01 {side} {biped}'
+        PHONE_SCAN[key]=f'{prefix.lower()}_{scan}'
+    for target, makehuman, renderpeople in (
+        ('shoulder','clavicle','shoulder'), ('upperarm','upperarm01','upperarm'),
+        ('forearm','lowerarm01','lowerarm'), ('hand','wrist','hand'), ('thigh','upperleg01','upperleg'),
+        ('calf','lowerleg01','lowerleg'), ('foot','foot','foot'), ('toe','toe','toe')):
+        JESSICA[f'{target}_{side}']=f'{makehuman}.{side}'
+        RENDERPEOPLE[f'{target}_{side}']=f'{renderpeople}_{side.lower()}'
 
 # Metres in the source scan's rest pose. Asymmetrical scans are fitted at each hinge.
 FITTED = {
+    'BlueDress': [(0,.025,.013),(0,.018,.15),(0,.018,.29),(0,.019,.47),(0,.012,.636),(0,-.018,.712),
+                  (.071,.023,.574),(.152,.025,.574),(.23,.046,.336),(.339,-.016,.06),
+                  (.102,.029,-.02),(.127,.014,-.345),(.128,.042,-.837),(.14,-.076,-.922)],
     'Joe': [(0,.016,.944),(0,.02,1.036),(0,.027,1.145),(0,.034,1.269),(0,.035,1.422),(0,.013,1.508),
             (.054,.04,1.39),(.176,.026,1.386),(.305,.027,1.158),(.413,-.069,.941),
             (.084,.015,.889),(.105,.004,.5),(.113,.043,.098),(.131,-.101,.025)],
@@ -71,6 +113,8 @@ FITTED = {
 def load_source(path):
     if path.suffix=='.blend':
         bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False, use_scripts=False)
+    elif path.suffix=='.fbx':
+        bpy.ops.import_scene.fbx(filepath=str(path))
     else:
         bpy.ops.import_scene.gltf(filepath=str(path))
 
@@ -88,7 +132,11 @@ def bounds(meshes):
 
 
 def source_name(name):
-    return re.sub(r'_0\d+$','',re.sub(r'^mixamorig[:_]','',name)).lower()
+    if name.startswith('rp_nathan_animated_003_walking_'):
+        return name.removeprefix('rp_nathan_animated_003_walking_').lower()
+    if name.startswith('ludovisions_FC1_'):
+        name='CC_Base_'+name.removeprefix('ludovisions_FC1_')
+    return re.sub(r'_\d+$','',re.sub(r'^mixamorig[:_]','',name)).lower()
 
 
 def fitted_joints(role, objects, matrix):
@@ -104,14 +152,20 @@ def fitted_joints(role, objects, matrix):
                 points[f'{key[:-2]}_{side}']=matrix@Vector((x,y,z))
         return points, {}
     source = next(m.object for obj in objects for m in obj.modifiers if m.type=='ARMATURE' and m.object)
-    lookup={source_name(b.name):b for b in source.data.bones}
-    names = JACKET if role=='Jacket' else RIGIFY if role=='Rigify' else MIXAMO.copy()
+    pose=role=='Jessica'
+    source_bones=source.pose.bones if pose else source.data.bones
+    lookup={(b.name.lower() if role=='BusinessGirl' else source_name(b.name)):b for b in source_bones}
+    names = {'Jacket':JACKET,'Rigify':RIGIFY,'Plaid':CHARACTER_CREATOR,'Leather':CHARACTER_CREATOR,'Ludovisions':CHARACTER_CREATOR,
+             'Rocketbox':ROCKETBOX,'PhoneScan':PHONE_SCAN,'Jessica':JESSICA,'Nathan':RENDERPEOPLE,
+             'BusinessGirl':BUSINESS_GIRL}.get(role,MIXAMO).copy()
     if role=='Base':
         names.update(spine='Spine02',spine1='Spine01',chest='Spine')
     points={}
     reverse={}
     for key, original in names.items():
         bone=lookup.get(original.lower())
+        if role=='PhoneScan' and key.startswith('toe_'):
+            bone=None
         if bone is None and role=='Jacket' and key.startswith('shoulder_'):
             for candidate in (f'collar.{key[-1].lower()}',f'clavicle.{key[-1].lower()}'):
                 if bone := lookup.get(candidate):
@@ -122,9 +176,14 @@ def fitted_joints(role, objects, matrix):
             chest=source.matrix_world@lookup[names['chest'].lower()].head_local
             points[key]=matrix@chest.lerp(shoulder,.28)
             continue
+        if bone is None and key.startswith('toe_'):
+            points[key]=points[f'foot_{key[-1]}']+Vector((0.,-.12,-.035))
+            continue
         if bone is None:
             raise ValueError(f'{role} is missing joint {original}')
-        points[key]=matrix@source.matrix_world@bone.head_local
+        points[key]=matrix@source.matrix_world@(bone.head if pose else bone.head_local)
+        if key.startswith('toe_') and (points[key]-points[f'foot_{key[-1]}']).length<.025:
+            points[key]=points[f'foot_{key[-1]}']+Vector((0.,-.12,-.035))
         reverse[bone.name]=key
     if role=='Rigify':
         # The skin is weighted to the MetaHuman deform chains driven by Rigify.
@@ -226,13 +285,54 @@ def transfer_weights(obj, rig, remap):
 
 def remove_invisible_shells(obj):
     hidden={i for i,mat in enumerate(obj.data.materials)
-            if mat.name=='M_Hide' or 'EyeShell' in mat.name}
+            if mat.name=='M_Hide' or any(tag in mat.name.lower() for tag in ('eyeshell','eye_occlusion','tearline','cornea'))}
     if hidden:
         bm=bmesh.new()
         bm.from_mesh(obj.data)
         bmesh.ops.delete(bm,geom=[face for face in bm.faces if face.material_index in hidden],context='FACES')
         bm.to_mesh(obj.data)
         bm.free()
+
+
+def restore_unreal_finishes(objects, folder):
+    materials={m for obj in objects for m in obj.data.materials}
+    for material in materials:
+        nodes=material.node_tree.nodes
+        links=material.node_tree.links
+        shader=next(n for n in nodes if n.type=='BSDF_PRINCIPLED')
+        key=re.sub(r'_(?:B\d+_Inst|Inst_\d+|Inst|00\d)$','',material.name)
+        if material.name.startswith('M_EYES_Inst'):
+            key='Std_Eye_L'
+        for texture in (n for n in nodes if n.type=='TEX_IMAGE' and n.image):
+            file=folder/(Path(texture.image.filepath).stem+'.tga')
+            if file.is_file():
+                texture.image=bpy.data.images.load(str(file),check_existing=True)
+        color_file=folder/(key+'_Diffuse.tga')
+        if color_file.is_file():
+            color=nodes.new('ShaderNodeTexImage')
+            color.image=bpy.data.images.load(str(color_file),check_existing=True)
+            links.new(color.outputs['Color'],shader.inputs['Base Color'])
+        else:
+            color=next((link.from_node for link in shader.inputs['Base Color'].links if link.from_node.type=='TEX_IMAGE'),None)
+            shader.inputs['Base Color'].default_value=(.057,.064,.080,1.)
+        normal_file=folder/(key+'_Normal.tga')
+        if normal_file.is_file():
+            detail=nodes.new('ShaderNodeTexImage')
+            detail.image=bpy.data.images.load(str(normal_file),check_existing=True)
+            detail.image.colorspace_settings.name='Non-Color'
+            normal=nodes.new('ShaderNodeNormalMap')
+            links.new(detail.outputs['Color'],normal.inputs['Color'])
+            links.new(normal.outputs['Normal'],shader.inputs['Normal'])
+        opacity_file=folder/(key+'_Opacity.tga')
+        if color and min(color.image.size)>0 and opacity_file.is_file() and any(s in key.lower() for s in ('hair','scalp','lash')):
+            opacity=bpy.data.images.load(str(opacity_file),check_existing=True)
+            opacity.colorspace_settings.name='Non-Color'
+            pixels=fit_pixels(color.image,1024,1024)
+            pixels[:,:,3]=fit_pixels(opacity,1024,1024)[:,:,0]
+            albedo=bpy.data.images.new(key+'_Cutout',1024,1024,alpha=True)
+            albedo.pixels.foreach_set(pixels.ravel())
+            color.image=albedo
+            links.new(color.outputs['Alpha'],shader.inputs['Alpha'])
 
 
 def bind_scan(obj, rig):
@@ -321,16 +421,32 @@ def prepare(role, source_folder, output):
     load_source(source_folder/file)
     objects=bare_meshes(role)
     for obj in bpy.context.scene.objects:
-        if obj.type=='ARMATURE':
+        if obj.type=='ARMATURE' and role!='Jessica':
             obj.data.pose_position='REST'
+    if role=='PhoneScan':
+        rotate=Matrix.Rotation(np.pi/2.,4,'X')
+        for obj in bpy.context.scene.objects:
+            if not obj.parent:
+                obj.matrix_world=rotate@obj.matrix_world
     bpy.context.view_layer.update()
-    lo,hi=bounds(objects)
+    if role=='Jessica':
+        depsgraph=bpy.context.evaluated_depsgraph_get()
+        meshes=[bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph),preserve_all_data_layers=True,
+                                              depsgraph=depsgraph) for obj in objects]
+        for obj, mesh in zip(objects,meshes):
+            obj.data=mesh
+        posed=[obj.matrix_world@v.co for obj in objects for v in obj.data.vertices]
+        lo,hi=[Vector(func(v[axis] for v in posed) for axis in range(3)) for func in (min,max)]
+    else:
+        lo,hi=bounds(objects)
     factor=height/(hi.z-lo.z)
     center=Vector(((hi.x+lo.x)*.5,0.,lo.z))
     matrix=Matrix.Scale(factor,4)@Matrix.Translation(-center)
     points, remap=fitted_joints(role,objects,matrix)
     freeze(objects,matrix)
-    if role=='Rigify':
+    if role=='BusinessGirl':
+        restore_unreal_finishes(objects,source_folder)
+    if role in ('Rigify','Plaid','Leather','Ankit','Jacket','BusinessGirl'):
         for obj in objects:
             remove_invisible_shells(obj)
     select(objects)
@@ -366,6 +482,10 @@ def prepare(role, source_folder, output):
     body.modifiers.clear()
     body.modifiers.new('Deform','ARMATURE').object=rig
     finish=pack(body.data,role,output)
+    # Unreal binds the persisted atlas by slot name. Texture nodes in the FBX
+    # duplicate the same texture when opaque and masked sections share an atlas.
+    for material in body.data.materials:
+        material.use_nodes=False
     select([body,rig])
     bpy.context.scene.unit_settings.system='METRIC'
     bpy.ops.export_scene.fbx(filepath=str(output/f'{role}.fbx'),use_selection=True,object_types={'MESH','ARMATURE'},
@@ -373,6 +493,8 @@ def prepare(role, source_folder, output):
         use_tspace=True,add_leaf_bones=False,bake_anim=False)
     body.data.calc_loop_triangles()
     finish.update(height_m=height,triangles=len(body.data.loop_triangles),parents=PARENTS)
+    if role in LOCOMOTION_ONLY:
+        finish['locomotion_only']=True
     print('Prepared',role,finish,flush=True)
     return finish
 

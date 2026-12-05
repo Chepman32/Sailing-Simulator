@@ -31,8 +31,8 @@ constexpr double CrownAboveEyeCm = 12.;
 constexpr double WadingDepthCm = 105;
 constexpr double DeepBed = -4100;
 constexpr float GravityCmS2 = 981.f;
-constexpr double FloatingEyeCm = 46;
-constexpr double SurfaceClearanceCm = 32;
+constexpr double FloatingEyeCm = 20;
+constexpr double SurfaceClearanceCm = 10;
 constexpr double CameraFootprintM = .20;
 constexpr double EntryDepthCm = 200;
 constexpr double EntryContactCm = 22;
@@ -44,6 +44,25 @@ constexpr double VerticalSwimSpeedCmS = 135 * MovementSpeedScale;
 constexpr double WadeStepDepthCm = 5;
 constexpr float DuckDiveSeconds = .9f;
 constexpr float FullTankSeconds = 220.f;
+
+bool OnLava(const FHitResult& Foot)
+{
+    const auto* Mesh=Cast<UStaticMeshComponent>(Foot.GetComponent());
+    if (!Mesh || !Mesh->GetStaticMesh() || Mesh->GetStaticMesh()->GetFName()!=TEXT("SM_Volcano")) return false;
+    // Match the hot crater and the three glowing channels in M_VolcanicRock.
+    const FVector2D P(Mesh->GetComponentTransform().InverseTransformPosition(Foot.ImpactPoint)*.01);
+    const double Radius=P.Size();
+    if (Radius<16.) return true;
+    const double Bearing=FMath::Atan2(P.Y,P.X);
+    const double Width=1.6+1.24*(1.+FMath::Sin(Radius*.065));
+    constexpr double Channels[][2]={{2.48,355.},{3.75,210.},{1.37,118.}};
+    for (const auto& Channel : Channels)
+    {
+        const double Axis=Channel[0]+.14*FMath::Sin(Radius*.021+Channel[0])+.03*FMath::Sin(Radius*.087);
+        if (Radius<Channel[1]-6. && FMath::Abs(FMath::UnwindRadians(Bearing-Axis))*Radius<Width*.82) return true;
+    }
+    return false;
+}
 
 float AirConsumptionAtDepth(float DepthM) { return (1.f + DepthM / 10.f) / FullTankSeconds; }
 
@@ -185,6 +204,7 @@ void USailingExplorer::Leave(ASailingYachtPawn& Yacht)
 
 void USailingExplorer::Return()
 {
+    if (SkipperBody) SkipperBody->SetVisibility(false);
     FoldClimbingArms();
     if (auto* Ski = Ride.Get()) Ski->SetRidden(false);
     Ride.Reset();
@@ -217,6 +237,7 @@ void USailingExplorer::SetMovement(FVector2D Axes, bool bFast, bool bRise, bool 
 
 void USailingExplorer::Look(float YawDelta, float PitchDelta)
 {
+    if (Incapacitated()) return;
     if (State==ESkipperMode::Leap || State==ESkipperMode::PierLadder || State==ESkipperMode::PierMantle) return;
     if (Ride.IsValid() || State==ESkipperMode::SurveyCraft)
     {
@@ -320,6 +341,7 @@ void USailingExplorer::Splash(const ASailingYachtPawn& Yacht, FVector Eye)
 
 void USailingExplorer::EnterWater(const ASailingYachtPawn& Yacht, FVector Eye, FVector EntryVelocity, float Impact)
 {
+    Injure(FMath::SmoothStep(1470.f,2400.f,Impact));
     State = ESkipperMode::Swim;
     Velocity = EntryVelocity;
     bFloating = true;
@@ -424,6 +446,7 @@ void USailingExplorer::StepSwim(const ASailingYachtPawn& Yacht, float Dt)
 
 void USailingExplorer::StandAt(FVector Footing, FVector WalkingVelocity)
 {
+    GroundSupport.Reset();
     Feet = Footing;
     Velocity = WalkingVelocity;
     FloorNormal = FVector::UpVector;
@@ -543,6 +566,10 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
     const double TravelCm = FVector::Dist2D(Feet, Next);
     if (bGrounded)
     {
+        GroundSupport=bDeck ? nullptr : GroundContact.GetComponent();
+        if (bLanded)
+            Injure(FMath::SmoothStep(715.,1650.,-Velocity.Z)*1.15f);
+        if (OnLava(GroundContact)) Injure(.55f*Dt);
         StepTravelCm += TravelCm;
         if (bLanded || StepTravelCm >= Stride)
         {
@@ -564,6 +591,7 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
         Next.Z = Ground;
         Velocity.Z = 0;
     }
+    else GroundSupport.Reset();
     Feet = Next;
     if (Traversal!=ETraversal::Packed) DrawTraversal();
     const double Response = 1.-FMath::Exp(-14.*Dt);
@@ -581,8 +609,17 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
 
 void USailingExplorer::Advance(ASailingYachtPawn& Yacht, float Dt)
 {
+    if (bFrozen) return;
+    if (Incapacitated())
+    {
+        AdvanceRecovery(Yacht,Dt);
+        UpdateSkipperBody(Yacht);
+        return;
+    }
+    SinceInjury+=Dt;
+    if (SinceInjury>2.2f) Health=FMath::Min(1.f,Health+.03f*Dt);
     if (Traversal!=ETraversal::Packed && State!=ESkipperMode::Shore) PackTraversal();
-    if (!Away() || bFrozen) return;
+    if (!Away()) return;
     if (State==ESkipperMode::PierLadder)
     {
         StepPierClimb(Yacht,Dt);
@@ -628,7 +665,7 @@ void USailingExplorer::Advance(ASailingYachtPawn& Yacht, float Dt)
     // Wait for the swimmer to emerge before holding the camera above crests.
     // The entry plunge, a hop and a deliberate dive may cross the waterline.
     bSurfaceSwim = bSwimming && bFloating && EntryGlide<=0 && PendingImpact<=0 &&
-        (bSurfaceSwim || Eye.Z >= 100.*WaterM+20.);
+        (bSurfaceSwim || Eye.Z >= 100.*WaterM+8.);
     if (bSurfaceSwim)
     {
         // The near plane has width and height. Clear the wave around the eye
@@ -650,6 +687,7 @@ void USailingExplorer::Advance(ASailingYachtPawn& Yacht, float Dt)
     }
     Depth = bSwimming ? FMath::Max(0., WaterM-Eye.Z*.01) : 0.;
     Air = FMath::Clamp(Air + Dt * (Depth > .5f ? -AirConsumptionAtDepth(Depth) : .085f), 0.f, 1.f);
+    if (bSwimming && Depth>.5f && Air<=0.f) Injure(.25f*Dt);
     if (bSwimming && Depth > .9f && Air > 0.)
     {
         BreathTime += Dt;
@@ -661,6 +699,14 @@ void USailingExplorer::Advance(ASailingYachtPawn& Yacht, float Dt)
         }
     }
     else BreathTime = 0;
+    UpdateSkipperBody(Yacht);
+}
+
+void USailingExplorer::CarryOnStreet(const FTransform& From,const FTransform& To)
+{
+    const FVector Carried=To.TransformPosition(From.InverseTransformPosition(Feet));
+    SetWorldLocation(GetComponentLocation()+Carried-Feet);
+    Feet=Carried;
 }
 
 void USailingExplorer::Jump()
@@ -1037,6 +1083,7 @@ USailingExplorer::FPickup USailingExplorer::FindPickup(const ASailingYachtPawn& 
 
 FString USailingExplorer::Interact(ASailingYachtPawn& Yacht, USailingWallet& Wallet)
 {
+    if (Incapacitated()) return {};
     if (State==ESkipperMode::PierLadder || State==ESkipperMode::PierMantle) return {};
     if (const FPickup Pickup = FindPickup(Yacht); Pickup.Index != INDEX_NONE)
     {

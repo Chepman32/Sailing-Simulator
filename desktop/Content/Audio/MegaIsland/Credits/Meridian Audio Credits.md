@@ -16,7 +16,7 @@ Freesound recordings were supplied through FSD50K by Eduardo Fonseca, Xavier Fav
 | [Cold howling wind](https://freesound.org/people/alanmckinney/sounds/145230/) | alanmckinney | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | SW_Pos_CliffWind_Mono_Loop |
 | [Chevrolet_Lacetti_1.4_engine_start_stop_161018_0279.wav](https://freesound.org/people/AlexanderChe/sounds/362944/) | AlexanderChe | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | SW_Engine_Offroad_Start_04 |
 | [METAL SFX & FOLEY, light metal tap with reverb (empty canister hit with a coin).wav](https://freesound.org/people/Alexbuk/sounds/392070/) | Alexbuk | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | SW_Pos_RiggingTap_03 |
-| [Footsteps with Concrete and Gravel](https://freesound.org/people/Alhoon/sounds/321543/) | Alhoon | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | SW_Step_Asphalt_03, SW_Step_Asphalt_06 |
+| [Footsteps](https://opengameart.org/content/footsteps-0) | GboxMikeFozzy | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | SW_Step_Asphalt_01–06 |
 | [Crashing Waves into Rocks 1](https://freesound.org/people/amholma/sounds/376799/) | amholma | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | SW_Amb_RockCape_Day_Loop, SW_Pos_RockBreaker_01, SW_Pos_RockBreaker_05 |
 | [Footsteps on Sand](https://freesound.org/people/amholma/sounds/376797/) | amholma | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | SW_Step_Sand_01, SW_Step_Sand_04 |
 | [Derrape de Automóvil (car skid)](https://freesound.org/people/AQUAFOX_0101/sounds/369783/) | AQUAFOX_0101 | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | SW_Veh_TyreSqueal_04 |
@@ -39,7 +39,6 @@ Freesound recordings were supplied through FSD50K by Eduardo Fonseca, Xavier Fav
 | [Water splashing](https://freesound.org/people/BoxerDave92/sounds/273223/) | BoxerDave92 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | SW_Move_SwimStroke_02 |
 | [cristaline wine glass glasses cling clang chin chin cheers.wav](https://freesound.org/people/bulbastre/sounds/126889/) | bulbastre | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | SW_Int_Glasses_04 |
 | [Apple Keyboard Typing](https://freesound.org/people/calebowenw/sounds/215980/) | calebowenw | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | SW_Int_TerminalKey_01 |
-| [Footsteps on concrete](https://freesound.org/people/callumgrgbrrgbrvb/sounds/431902/) | callumgrgbrrgbrvb | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | SW_Step_Asphalt_02, SW_Step_Asphalt_05 |
 | [opening squeaky wooden door.wav](https://freesound.org/people/CastIronCarousel/sounds/216881/) | CastIronCarousel | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | SW_Door_Wood_Open_02 |
 | [Gentle wind chimer.flac](https://freesound.org/people/CGEffex/sounds/94171/) | CGEffex | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | SW_Pos_RiggingWind_Mono_Loop |
 | [Glasses clinked in a toast.mp3](https://freesound.org/people/CGEffex/sounds/92638/) | CGEffex | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | SW_Int_Glasses_03 |
@@ -49,7 +48,7 @@ Freesound recordings were supplied through FSD50K by Eduardo Fonseca, Xavier Fav
 | [lapping-clapotis STE-035.wav](https://freesound.org/people/clapclapcinoeil/sounds/388970/) | clapclapcinoeil | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | SW_Amb_CargoPort_Night_Loop, SW_Amb_Marina_Night_Loop, SW_Int_DockSlosh_Loop, SW_NPC_CrowdQuay_02_Loop |
 | [Harbor Ambience 2](https://freesound.org/people/cliftonmcarlson/sounds/254130/) | cliftonmcarlson | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | SW_Amb_CargoPort_Night_Loop |
 | [BOAT DOORS SIREN.wav](https://freesound.org/people/cmartins10/sounds/56627/) | cmartins10 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | SW_Pos_PortSiren_02 |
-| [FP_Footsteps_Boots_Concrete_Floor.wav](https://freesound.org/people/cmusounddesign/sounds/72030/) | cmusounddesign | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | SW_Step_Asphalt_01, SW_Step_Asphalt_04, SW_Move_Land_03 |
+| [FP_Footsteps_Boots_Concrete_Floor.wav](https://freesound.org/people/cmusounddesign/sounds/72030/) | cmusounddesign | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | SW_Move_Land_03 |
 | [Bird_Chorus.wav](https://freesound.org/people/ConnorM94/sounds/386867/) | ConnorM94 | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | SW_Pos_CanopyBird_04 |
 | [Rubber Wheel Squeak Loop.mp3](https://freesound.org/people/Coonick/sounds/235667/) | Coonick | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | SW_Pos_Fender_01, SW_Pos_Fender_04, SW_Gadget_GrappleTaut_Loop |
 | [hasselblad 500cm shutter.wav](https://freesound.org/people/Corsica_S/sounds/155758/) | Corsica_S | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | SW_Gadget_CameraShutter_04 |

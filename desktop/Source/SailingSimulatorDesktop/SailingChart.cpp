@@ -26,6 +26,28 @@ FVector2D FromPaper(FVector2D Paper)
     return {-Paper.Y, Paper.X};
 }
 
+bool ClipChartLine(FVector2D& A, FVector2D& B, double Limit)
+{
+    const FVector2D Travel=B-A;
+    double Enter=0., Exit=1.;
+    for (int32 Axis=0; Axis<2; ++Axis)
+    {
+        if (FMath::IsNearlyZero(Travel[Axis]))
+        {
+            if (FMath::Abs(A[Axis])>Limit) return false;
+            continue;
+        }
+        double Near=(-Limit-A[Axis])/Travel[Axis], Far=(Limit-A[Axis])/Travel[Axis];
+        if (Near>Far) Swap(Near,Far);
+        Enter=FMath::Max(Enter,Near);
+        Exit=FMath::Min(Exit,Far);
+        if (Enter>Exit) return false;
+    }
+    B=A+Travel*Exit;
+    A+=Travel*Enter;
+    return true;
+}
+
 TArray<FIntVector> Triangulate(TConstArrayView<FVector2D> Rim)
 {
     TArray<int32> Ring;
@@ -258,6 +280,42 @@ FString FSailingChart::WaypointReadout(const ASailingYachtPawn& Yacht) const
     const FString Range = Distance >= 1000. ? FString::Printf(TEXT("%.1f km"), Distance * .001) :
         FString::Printf(TEXT("%.0f m"), Distance);
     return Distance < 8. ? Sailing::Localization::String(TEXT("At waypoint")) : FString::Printf(TEXT("%s   /   %03d°"), *Range, Bearing);
+}
+
+void FSailingChart::DrawMeridianInset(AHUD& HUD, UCanvas& Canvas, FVector2D TopLeft, const ASailingYachtPawn& Yacht)
+{
+    using namespace Sailing::Meridian;
+    constexpr double Size=154., Half=Size*.5, MetresPerPixel=1.25;
+    const FVector2D Center=TopLeft+FVector2D(Half,Half);
+    const FVector2D Position=LocalXY(Yacht.WorldFocus());
+    HUD.DrawRect(FLinearColor(.019f,.044f,.062f,.85f),TopLeft.X,TopLeft.Y,Size,Size);
+    const auto Line=[&](FVector2D From,FVector2D To,FLinearColor Ink,float Width)
+    {
+        FVector2D A=OnPaper(From-Position)/MetresPerPixel;
+        FVector2D B=OnPaper(To-Position)/MetresPerPixel;
+        if (ClipChartLine(A,B,Half-5.)) HUD.DrawLine(Center.X+A.X,Center.Y+A.Y,Center.X+B.X,Center.Y+B.Y,Ink,Width);
+    };
+    for (int32 I=0; I<UE_ARRAY_COUNT(Coast); ++I)
+        Line(Coast[I],Coast[(I+1)%UE_ARRAY_COUNT(Coast)],FLinearColor(.27f,.69f,.68f),1.3f);
+    for (const auto& Road : Roads)
+        for (int32 I=1; I<Road.Count; ++I)
+            Line(FVector2D(Road.Points[I-1]),FVector2D(Road.Points[I]),
+                Road.bWalk ? FLinearColor(.40f,.56f,.52f) : FLinearColor(.72f,.79f,.77f),Road.bWalk ? 1.f : 2.6f);
+    for (const auto& Place : Landmarks)
+    {
+        const FVector2D P=OnPaper(Place.Position-Position)/MetresPerPixel;
+        if (P.GetAbsMax()<Half-8.) HUD.DrawRect(FLinearColor(.95f,.69f,.33f),Center.X+P.X-2.,Center.Y+P.Y-2.,4.,4.);
+    }
+    const FVector2D Forward=OnPaper(FVector2D(Yacht.Explorer().GetForwardVector()).GetSafeNormal());
+    const FVector2D Side(-Forward.Y,Forward.X);
+    const FVector2D Tip=Center+Forward*10.;
+    const FVector2D Left=Center-Forward*6.+Side*5., Right=Center-Forward*6.-Side*5.;
+    FCanvasUVTri Arrow{};
+    Arrow.V0_Pos=Tip; Arrow.V1_Pos=Left; Arrow.V2_Pos=Right;
+    Arrow.V0_Color=Arrow.V1_Color=Arrow.V2_Color=FLinearColor(.25f,.97f,.78f);
+    Canvas.K2_DrawTriangle(nullptr,{Arrow});
+    Sailing::DrawCanvasText(Canvas,TEXT("N"),TopLeft+FVector2D(7.,4.),
+        Sailing::Localization::Font(TEXT("Bold"),10),FLinearColor::White);
 }
 
 void FSailingChart::Draw(AHUD& HUD, UCanvas& Canvas, UFont& Font, FVector2D Size, const ASailingYachtPawn& Yacht) const

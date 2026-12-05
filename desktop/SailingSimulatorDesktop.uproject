@@ -10,6 +10,7 @@
     "Plugins": [
         { "Name": "Water", "Enabled": true },
         { "Name": "ProceduralMeshComponent", "Enabled": true },
+        { "Name": "GeometryCache", "Enabled": true },
         { "Name": "PythonScriptPlugin", "Enabled": true, "TargetAllowList": ["Editor"] }
     ]
 }

@@ -50,7 +50,7 @@ private:
     TArray<float> PreviousMix;
     FRandomStream Random;
     FIntPoint Pair={INDEX_NONE,INDEX_NONE};
-    double UntilUpdate=0, AccentIn=10, StrokeIn=0, BreathIn=0, WeldIn=0, InteriorAccentIn=4;
+    double UntilUpdate=0, AccentIn=10, BreathIn=0, WeldIn=0, InteriorAccentIn=4;
     int32 LastRoom=INDEX_NONE;
     uint8 LastMode=255;
     uint32 LastEntry=0;

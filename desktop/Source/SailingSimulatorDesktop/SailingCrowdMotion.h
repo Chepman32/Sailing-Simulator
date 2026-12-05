@@ -11,8 +11,12 @@ namespace Sailing::Meridian
 enum class EPerformance : uint8 { Walk, Wait, Converse, Welcome, Workshop, Counter, Dance, Count };
 constexpr int32 PerformanceCount=int32(EPerformance::Count);
 inline constexpr const TCHAR* StreetPeople[]={TEXT("StreetJoe"),TEXT("StreetStanding"),TEXT("StreetBase"),
-    TEXT("StreetMike"),TEXT("StreetJacket"),TEXT("StreetScan"),TEXT("StreetRigify")};
+    TEXT("StreetMike"),TEXT("StreetJacket"),TEXT("StreetScan"),TEXT("StreetRigify"),
+    TEXT("StreetRuffle"),TEXT("StreetPhoneScan"),TEXT("StreetRocketbox"),TEXT("StreetPlaid"),TEXT("StreetLeather"),
+    TEXT("StreetJessica"),TEXT("StreetAnkit"),TEXT("StreetNathan"),TEXT("StreetBlueDress"),TEXT("StreetLudovisions"),
+    TEXT("StreetBusinessGirl")};
 constexpr int32 StreetPersonCount=UE_ARRAY_COUNT(StreetPeople);
+constexpr int32 FullPerformanceCast=7;
 constexpr int32 WalkAndWaitTakes=16, GestureTakes=8;
 constexpr int32 TakesFor(EPerformance Action)
 {

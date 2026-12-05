@@ -9,7 +9,7 @@ public class SailingSimulatorDesktop : ModuleRules
         bUseUnity = false;
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine" });
         PrivateDependencyModuleNames.AddRange(new[] { "AudioMixer", "AssetRegistry", "Chaos", "InputCore", "MediaAssets", "PhysicsCore", "ProceduralMeshComponent", "RenderCore", "RHI" });
-        PrivateDependencyModuleNames.AddRange(new[] { "ApplicationCore", "Slate", "SlateCore", "AnimGraphRuntime" });
+        PrivateDependencyModuleNames.AddRange(new[] { "ApplicationCore", "Slate", "SlateCore", "AnimGraphRuntime", "GeometryCache" });
         PrivateDependencyModuleNames.Add("SailingLoadingScreen");
         if (Target.bBuildEditor) PrivateDependencyModuleNames.Add("UnrealEd");
         if (Target.Platform == UnrealTargetPlatform.Mac)

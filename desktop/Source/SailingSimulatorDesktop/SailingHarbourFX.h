@@ -7,6 +7,7 @@
 class ASailingYachtPawn;
 class ASailingWeather;
 class UPointLightComponent;
+class USailingPlume;
 
 namespace Sailing::Meridian
 {
@@ -23,6 +24,7 @@ public:
     void Prepare();
     void Advance(const ASailingYachtPawn& Yacht,const ASailingWeather& Weather,float Seconds);
     void WheelTrail(FVector WorldCm,FVector Heading,double Speed,bool bLoose,float Seconds);
+    void Exhaust(FVector Tailpipe,FVector Heading,double Speed,float Seconds);
     void RotorWash(FVector ContactCm,double ClearanceM,bool bWater,float Seconds);
     int32 VisibleParticles() const { return DrawOrder.Num(); }
     float WeldingPower() const { return ArcPower; }
@@ -49,6 +51,7 @@ private:
     TArray<FVector2D> UVs;
     TArray<FLinearColor> Colors;
     UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Lights;
+    UPROPERTY() TObjectPtr<USailingPlume> ExhaustVolume;
     FVector Stack[2], Fire[2], Weld, Eye, Wind;
     double Time=0, StackDebt[2]={}, FireDebt[2]={}, WeldDebt=0, RainDebt=0, NextSurf=0;
     double LastWave[2]={}, LastSplash[2]={-10.,-10.};

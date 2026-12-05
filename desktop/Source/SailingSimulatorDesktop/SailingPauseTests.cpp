@@ -36,6 +36,7 @@ public:
         case 0:
             Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Escape, IE_Pressed, 1));
             Check(TEXT("Pause starts on the voyage overview"), EPage::Menu);
+            Test.TestTrue(TEXT("The pointer is available on the pause screen"),Player->ShouldShowMouseCursor());
             break;
         case 1:
             Key(EKeys::Enter);

@@ -430,6 +430,7 @@ void USailingViewportClient::UpdateWaterView()
     static const FStreetView Streets[]={
         {TEXT("meridian-street"),{119,-181},79.f,2.5f}, {TEXT("meridian-office"),{-318,-269.8},120.f,0.f},
         {TEXT("meridian-yard"),{-342.6,-221.1},53.f,-6.f}, {TEXT("meridian-fire"),{-271.8,-90.35},28.f,-10.f},
+        {TEXT("meridian-lounge"),{-267.,-78.6},75.f,0.f},
         {TEXT("meridian-rain"),{114,-98},61.f,-5.f}, {TEXT("meridian-dust"),{-8,-328},138.f,-4.f},
         {TEXT("meridian-crosswalk"),{132.,-93.},144.f,-15.f}, {TEXT("meridian-lawn"),{108.,-177.},87.f,-18.f},
         {TEXT("meridian-conversation"),{129.,-175.5},110.f,-4.f},

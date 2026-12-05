@@ -557,6 +557,13 @@ def refresh_building_finishes():
 
 def main():
     unreal.SystemLibrary.execute_console_command(None,"Interchange.FeatureFlags.Import.FBX 0")
+    chosen = os.environ.get("SAILING_MODELS_ONLY", "").split(",")
+    if any(chosen):
+        manifest = json.loads((WORK/"models.json").read_text())
+        for name in filter(None, chosen):
+            desc = manifest[name]
+            import_model(name,"People" if desc["animated"] else "Meshes",desc=desc)
+        return
     if os.environ.get("SAILING_STREETS_ONLY")=="1":
         from import_meridian_streets import build_streets
         build_streets()

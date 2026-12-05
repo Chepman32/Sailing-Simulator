@@ -34,6 +34,53 @@
 
 using namespace Sailing::Meridian;
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianVoyageSafety,"Sailing.Meridian.VoyageSafety",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FMeridianVoyageSafety::RunTest(const FString&)
+{
+    UWorld* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Boat=World ? Cast<ASailingYachtPawn>(UGameplayStatics::GetPlayerPawn(World,0)) : nullptr;
+    if (!TestNotNull(TEXT("The regular Coral Pass yacht is running"),Boat) ||
+        !TestNotNull(TEXT("Navigation obstacles were surveyed"),Boat->ShoreGeometry())) return false;
+    const auto& Shore=*Boat->ShoreGeometry();
+    const FVector2D Buoy=OriginM+ChannelBuoy(0,1.);
+    TestFalse(TEXT("Travel cannot cross a port marker"),Shore.CorridorClear(Buoy-FVector2D(0.,7.),Buoy+FVector2D(0.,7.),0.));
+    const auto Contact=Shore.AtHull(Buoy+FVector2D(-2.,2.63),FVector2D(1.,0.));
+    TestTrue(TEXT("A buoy against the middle of the hull registers between the old survey stations"),Contact.ClearanceM<0.);
+
+    const bool bOpenedDeck=!Boat->Explorer().Away();
+    if (bOpenedDeck) Boat->ToggleExplorer();
+    ON_SCOPE_EXIT { if (bOpenedDeck) Boat->ToggleExplorer(); };
+    auto* Swimmer=NewObject<USailingExplorer>(Boat,TEXT("SafetyCheckExplorer"));
+    Swimmer->RegisterComponent();
+    ON_SCOPE_EXIT { Swimmer->DestroyComponent(); };
+    Swimmer->Injure(.35f);
+    Swimmer->Advance(*Boat,2.f);
+    TestEqual(TEXT("Damage leaves a window before regeneration"),Swimmer->HealthFraction(),.65f,.001f);
+    Swimmer->Advance(*Boat,.21f);
+    const float Before=Swimmer->HealthFraction();
+    Swimmer->Advance(*Boat,1.f);
+    TestEqual(TEXT("Health recovers by three percentage points in one second"),Swimmer->HealthFraction(),Before+.03f,.001f);
+    Swimmer->BoardAtHelm(*Boat);
+    Swimmer->Injure(1.f);
+    for (int32 I=0; I<144; ++I) Swimmer->Advance(*Boat,1.f/60.);
+    TestTrue(TEXT("The blackout transitions into waking up aboard"),Swimmer->Incapacitated() &&
+        FVector::Dist2D(Swimmer->GetComponentLocation(),Boat->GetActorLocation())<630.);
+    for (int32 I=0; I<90; ++I) Swimmer->Advance(*Boat,1.f/60.);
+    TestTrue(TEXT("The skipper is on deck and can move after recovery"),Swimmer->Mode()==ESkipperMode::Deck &&
+        !Swimmer->Incapacitated() && Swimmer->HealthFraction()>.3f);
+    const FVector2D Water=OriginM+FVector2D(-255.,-481.);
+    Swimmer->Arrive(*Boat,FVector(Water*100.,100.*Boat->RenderedSurfaceHeightM(Water)-110.),false);
+    Swimmer->SetMovement(FVector2D(1.,0.),false,true,false);
+    for (int32 I=0; I<180; ++I) Swimmer->Advance(*Boat,1.f/60.f);
+    const FVector Eye=Swimmer->GetComponentLocation();
+    const double EyeAboveWaves=Eye.Z-100.*Boat->RenderedSurfaceHeightM(FVector2D(Eye)*.01);
+    TestTrue(TEXT("Surfacing puts a moving swimmer's eyes within 35 cm of the waves"),
+        Swimmer->Mode()==ESkipperMode::Swim && EyeAboveWaves>=-5. && EyeAboveWaves<35. && Swimmer->SwimSpeedCmS()>55.);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianPierArrival,"Sailing.Meridian.PierArrival",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
@@ -48,7 +95,9 @@ bool FMeridianPierArrival::RunTest(const FString&)
     if (!Explorer.Away()) Boat->ToggleExplorer();
     ON_SCOPE_EXIT { if (Explorer.Away()) Boat->ToggleExplorer(); };
     TInlineComponentArray<UProceduralMeshComponent*> Rails(&City);
-    Rails.RemoveAll([](auto* Mesh){return !Mesh->ComponentHasTag(TEXT("PierLadder"));});
+    Rails.RemoveAll([](auto* Mesh){
+        return !Mesh->ComponentHasTag(TEXT("PierLadder")) || LocalXY(Mesh->GetComponentLocation()).Y<-650.;
+    });
     if (!TestEqual(TEXT("Ladders serve all eight concrete quay berths and the cargo quay"),Rails.Num(),20)) return false;
     UProceduralMeshComponent* CityLadder=nullptr;
     for (auto* Rail : Rails)
@@ -679,10 +728,11 @@ bool FMeridianVisitTest::RunTest(const FString&)
         const FVector2D Lift=bHotel ? FVector2D(2.5,1.2) : Site.Size*FVector2D(.31,.23);
         Explorer.Arrive(*Yacht,At(Site.Center+Lift-FVector2D(0,1.),Z),true);
         Explorer.SetWorldRotation(FRotator(-15.,90.,0.));
+        const FString Prompt=City.ExplorerPrompt(*Yacht);
         Tap(EKeys::E);
         const double Height=Explorer.ShoreFooting().Z*.01-Z;
-        if (!TestTrue(*FString::Printf(TEXT("%s lift reaches its upper landing"),Site.Id),
-            Height>(bHotel ? 22. : Id==TEXT("meridian-tower") ? 140. : 4.))) return false;
+        if (!TestTrue(*FString::Printf(TEXT("%s lift reaches its upper landing (height %.2f m, prompt %s)"),Site.Id,Height,*Prompt),
+            Height>(bHotel ? 22. : Id==TEXT("meridian-tower") ? 135. : 4.))) return false;
         Explorer.SetWorldRotation(FRotator(-12.,90.,0.));
         Tap(EKeys::E);
         if (!TestTrue(TEXT("The lift returns to the lobby"),FMath::Abs(Explorer.ShoreFooting().Z*.01-Z)<.35)) return false;

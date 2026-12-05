@@ -141,6 +141,11 @@ public:
 
     bool SupportsKeyboardFocus() const override { return true; }
 
+    FCursorReply OnCursorQuery(const FGeometry&, const FPointerEvent&) const override
+    {
+        return FCursorReply::Cursor(EMouseCursor::Default);
+    }
+
     FReply OnFocusReceived(const FGeometry&, const FFocusEvent& Event) override
     {
         return FReply::Handled().SetUserFocus(EntryControl(Current(), Current()), Event.GetCause());

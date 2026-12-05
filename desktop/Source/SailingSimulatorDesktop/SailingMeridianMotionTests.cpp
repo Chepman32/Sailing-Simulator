@@ -52,7 +52,7 @@ bool FMeridianStreetLifeTest::RunTest(const FString&)
     City->Advance(*Yacht,.12f);
     TArray<int32> OriginalRoutes;
     for (const auto& Person : City->Walkers) OriginalRoutes.Add(Person.Path);
-    TSet<int32> Switched, Speakers, Pairs, Looked;
+    TSet<int32> Switched, StandingGroups, Pairs, Looked;
     for (int32 Step=0; Step<480; ++Step)
     {
         City->Advance(*Yacht,.12f);
@@ -60,7 +60,7 @@ bool FMeridianStreetLifeTest::RunTest(const FString&)
         {
             const auto& Person=City->Walkers[I];
             if (Person.Path!=OriginalRoutes[I]) Switched.Add(I);
-            if (Person.Gathering!=INDEX_NONE && Person.Action==EPerformance::Converse) Speakers.Add(I);
+            if (Person.Gathering!=INDEX_NONE && Person.Action==EPerformance::Wait) StandingGroups.Add(Person.Gathering);
             if (Person.bFollower && Person.Pace>.65)
             {
                 const auto& Other=City->Walkers[Person.Partner];
@@ -72,11 +72,11 @@ bool FMeridianStreetLifeTest::RunTest(const FString&)
                 if (const auto* Motion=Cast<USailingCrowdMotion>(Resident.Mesh->GetAnimInstance()))
                     if (FMath::Abs(Motion->HeadTurn().Yaw)>14.) Looked.Add(Resident.Agent);
     }
-    AddInfo(FString::Printf(TEXT("%d route changes, %d walking pairs, %d speakers, %d walking glances"),
-        Switched.Num(),Pairs.Num(),Speakers.Num(),Looked.Num()));
+    AddInfo(FString::Printf(TEXT("%d route changes, %d walking pairs, %d standing groups, %d walking glances"),
+        Switched.Num(),Pairs.Num(),StandingGroups.Num(),Looked.Num()));
     TestTrue(TEXT("Pedestrians use connected sidewalks to choose new routes"),Switched.Num()>12);
     TestTrue(TEXT("Walking companions remain in conversational range"),Pairs.Num()>12);
-    TestTrue(TEXT("Members of a standing group take turns speaking"),Speakers.Num()>=3);
+    TestTrue(TEXT("Several standing groups use grounded idle poses"),StandingGroups.Num()>=3);
     TestTrue(TEXT("Multiple walking residents look away from their heading"),Looked.Num()>2);
     return true;
 }
@@ -107,8 +107,9 @@ bool FMeridianMotionAssets::RunTest(const FString&)
             if (Index==INDEX_NONE) { AddError(TEXT("Missing resident ankle"));return false; }
             FTransform Ankle=Ref.GetRefBonePose()[Index];
             while ((Index=Ref.GetParentIndex(Index))!=INDEX_NONE) Ankle*=Ref.GetRefBonePose()[Index];
-            TestTrue(TEXT("Retarget reference ankle matches the height of the mesh sole"),
-                FMath::IsWithin(Ankle.GetTranslation().Z-Body->GetBounds().GetBox().Min.Z,0.,23.));
+            const double Height=Ankle.GetTranslation().Z-Body->GetBounds().GetBox().Min.Z;
+            TestTrue(FString::Printf(TEXT("%s ankle %s is aligned with the mesh sole (%.1f cm)"),StreetPeople[Rig],Name,Height),
+                FMath::IsWithin(Height,0.,23.));
         }
     }
     for (int32 Action=0;Action<PerformanceCount;++Action)
@@ -128,9 +129,11 @@ bool FMeridianMotionAssets::RunTest(const FString&)
         }
         for (int32 Rig=0;Rig<StreetPersonCount;++Rig)
         {
+            if (Rig>=FullPerformanceCast && Family!=EPerformance::Walk && Family!=EPerformance::Wait) continue;
             TSet<uint32> Signatures;
             auto* Body=Bodies[Rig];
-            for (int32 I=0;I<Takes;++I)
+            const int32 RigTakes=Rig<FullPerformanceCast ? Takes : 1;
+            for (int32 I=0;I<RigTakes;++I)
             {
                 UAnimSequence* Seq=Performance(Rig,Family,I);
                 if (!Seq || Seq->GetSkeleton()!=Body->GetSkeleton() || Seq->GetPlayLength()<.55f)
@@ -153,7 +156,7 @@ bool FMeridianMotionAssets::RunTest(const FString&)
                 }
                 Signatures.Add(Signature);++Count;
             }
-            TestEqual(TEXT("All compressed joint trajectories are distinct on this rig"),Signatures.Num(),Takes);
+            TestEqual(TEXT("All compressed joint trajectories are distinct on this rig"),Signatures.Num(),RigTakes);
         }
     }
     AddInfo(FString::Printf(TEXT("Verified %d native sequences including all recorded gait contacts"),Count));
@@ -229,7 +232,7 @@ public:
                 if (auto* Motion=Cast<USailingCrowdMotion>(Person->GetAnimInstance());Person->IsVisible() && Motion && Motion->GetCurrentActiveMontage())
                     InGame.Add(Person->GetSkeletalMeshAsset());
             if (InGame.Num()<StreetPersonCount) return false;
-            Test.AddInfo(TEXT("All seven street residents are playing native montages in the actual city"));
+            Test.AddInfo(FString::Printf(TEXT("All %d street residents are playing native montages in the actual city"),StreetPersonCount));
             Camera=World->SpawnActor<ACameraActor>();
             Camera->GetCameraComponent()->SetFieldOfView(43.f);
             const FVector Eye=Base+FVector(65,495,142);
@@ -249,7 +252,7 @@ public:
         {
             for (int32 I=0;I<2;++I)
             {
-                const int32 Rig=(Shot+2*I)%StreetPersonCount;
+                const int32 Rig=(Shot+2*I)%FullPerformanceCast;
                 auto* S=Players[I]->GetSkeletalMeshComponent();
                 S->SetSkeletalMeshAsset(LoadObject<USkeletalMesh>(nullptr,*ResidentMeshPath(Rig)));
                 S->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -259,6 +262,7 @@ public:
                 S->VisibilityBasedAnimTickOption=EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
                 const int32 Take=(Shot*3+I*9)%TakesFor(EPerformance(Shot));
                 auto* Clip=Performance(Rig,EPerformance(Shot),Take);
+                if (!Test.TestNotNull(TEXT("Preview uses an authored performance"),Clip)) { Finish();return true; }
                 CastChecked<USailingCrowdMotion>(S->GetAnimInstance())->Perform(*Clip,Shot==0,1.15f,.08f,.18f);
             }
             LastHand=Players[0]->GetSkeletalMeshComponent()->GetSocketLocation(TEXT("hand_L"));

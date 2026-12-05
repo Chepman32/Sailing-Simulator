@@ -4,6 +4,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerStart.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/AutomationTest.h"
 #include "SailingEntryBubbles.h"
@@ -24,11 +25,22 @@ class FWatchWhaleBreach : public IAutomationLatentCommand
 {
 public:
     FWatchWhaleBreach(FAutomationTestBase& InTest, ASailingPlayerController& Controller,
-                      UStaticMeshComponent& Whale, UStaticMeshComponent& NearbyWhale, USailingEntryBubbles& Plume)
+                      UStaticMeshComponent& Whale, UStaticMeshComponent& NearbyWhale, USailingEntryBubbles& Plume,
+                      const FTransform& OffshoreStart)
         : Test(InTest), Player(&Controller), Body(&Whale), Visitor(&NearbyWhale), Bubbles(&Plume),
           Start(Controller.GetWorld()->GetTimeSeconds()), bOriginalSound(Controller.Sound().Enabled())
     {
-        if (const auto* Yacht = Controller.GetPawn<ASailingYachtPawn>()) LastPrint = Yacht->SurfaceImpacts().WhalePrints[1].B;
+        if (auto* Yacht = Controller.GetPawn<ASailingYachtPawn>())
+        {
+            LastPrint=Yacht->SurfaceImpacts().WhalePrints[1].B;
+            Original=Yacht->GetActorTransform();
+            auto* Hull=CastChecked<UPrimitiveComponent>(Yacht->GetRootComponent());
+            Linear=Hull->GetPhysicsLinearVelocity();
+            Angular=Hull->GetPhysicsAngularVelocityInRadians();
+            Yacht->SetActorTransform(OffshoreStart,false,nullptr,ETeleportType::TeleportPhysics);
+            Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
+            Hull->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
+        }
         if (bOriginalSound) ToggleSound(Controller);
     }
 
@@ -127,6 +139,10 @@ public:
         Test.TestFalse(TEXT("The first landing respects mute"), bPlayedWhileMuted);
         if (Yacht->GetWorld()->AllowAudioPlayback()) Test.TestTrue(TEXT("The second landing plays its own sound"), bHeardImpact);
         if (Player->Sound().Enabled() != bOriginalSound) ToggleSound(*Player.Get());
+        Yacht->SetActorTransform(Original,false,nullptr,ETeleportType::TeleportPhysics);
+        auto* Hull=CastChecked<UPrimitiveComponent>(Yacht->GetRootComponent());
+        Hull->SetPhysicsLinearVelocity(Linear);
+        Hull->SetPhysicsAngularVelocityInRadians(Angular);
         return true;
     }
 
@@ -136,6 +152,8 @@ private:
     TWeakObjectPtr<UStaticMeshComponent> Body;
     TWeakObjectPtr<UStaticMeshComponent> Visitor;
     TWeakObjectPtr<USailingEntryBubbles> Bubbles;
+    FTransform Original=FTransform::Identity;
+    FVector Linear=FVector::ZeroVector,Angular=FVector::ZeroVector;
     double Start, FirstCrash = 0., LastCrash = 0., LastPrint = -1., PeakBellyM = -100.;
     double ClosestBearing = 180.;
     FVector2D ClosestScreen = FVector2D(-10.);
@@ -178,7 +196,9 @@ bool FSailingWhaleBreachTest::RunTest(const FString&)
     if (!TestNotNull(TEXT("The distant whale has a visible mesh"), Body) ||
         !TestNotNull(TEXT("The visiting whale has a visible mesh"), Visitor) ||
         !TestNotNull(TEXT("The distant whale has a bubble plume"), Bubbles)) return false;
-    ADD_LATENT_AUTOMATION_COMMAND(FWatchWhaleBreach(*this, *Player, *Body, *Visitor, *Bubbles));
+    TActorIterator<APlayerStart> Offshore(World);
+    if (!TestTrue(TEXT("The map has its authored open-water start"),bool(Offshore))) return false;
+    ADD_LATENT_AUTOMATION_COMMAND(FWatchWhaleBreach(*this, *Player, *Body, *Visitor, *Bubbles, Offshore->GetActorTransform()));
     return true;
 }
 #endif

@@ -80,7 +80,7 @@ void ASailingMegaIsland::BuildBoulevardFronts(TArray<FBox2D>& Lots)
         Part(TEXT("sky_amber"),6.11,0,4.42,{.055,L+.92,.095});
         for (double Side : {-1.,1.})
         {
-            AddStreetLight(FVector(P+FVector2D(D*4.35,Side*L*.25),Z+3.73),FLinearColor(1.,.74,.49),1020.f);
+            MountCeilingLamp(FVector(P+FVector2D(D*4.35,Side*L*.25),Z+4.03),1020.);
             const FVector2D Planter=P+FVector2D(D*7.4,Side*(L*.5-2.4));
             Box(Site.Stone,FVector(Planter,Z+.45),{1.65,3.3,.66},true);
             Model(TEXT("Coastal_CoconutPalm"),FVector(Planter,Z+.77),{5.5,5.9,7.2},Side*57.,false,115000);

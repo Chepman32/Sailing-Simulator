@@ -11,7 +11,7 @@ class UMaterialInterface;
 class USailingWallet;
 class USpotLightComponent;
 
-enum class ESkipperMode : uint8 { Helm, Leap, Swim, Deck, Shore, JetSki, Gangway, RoadCar, SurveyCraft, PierLadder, PierMantle };
+enum class ESkipperMode : uint8 { Helm, Leap, Swim, Deck, Shore, JetSki, Gangway, RoadCar, SurveyCraft, PierLadder, PierMantle, Incapacitated };
 enum class ESailingCrab : uint8;
 
 UCLASS()
@@ -50,6 +50,12 @@ public:
     float DepthM() const { return Depth; }
     FVector ShoreFooting() const { return Feet; }
     float AirFraction() const { return Air; }
+    double SwimSpeedCmS() const { return State==ESkipperMode::Swim ? Velocity.Size() : 0.; }
+    float HealthFraction() const { return Health; }
+    bool Incapacitated() const { return State==ESkipperMode::Incapacitated || Health<=0.f; }
+    void Injure(float Fraction);
+    float RecoveryFade() const;
+    static constexpr double SprintSpeedCmS=450.*1.5*2.25;
     float AirSecondsAtDepth() const;
     float RationRemaining() const { return RationTime; }
     void EatRation();
@@ -83,6 +89,8 @@ private:
     void StepLeap(const ASailingYachtPawn& Yacht, float Dt);
     void StepSwim(const ASailingYachtPawn& Yacht, float Dt);
     void StepWalk(const ASailingYachtPawn& Yacht, float Dt);
+    void AdvanceRecovery(ASailingYachtPawn& Yacht,float Dt);
+    void UpdateSkipperBody(const ASailingYachtPawn& Yacht);
     void StepGangway(const ASailingYachtPawn& Yacht, float Dt);
     void StepPierClimb(const ASailingYachtPawn& Yacht,float Dt);
     bool TryPierMantle(const ASailingYachtPawn& Yacht);
@@ -148,5 +156,18 @@ private:
     FFootfall Footfall;
     FWaterEntry WaterEntry;
     float BreathTime = 0, RationTime = 0;
+    float Health=1.f, SinceInjury=0.f, RecoveryTime=0.f;
+    FVector CollapseEye=FVector::ZeroVector, CollapsedEye=FVector::ZeroVector;
+    FRotator CollapseView=FRotator::ZeroRotator;
+    UPROPERTY() TObjectPtr<class USkeletalMeshComponent> SkipperBody;
+    UPROPERTY() TObjectPtr<class UAnimSequence> ShadowWalk;
+    UPROPERTY() TObjectPtr<class UAnimSequence> ShadowIdle;
+    UPROPERTY() TObjectPtr<class UAnimSequence> FallAnimation;
+    UPROPERTY() TObjectPtr<class UAnimSequence> StandAnimation;
+    TWeakObjectPtr<UPrimitiveComponent> GroundSupport;
     float PendingImpact = 0, EntryGlide = 0, DuckDiveTime = 0, WaterHopTime = 0;
+
+public:
+    bool StandingOn(const UPrimitiveComponent& Component) const { return State==ESkipperMode::Shore && GroundSupport.Get()==&Component; }
+    void CarryOnStreet(const FTransform& From,const FTransform& To);
 };

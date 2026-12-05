@@ -209,9 +209,8 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
     const float BudgetMs = bUltra ? 12.0f : bDetailedWater ? 33.33f : 16.67f;
     Set(TEXT("r.DynamicRes.FrameTimeBudget"),BudgetMs);
     Set(TEXT("r.Water.SingleLayer.Reflection"),bFast ? 3 : bUltra ? 1 : bDetailedWater ? 3 : 2);
-    Set(TEXT("r.AntiAliasingMethod"),bFast ? int32(AAM_TemporalAA) : bUltra ? int32(AAM_TSR) : PLATFORM_MAC ? int32(AAM_SMAA) : int32(AAM_TSR));
-    // SMAA can leave a spatial enlargement after antialiasing. Positive
-    // bilinear weights keep bright spray and dark masts within the sampled range.
+    Set(TEXT("r.AntiAliasingMethod"),bFast || (PLATFORM_MAC && !bUltra) ? int32(AAM_TemporalAA) : int32(AAM_TSR));
+    // Bilinear reconstruction keeps scaled views free of bright rims around spray.
     Set(TEXT("r.Upscale.Quality"),1);
     Set(TEXT("r.TSR.History.ScreenPercentage"),bUltra ? (PLATFORM_MAC ? 125 : 150) : 100);
     Set(TEXT("r.TSR.History.SampleCount"),bUltra ? 24 : 8);
@@ -405,10 +404,19 @@ void ASailingPlayerController::UpdatePointerMode()
         Mode.SetConsumeCaptureMouseDown(false);
         SetInputMode(Mode);
     }
+    else if (SettingsWidget.IsValid())
+    {
+        Viewport->SetMouseCaptureMode(EMouseCaptureMode::NoCapture);
+        FInputModeUIOnly Mode;
+        Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+        Mode.SetWidgetToFocus(Focus);
+        SetInputMode(Mode);
+    }
     else
     {
         FInputModeGameAndUI Mode;
         Mode.SetHideCursorDuringCapture(false);
+        Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
         Mode.SetWidgetToFocus(Focus);
         SetInputMode(Mode);
     }

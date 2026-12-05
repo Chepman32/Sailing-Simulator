@@ -547,6 +547,76 @@ bool FCoastalFinsTest::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSharksOutsidePortsTest, "Sailing.Wildlife.PortExclusion",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSharkCloseEncounter, "Sailing.Wildlife.CloseEncounter",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FSharkCloseEncounter::RunTest(const FString&)
+{
+    UWorld* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Yacht=World ? Cast<ASailingYachtPawn>(UGameplayStatics::GetPlayerPawn(World,0)) : nullptr;
+    if (!TestNotNull(TEXT("Playable yacht"),Yacht)) return false;
+    TActorIterator<ASailingSharks> Existing(World);
+    if (!TestTrue(TEXT("The reef shark has its authored mesh"),Existing && Existing->SharkMesh)) return false;
+    auto* Shark=World->SpawnActor<ASailingSharks>();
+    if (!TestNotNull(TEXT("Isolated shark actor"),Shark)) return false;
+    ON_SCOPE_EXIT { Shark->Destroy(); };
+    Shark->SharkMesh=Existing->SharkMesh;
+    Shark->Body->SetStaticMesh(Shark->SharkMesh);
+
+    auto& Explorer=Yacht->Explorer();
+    const FTransform Original=Yacht->GetActorTransform();
+    const bool bLeftHelm=!Explorer.Away();
+    if (bLeftHelm) Yacht->ToggleExplorer();
+    ON_SCOPE_EXIT {
+        if (bLeftHelm && Explorer.Away()) Yacht->ToggleExplorer();
+        Yacht->SetActorTransform(Original,false,nullptr,ETeleportType::TeleportPhysics);
+    };
+    const double Now=World->GetTimeSeconds();
+    const FVector2D OpenSea(-95000.,-90000.);
+    const double Surface=100.*Yacht->RenderedSurfaceHeightM(OpenSea*.01);
+    if (!TestTrue(TEXT("The swimmer can reach the shark in this water column"),Shark->OpenWater(OpenSea,*Yacht))) return false;
+    const double Cycle=FMath::Fmod(Now,100.);
+    const double Offshore=FMath::SmoothStep(30.,44.,Cycle)*(1.-FMath::SmoothStep(77.,90.,Cycle));
+    const FVector2D Reference=OpenSea-FVector2D(3465.+4000.*Offshore,0.);
+    Yacht->SetActorLocation(FVector(Reference,Surface),false,nullptr,ETeleportType::TeleportPhysics);
+    Shark->PreviousYacht=Reference;
+    Explorer.Arrive(*Yacht,FVector(OpenSea,Surface-66.),false);
+    const FVector Target=Explorer.GetComponentLocation()-FVector(0,0,39.);
+    const auto FaceSwimmer=[&](double Distance)
+    {
+        auto& State=Shark->S;
+        State.Motion={};
+        State.Motion.Position=OpenSea-FVector2D(Distance,0.);
+        State.NextLook=Now+1.;
+        State.FilteredSurfaceCm=Surface;
+        State.bPlaced=State.bHasRoom=State.bForwardClear=true;
+        Shark->Body->SetWorldLocationAndRotation(FVector(State.Motion.Position,Target.Z),FRotator::ZeroRotator);
+        Shark->Body->SetVisibility(true);
+    };
+    FaceSwimmer(515.);
+    Shark->Tick(1.f/60.f);
+    TestTrue(TEXT("The shark is neutral outside five metres"),Shark->S.AttackStart<0.);
+    FaceSwimmer(485.);
+    Shark->Tick(1.f/60.f);
+    if (!TestTrue(TEXT("The shark begins a charge within five metres"),Shark->S.AttackStart>=0.)) return false;
+
+    const float AfterStrike=Explorer.HealthFraction()-.43f;
+    const double Nose=Shark->SharkMesh->GetBoundingBox().Max.X*.86*Shark->Body->GetComponentTransform().GetScale3D().X;
+    FaceSwimmer(Nose+65.);
+    Shark->S.AttackStart=Now-.4;
+    Shark->S.AttackBlend=1.;
+    Shark->Tick(1.f/60.f);
+    TestEqual(TEXT("A successful strike removes 43 points of health"),Explorer.HealthFraction(),AfterStrike,.001f);
+    int32 Puffs=0;
+    for (const auto* Mesh : TInlineComponentArray<UStaticMeshComponent*>(Shark))
+        if (Mesh!=Shark->Body && Mesh->IsVisible() && Mesh->GetMaterial(0) &&
+            Mesh->GetMaterial(0)->GetFName()==TEXT("M_DiffusingPlume")) ++Puffs;
+    TestEqual(TEXT("The strike releases eight diffusing volumes"),Puffs,8);
+    Shark->Tick(1.f/60.f);
+    TestEqual(TEXT("The retreat prevents repeated damage on the next frame"),Explorer.HealthFraction(),AfterStrike,.001f);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPirateFinsTest, "Sailing.Wildlife.FinsAtPirateShip",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 

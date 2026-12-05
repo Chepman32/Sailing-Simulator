@@ -312,6 +312,16 @@ def convert(name, source, skyline_size=None):
 if __name__ == "__main__":
     OUT.mkdir(parents=True,exist_ok=True)
     layout = json.loads(LAYOUT.read_text())
+    if "--models" in sys.argv:
+        names = sys.argv[sys.argv.index("--models")+1:]
+        record = OUT/"models.json"
+        manifest = json.loads(record.read_text()) if record.exists() else {}
+        for name in names:
+            # The exported GLB keeps the same destination when its source LOD changes.
+            (OUT/f"{name}.glb").unlink(missing_ok=True)
+            manifest[name] = convert(name,unpack(name,layout["actors"][name]))
+        record.write_text(json.dumps(manifest))
+        sys.exit(0)
     skyline = {name:convert(name, REPO/"assets/mega-island"/source, size)
                for name, (_, source, size) in towers(layout).items()}
     (OUT/"skyline.json").write_text(json.dumps(skyline))

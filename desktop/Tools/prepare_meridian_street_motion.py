@@ -18,6 +18,7 @@ def main():
     parser.add_argument('cache',type=Path)
     parser.add_argument('destination',type=Path)
     parser.add_argument('roles',nargs='*',help='Street rig names to bake; defaults to the entire cast')
+    parser.add_argument('--locomotion-only',action='store_true',help='Bake one walk and a neutral standing pose per rig')
     args=parser.parse_args()
     sources=json.loads((SOURCE/'takes.json').read_text())['sources']
     archive=json.loads((SOURCE/'performances.json').read_text())
@@ -39,6 +40,8 @@ def main():
         group=entry['action']
         stride=2 if group in ('Walk','Wait') else 4
         index=entry['variant']-1
+        if args.locomotion_only and (group not in ('Walk','Wait') or index!=0):
+            continue
         if index%stride:
             continue
         take=capture(entry['take'])

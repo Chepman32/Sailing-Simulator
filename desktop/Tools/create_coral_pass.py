@@ -316,42 +316,7 @@ def plant_grass(cay, mesh):
         grass.set_editor_property("tags", ["CoralPassGenerated"])
 
 
-def plant_reef(grass, coral, boulder):
-    rng = random.Random("coral-pass/seagrass")
-    regions = [("Opening reef", 20, 19, 67, 36, reef_floor)]
-    for cay in CAYS[:3]:
-        regions.append((cay.name, cay.x, cay.y, 1.18*cay.length, 1.18*cay.width,
-                        lambda x,y,cay=cay: relief(cay,x-cay.x,y-cay.y)[:3:2]))
-    for name, cx, cy, reach_x, reach_y, seabed in regions:
-        groups = [[], []]
-        spacing = 3.3 if name in ("Opening reef","LongCay") else 5.4
-        for i in range(-int(reach_x/spacing),int(reach_x/spacing)+1):
-            for j in range(-int(reach_y/spacing),int(reach_y/spacing)+1):
-                lx,ly = (i+rng.uniform(-.48,.48))*spacing, (j+rng.uniform(-.48,.48))*spacing
-                x,y = cx+lx,cy+ly
-                z,stone = seabed(x,y)
-                if not -11.<z<-1.25:
-                    continue
-                patch = terrain_noise(.18*x+7,.15*y-11)
-                if rng.random() > .55+.38*patch:
-                    continue
-                kind = int(z<-2.1 and rng.random() < .19+.20*stone-.08*patch)
-                size = rng.uniform(.68,1.46) if kind else rng.uniform(.52,1.12)
-                groups[kind].append(unreal.Transform(
-                    location=cm((lx,ly,z-.13)), rotation=unreal.Rotator(yaw=rng.uniform(0,360)),
-                    scale=unreal.Vector(size,size,rng.uniform(.61,1.15)*size)))
-        for label,mesh,transforms in zip(("seagrass","coral colonies"),(grass,coral),groups):
-            if not transforms:
-                continue
-            patch_actor = spawn(cpp("SailingGrove"),f"{name} {label}",(cx,cy,0))
-            patch_actor.plant(mesh,transforms)
-            patch_actor.set_editor_property("tags",["CoralPassGenerated",REEF_GROWTH_TAG])
-            component = patch_actor.get_component_by_class(unreal.InstancedStaticMeshComponent)
-            component.set_cull_distances(4500,8800)
-            component.set_world_position_offset_disable_distance(3600)
-            component.set_visible_in_ray_tracing(False)
-            component.set_affect_distance_field_lighting(False)
-            unreal.log(f"Planted {name} {label}: {len(transforms)}")
+def place_reef_heads(boulder):
     # Exposed heads on the outer Long Cay shelf give the coral beds relief.
     # Their high points stay under the navigation clearance of the catamaran.
     cay = CAYS[0]
@@ -591,7 +556,7 @@ def build_level(material, meshes, cays, palms, trees, coastal_models):
     floor = unreal.load_asset(f"{SHAPES}/Cube")
     static("Deep seabed", floor, (0, 0, -41), scale=(6500, 6500, 1.0), material=material["ground"], collision=True)
     static("Reef shelf", meshes["reef"], (0,0,0), collision=True)
-    plant_reef(meshes["sea_grass"],meshes["reef_coral"],meshes["boulder"])
+    place_reef_heads(meshes["boulder"])
     for index, cay in enumerate(CAYS):
         static(cay.name, cays[cay.name], (cay.x, cay.y, 0), collision=True)
         plant_cay(cay, palms, (118, 87, 119, 100, 65, 0)[index])

@@ -48,10 +48,19 @@ FShoreMap::FShoreMap(UWorld& World)
                                   East.Start, East.End, FVector2D(East.End.X,Meridian::QuayV)})
             Coast.Add(Meridian::OriginM+P);
         AddBarrier(Shorelines,Coast);
+        for (int32 I=0; I<5; ++I)
+            for (double Side : {-1.,1.})
+                WaterObstacles.Add({Meridian::OriginM + Meridian::ChannelBuoy(I,Side),.85});
     }
     for (TActorIterator<AStaticMeshActor> It(&World); It; ++It)
     {
         UStaticMeshComponent* Mesh = It->GetStaticMeshComponent();
+        if (Mesh && It->ActorHasTag(TEXT("SailingChannelBuoy")))
+        {
+            const FVector Extent = Mesh->Bounds.BoxExtent;
+            WaterObstacles.Add({FVector2D(It->GetActorLocation())*.01,FMath::Clamp(FMath::Max(Extent.X,Extent.Y)*.01,.40,1.40)});
+            continue;
+        }
         const UMaterialInterface* Surface = Mesh ? Mesh->GetMaterial(0) : nullptr;
         const UMaterial* Base = Surface ? Surface->GetMaterial() : nullptr;
         if (!Base || !Mesh->IsCollisionEnabled() || Mesh->GetCollisionResponseToChannel(ECC_PhysicsBody)!=ECR_Block) continue;
@@ -69,6 +78,12 @@ FShoreMap::FShoreMap(UWorld& World)
         const bool bAtKeel = bRock ? Bounds.Max.Z>KeelZ && Bounds.Min.Z<0 : Bounds.Min.Z<KeelZ && Bounds.Max.Z>=0;
         const bool bMeetsSurface = Bounds.Min.Z<0 && Bounds.Max.Z>0;
         if (!bAtKeel && !bMeetsSurface) continue;
+        const FVector RockExtent = Bounds.GetExtent();
+        if (bRock && FMath::Max(RockExtent.X,RockExtent.Y)<430.)
+        {
+            // A narrow rock can fit between every sampling station on the hull.
+            WaterObstacles.Add({FVector2D(Bounds.GetCenter())*.01,FMath::Max(RockExtent.X,RockExtent.Y)*.01});
+        }
         // A rock may begin above the keel plane. Use its lower face as the limit in that case.
         const double Z = bRock ? FMath::Max(KeelZ,FMath::Lerp(Bounds.Min.Z,Bounds.Max.Z,.15)) : KeelZ;
 
@@ -136,6 +151,26 @@ FShoreContact FShoreMap::AtHull(FVector2D CenterM, FVector2D Bow) const
 {
     FShoreContact Contact;
     const FVector2D Beam = Perpendicular(Bow);
+    for (const FWaterObstacle& Obstacle : WaterObstacles)
+    {
+        const FVector2D Relative=Obstacle.Center-CenterM;
+        if (Relative.SizeSquared()>FMath::Square(LookAheadM+7.+Obstacle.Radius)) continue;
+        const FVector2D Local(FVector2D::DotProduct(Relative,Bow),FVector2D::DotProduct(Relative,Beam));
+        const FVector2D Near(FMath::Clamp(Local.X,-HullHalfLengthM,HullHalfLengthM),
+            FMath::Clamp(Local.Y,-HullHalfBeamM,HullHalfBeamM));
+        FVector2D Offset=Bow*Near.X+Beam*Near.Y;
+        const FVector2D Out=Offset-Relative;
+        double Clearance=Out.Size()-Obstacle.Radius;
+        FVector2D Normal=Out.GetSafeNormal();
+        if (Normal.IsNearlyZero())
+        {
+            const double End=HullHalfLengthM-FMath::Abs(Local.X), Side=HullHalfBeamM-FMath::Abs(Local.Y);
+            Normal=End<Side ? -Bow*FMath::Sign(Local.X) : -Beam*FMath::Sign(Local.Y);
+            Offset-=Normal*FMath::Min(End,Side);
+            Clearance=-FMath::Min(End,Side)-Obstacle.Radius;
+        }
+        if (Clearance<Contact.ClearanceM) Contact={Clearance,Normal,Offset,false};
+    }
     // Fore and aft steps, the widest part of each hull, and the bridge between them.
     constexpr double Stations[][2]={{5.65,2.1},{5.65,-2.1},{0,2.78},{0,-2.78},{-5.5,2.4},{-5.5,-2.4},{0,0}};
     for (const FBarrier& Barrier : Barriers)
@@ -183,6 +218,9 @@ bool FShoreMap::CorridorClear(FVector2D StartM, FVector2D EndM, double MarginM) 
     const double LimitSquared = FMath::Square(MarginM);
     const FVector2D Course = EndM - StartM;
     const double InverseLengthSquared = Course.IsNearlyZero() ? 0. : 1. / Course.SizeSquared();
+    for (const FWaterObstacle& Obstacle : WaterObstacles)
+        if (OffsetFromSegment(Obstacle.Center-StartM,Course,InverseLengthSquared).SizeSquared()<FMath::Square(MarginM+Obstacle.Radius))
+            return false;
     for (const FBarrier& Barrier : Barriers)
     {
         if (!Barrier.Bounds.Intersect(Corridor)) continue;

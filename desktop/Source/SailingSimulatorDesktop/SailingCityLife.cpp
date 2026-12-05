@@ -1,4 +1,6 @@
 #include "SailingMegaIsland.h"
+#include "GeometryCache.h"
+#include "GeometryCacheComponent.h"
 #include "SailingBodyCollision.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "SailingMeridianAudio.h"
@@ -33,7 +35,7 @@ bool ReachesPedestrian(FVector From,FVector To,FVector Feet)
     From.Z=To.Z=Feet.Z;
     const double RadiusSq=FMath::Square(PedestrianClearance);
     if (FVector::DistSquared(Feet,From)<RadiusSq)
-        return FVector::DotProduct(To-From,From-Feet)<=0.;
+        return FVector::DistSquared(Feet,To)<=FVector::DistSquared(Feet,From);
     return FVector::DistSquared(Feet,FMath::ClosestPointOnSegment(Feet,From,To))<RadiusSq;
 }
 }
@@ -41,7 +43,7 @@ bool ReachesPedestrian(FVector From,FVector To,FVector Feet)
 void ASailingMegaIsland::StreamPerformances()
 {
     TArray<FSoftObjectPath> ClipPaths;
-    for (int32 Role=0;Role<StreetPersonCount;++Role)
+    for (int32 Role=0;Role<FullPerformanceCast;++Role)
         for (int32 Action=0;Action<PerformanceCount;++Action)
         {
             const auto Family=EPerformance(Action);
@@ -210,7 +212,6 @@ void ASailingMegaIsland::BuildLife()
         W.Position+=FVector::CrossProduct(FVector::UpVector,W.Direction).GetSafeNormal2D()*W.Offset;
         W.Pace=W.Speed;
         W.ChangeRouteAfter=Schedule.FRandRange(3.,24.);
-        W.NextPause=Schedule.FRandRange(12.,140.);
     }
     // A short stagger and different stride rates let pairs share a pavement.
     for (int32 I=0; I<96; ++I)
@@ -284,13 +285,14 @@ void ASailingMegaIsland::BuildLife()
         }
     }
     FRandomStream Appearances(74041);
-    for (auto& Agent : Walkers) Agent.Appearance=Appearances.RandRange(0,StreetPersonCount-1);
+    TArray<int32> Roles;
     for (int32 RoleIndex=0;RoleIndex<StreetPersonCount;++RoleIndex)
     {
         auto* Body=LoadObject<USkeletalMesh>(nullptr,*ResidentMeshPath(RoleIndex));
         auto* Walk=LoadObject<UAnimSequence>(nullptr,*ResidentClipPath(RoleIndex,EPerformance::Walk,0));
         auto* Idle=LoadObject<UAnimSequence>(nullptr,*ResidentClipPath(RoleIndex,EPerformance::Wait,0));
         if (!Body || !Walk || !Idle) continue;
+        Roles.Add(RoleIndex);
         if (!Body->GetShadowPhysicsAsset()) Body->SetShadowPhysicsAsset(Body->GetPhysicsAsset());
         Animations.Add(Walk); Animations.Add(Idle);
         for (int32 I=0; I<ResidentsPerModel; ++I)
@@ -322,6 +324,8 @@ void ASailingMegaIsland::BuildLife()
             Residents.Add({Person,Walk,Idle,INDEX_NONE,RoleIndex,FootOffset,nullptr,Capsule});
         }
     }
+    if (!Roles.IsEmpty())
+        for (auto& Agent : Walkers) Agent.Appearance=Roles[Appearances.RandRange(0,Roles.Num()-1)];
     for (int32 I=0; I<12; ++I)
     {
         const int32 Road=I<8 ? 0 : I<10 ? 1 : 2;
@@ -334,7 +338,8 @@ void ASailingMegaIsland::BuildLife()
         Sailing::SetExplorerObstacle(*Mesh,false);
         Mesh->SetVisibility(false);
         Mesh->SetCastShadow(true);
-        const FVector Size=I%5==0 ? FVector(10.6,2.6,3.25) : FVector(4.7,1.91,1.56);
+        const FVector Size=Name==TEXT("Bus") ? FVector(10.8,2.55,3.28) :
+            Name==TEXT("Van") ? FVector(5.05,1.98,2.19) : FVector(4.73,1.84,1.49);
         Cars.Add({Mesh,Path,Paths[Path].Length*(I+.25)/13.,0,Size});
     }
     // Deliveries circle the unpaved apron between the warehouses and the container stacks.
@@ -353,30 +358,25 @@ void ASailingMegaIsland::BuildLife()
         Cars.Add({Delivery,Path,0.,0.,{4.85,1.96,2.22},true});
     }
     StreamPerformances();
+    BuildFauna();
 }
 
 void ASailingMegaIsland::AnimateResident(FResident& R,FWalker& Agent,bool bWalk)
 {
-    EPerformance Action=bWalk ? EPerformance::Walk : Agent.Job;
-    if (Gatherings.IsValidIndex(Agent.Gathering))
-    {
-        const auto& Group=Gatherings[Agent.Gathering];
-        const int32 Speaker=Group.First+int32(FMath::FloorToDouble((CityTime+Group.Timing)/4.25))%Group.Count;
-        Action=R.Agent==Speaker ? EPerformance::Converse : EPerformance::Wait;
-    }
-    if (Agent.GreetingUntil>CityTime) Action=EPerformance::Welcome;
-    else if (Agent.TalkUntil>CityTime) Action=EPerformance::Converse;
-    bWalk=Action==EPerformance::Walk;
+    const EPerformance Action=bWalk ? EPerformance::Walk :
+        Agent.GreetingUntil>CityTime ? EPerformance::Welcome :
+        Agent.Job==EPerformance::Workshop || Agent.Job==EPerformance::Counter ? Agent.Job : EPerformance::Wait;
     const bool bNewAction=Agent.Action!=Action;
-    const bool bReselect=bNewAction || Agent.NextPhrase<=CityTime;
+    const bool bReselect=bNewAction || (Action==EPerformance::Walk && Agent.NextPhrase<=CityTime);
     if (bReselect)
     {
-        Agent.Take=NextPerformance(R.Agent,Action,Agent.Repertoire[int32(Action)]++);
+        Agent.Take=Action==EPerformance::Wait ? 0 : NextPerformance(R.Agent,Action,Agent.Repertoire[int32(Action)]++);
         Agent.Action=Action;
     }
     const int32 Index=PerformanceIndex(R.Role,Action,Agent.Take);
     UAnimSequence* Clip=Performances.IsValidIndex(Index) ? Performances[Index].Get() : nullptr;
     if (!Clip) Clip=bWalk ? R.Walk : R.Idle;
+    if (!Clip) return;
     auto* Animator=Cast<USailingCrowdMotion>(R.Mesh->GetAnimInstance());
     if (!Animator) return;
     const float Rate=bWalk ? FMath::Max(.28,Agent.Pace) : 1.;
@@ -433,10 +433,8 @@ void ASailingMegaIsland::MovePedestrian(int32 Index,double Dt,const TOptional<FV
         Nearest=Long;
     };
     if (PlayerFeet) Notice(*PlayerFeet*.01-FVector(OriginM,0.),2.55);
-    if (bNear)
-        for (const auto& R : Residents)
-            if (R.Agent!=INDEX_NONE && R.Agent!=Index && R.Agent!=Agent.Partner)
-                Notice(Walkers[R.Agent].Position,1.52);
+    if (bNear) for (const auto& R : Residents)
+        if (R.Agent!=INDEX_NONE && R.Agent!=Index) Notice(Walkers[R.Agent].Position,1.52);
 
     if (Blocker)
     {
@@ -460,14 +458,7 @@ void ASailingMegaIsland::MovePedestrian(int32 Index,double Dt,const TOptional<FV
         Agent.bWaiting|=!bCanPass && Nearest<.82;
     }
 
-    if (!Blocker && Agent.Partner==INDEX_NONE && Path.Crossing==INDEX_NONE && Agent.NextPause<=CityTime)
-    {
-        FRandomStream Moment(HashCombineFast(GetTypeHash(Index),GetTypeHash(int32(CityTime))));
-        Agent.PauseUntil=CityTime+Moment.FRandRange(1.85,5.4);
-        Agent.NextPause=CityTime+Moment.FRandRange(38.,114.);
-    }
-    const bool bPausing=Agent.PauseUntil>CityTime && !Blocker;
-    const bool bMustStop=Agent.bWaiting || Agent.TalkUntil>CityTime || bPausing;
+    const bool bMustStop=Agent.bWaiting || Agent.TalkUntil>CityTime;
     double Speed=Agent.Speed;
     if (Agent.bFollower)
     {
@@ -479,19 +470,30 @@ void ASailingMegaIsland::MovePedestrian(int32 Index,double Dt,const TOptional<FV
     Agent.Pace=FMath::FInterpConstantTo(Agent.Pace,bMustStop ? 0. : Speed,Dt,bMustStop ? 4.9 : 3.5);
     double Phase=FMath::Fmod(Agent.Phase+Agent.Pace*Dt,Path.CycleLength());
     const bool bPassing=Agent.PassUntil>CityTime;
-    const double Lane=bPassing ? Agent.PassOffset : bPausing ? FMath::Min(LaneLimit,.55) : Agent.LaneOffset;
+    const double Lane=bPassing ? Agent.PassOffset : Agent.LaneOffset;
     const double Offset=FMath::FInterpConstantTo(Agent.Offset,Lane,Dt,bPassing ? 1.10 : .63);
     FVector Direction;
     const FVector Centre=Path.At(Phase,Direction);
     const FVector Out=FVector::CrossProduct(FVector::UpVector,Direction).GetSafeNormal2D();
     FVector Goal=Centre+Out*Offset;
-    if (PlayerFeet && ReachesPedestrian(At(Agent.Position),At(Goal),*PlayerFeet))
+    const auto Blocked=[&](FVector Target)
+    {
+        const FVector From=At(Agent.Position), To=At(Target);
+        if (PlayerFeet && ReachesPedestrian(From,To,*PlayerFeet)) return true;
+        if (bNear)
+            for (const FResident& R : Residents)
+                if (R.Agent!=INDEX_NONE && R.Agent!=Index &&
+                    FVector::DistSquared(Agent.Position,Walkers[R.Agent].Position)<FMath::Square(2.5) &&
+                    ReachesPedestrian(From,To,At(Walkers[R.Agent].Position))) return true;
+        return false;
+    };
+    if (Blocked(Goal))
     {
         // Let the sidestep lead before advancing if the player arrives inside braking room.
         Phase=Agent.Phase;
         Goal=Route+Side*Offset;
         Agent.Pace=FMath::FInterpConstantTo(Agent.Pace,0.,Dt,3.8);
-        if (ReachesPedestrian(At(Agent.Position),At(Goal),*PlayerFeet)) Goal=Agent.Position;
+        if (Blocked(Goal)) { Goal=Agent.Position; Agent.Pace=0.; }
     }
 
     const FVector Travel=(Goal-Agent.Position).GetClampedToMaxSize(Dt*FMath::Max(1.15,Agent.Speed*1.4));
@@ -525,7 +527,7 @@ void ASailingMegaIsland::MovePedestrian(int32 Index,double Dt,const TOptional<FV
     Agent.Phase=Phase;
 }
 
-void ASailingMegaIsland::AdvanceLife(const ASailingYachtPawn& Yacht, float Dt)
+void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
 {
     const FVector Focus=Yacht.WorldFocus();
     if (LastWorldFocus.SizeSquared()>FMath::Square(900.))
@@ -543,8 +545,9 @@ void ASailingMegaIsland::AdvanceLife(const ASailingYachtPawn& Yacht, float Dt)
         }
         return;
     }
-    const bool bPedestrian=Yacht.Explorer().Mode()==ESkipperMode::Shore;
-    const FVector PlayerFeet=Yacht.Explorer().ShoreFooting();
+    auto& Explorer=Yacht.Explorer();
+    const bool bPedestrian=Explorer.Mode()==ESkipperMode::Shore;
+    const FVector PlayerFeet=Explorer.ShoreFooting();
     const TOptional<FVector> WalkerObstacle=bPedestrian ? TOptional<FVector>(PlayerFeet) : TOptional<FVector>();
     if (CityTime>=NextLifeUpdate)
     {
@@ -568,6 +571,7 @@ void ASailingMegaIsland::AdvanceLife(const ASailingYachtPawn& Yacht, float Dt)
         int32 Available[StreetPersonCount]={};
         for (const auto& R : Residents) ++Available[R.Role];
         TBitArray<TInlineAllocator<16>> Selected(false,Walkers.Num());
+        TArray<FVector,TInlineAllocator<112>> AssignedFeet;
         int32 Remaining=Limit;
         for (const auto& Pair : Nearby)
         {
@@ -576,7 +580,10 @@ void ASailingMegaIsland::AdvanceLife(const ASailingYachtPawn& Yacht, float Dt)
             if (!Available[Agent.Appearance]) continue;
             const FVector Foot=At(Agent.Position);
             if (!Active[Pair.Value] && bPedestrian && ReachesPedestrian(Foot,Foot,PlayerFeet)) continue;
+            if (!Active[Pair.Value] && AssignedFeet.ContainsByPredicate([&](FVector Other)
+                { return ReachesPedestrian(Foot,Foot,Other); })) continue;
             Selected[Pair.Value]=true;
+            AssignedFeet.Add(Foot);
             --Available[Agent.Appearance];
             --Remaining;
         }
@@ -636,7 +643,7 @@ void ASailingMegaIsland::AdvanceLife(const ASailingYachtPawn& Yacht, float Dt)
         if (R.Agent==INDEX_NONE) continue;
         auto& Agent=Walkers[R.Agent];
         const bool bNear=FVector::DistSquared(Focus,R.Mesh->GetComponentLocation())<FMath::Square(3900.);
-        MovePedestrian(R.Agent,Dt,WalkerObstacle,bNear);
+        MovePedestrian(R.Agent,Dt,WalkerObstacle,true);
         const FVector Goal=At(Agent.Position)+FVector(0,0,R.FootOffset+R.FloorOffset);
         AnimateResident(R,Agent,Agent.Pace>.28);
         const FVector Facing=Agent.TalkUntil>CityTime ? Focus-Goal : Agent.Direction;
@@ -681,7 +688,13 @@ void ASailingMegaIsland::AdvanceLife(const ASailingYachtPawn& Yacht, float Dt)
         }
         const FVector Old=R.Mesh->GetComponentLocation(), Next=FMath::VInterpTo(Old,Goal,Dt,20.);
         const FVector FootOffset(0,0,R.FootOffset);
-        const bool bHeld=bPedestrian && ReachesPedestrian(Old-FootOffset,Next-FootOffset,PlayerFeet);
+        const bool bHeld=(bPedestrian && ReachesPedestrian(Old-FootOffset,Next-FootOffset,PlayerFeet)) ||
+            Residents.ContainsByPredicate([&](const FResident& Other)
+            {
+                return Other.Agent!=INDEX_NONE && &Other!=&R && Other.Mesh->IsVisible() &&
+                    FVector::DistSquared(Old,Other.Mesh->GetComponentLocation())<FMath::Square(200.) &&
+                    ReachesPedestrian(Old-FootOffset,Next-FootOffset,Other.Mesh->GetComponentLocation()-FVector(0,0,Other.FootOffset));
+            });
         R.Mesh->SetWorldLocationAndRotation(bHeld ? Old : Next,
             FMath::RInterpTo(R.Mesh->GetComponentRotation(),Turn,Dt,10.));
         if (!R.Mesh->IsVisible() && R.Playing)
@@ -702,27 +715,50 @@ void ASailingMegaIsland::AdvanceLife(const ASailingYachtPawn& Yacht, float Dt)
         const FVector ToPlayer=(PlayerFeet-Car)*.01;
         const double Along=FVector::DotProduct(ToPlayer,Direction.GetSafeNormal2D());
         const double Side=FVector::CrossProduct(Direction.GetSafeNormal2D(),ToPlayer).Z;
-        const bool bInLane=bPedestrian && ToPlayer.Z+1.74>0. && ToPlayer.Z<C.Size.Z &&
+        const bool bRiding=bPedestrian && Explorer.StandingOn(*C.Mesh);
+        const bool bInLane=bPedestrian && !bRiding && ToPlayer.Z+1.74>0. && ToPlayer.Z<C.Size.Z-.14 &&
             FMath::Abs(Side)<C.Size.Y*.5+.32 && Along>-(C.Size.X*.5+.24);
         const double Clearance=bInLane ? FMath::Max(0.,Along-C.Size.X*.5-.32) : DBL_MAX;
-        const bool bYield=Clearance<.7+C.Speed*.22+FMath::Square(C.Speed)/14.;
+        constexpr double Brake=8.8;
+        const double StoppingRoom=.7+C.Speed*.24+FMath::Square(C.Speed)/(2.*Brake);
+        const bool bYield=Clearance<StoppingRoom;
         bool bStop=false;
         for (int32 I=0; I<UE_ARRAY_COUNT(BoulevardCrossings); ++I)
         {
             const FVector To=FVector(BoulevardCrossings[I],P.Z)-P;
-            if (PedestrianGreen(I,CityTime) && To.SizeSquared2D()<160. && FVector::DotProduct(To,Direction)>1.5) bStop=true;
+            const double AlongRoad=FVector::DotProduct(To,Direction);
+            if (PedestrianGreen(I,CityTime) && AlongRoad>1.5 && AlongRoad<StoppingRoom+4. &&
+                (To-Direction*AlongRoad).SizeSquared2D()<180.) bStop=true;
         }
-        const bool bAhead=Range<FMath::Square(17000.) && Residents.ContainsByPredicate([&](const FResident& R)
+        const bool bAhead=Range<FMath::Square(24000.) && Residents.ContainsByPredicate([&](const FResident& R)
         {
             if (R.Agent==INDEX_NONE) return false;
             const FVector To=Walkers[R.Agent].Position-P;
             const double Along=FVector::DotProduct(To,Direction);
-            return Along>0. && Along<3.5+C.Speed*.70 && FMath::Abs(To.Z)<1.8 && (To-Direction*Along).SizeSquared2D()<3.;
+            return Along>0. && Along<3.5+StoppingRoom && FMath::Abs(To.Z)<1.8 && (To-Direction*Along).SizeSquared2D()<3.;
         });
-        C.Speed=FMath::FInterpConstantTo(C.Speed,bYield || bStop || bAhead ? 0. : C.bLoose ? 5.2 : 8.3,Dt,bYield || bAhead ? 7. : 2.4);
+        const auto& Road=Paths[C.Path];
+        FVector Bend;
+        Road.At(C.Distance+FMath::Max(9.,C.Speed*.8),Bend);
+        const double Straight=FMath::SmoothStep(.43,.99,FVector::DotProduct(Direction,Bend));
+        const double Cruise=FMath::Lerp(7.5,USailingExplorer::SprintSpeedCmS*.03,Straight);
+        double TrafficPace=C.bLoose ? FMath::Min(Cruise,8.6) : Cruise;
+        for (const FCar& Other : Cars)
+        {
+            if (&Other==&C || !Other.Mesh->IsVisible()) continue;
+            const FVector To=(Other.Mesh->Bounds.Origin-Car)*.01;
+            const double Ahead=FVector::DotProduct(To,Direction);
+            if (Ahead<=0. || Ahead>StoppingRoom+12. || (To-Direction*Ahead).SizeSquared2D()>3.8) continue;
+            const double Buffer=.5*(C.Size.X+Other.Size.X)+2.0;
+            TrafficPace=FMath::Min(TrafficPace,FMath::Sqrt(FMath::Square(Other.Speed)+2.*Brake*FMath::Max(0.,Ahead-Buffer)));
+        }
+        C.Speed=FMath::FInterpConstantTo(C.Speed,bYield || bStop || bAhead ? 0. : TrafficPace,Dt,
+            bYield || bStop || bAhead || C.Speed>TrafficPace ? Brake : 4.6);
+        if (bInLane && C.Speed>3.3 && Along>0. && Clearance<=C.Speed*Dt+.12)
+            Explorer.Injure(FMath::Clamp(float(C.Speed*.055),.12f,.65f));
         C.Distance+=FMath::Min(C.Speed*Dt,Clearance);
         if (Clearance<=C.Speed*Dt) C.Speed=0.;
-        const bool bVisible=Range<FMath::Square(36000.);
+        const bool bVisible=bRiding || Range<FMath::Square(36000.);
         const bool bWasVisible=C.Mesh->IsVisible();
         if (!bVisible)
         {
@@ -730,7 +766,9 @@ void ASailingMegaIsland::AdvanceLife(const ASailingYachtPawn& Yacht, float Dt)
             if (bWasVisible) C.Mesh->SetVisibility(false);
             continue;
         }
+        const FTransform Before=C.Mesh->GetComponentTransform();
         C.Mesh->SetWorldTransform(VehiclePose(*C.Mesh,Car,C.Size,Direction.Rotation()));
+        if (bRiding) Explorer.CarryOnStreet(Before,C.Mesh->GetComponentTransform());
         if (!bWasVisible)
         {
             C.Mesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
@@ -744,7 +782,13 @@ void ASailingMegaIsland::AdvanceLife(const ASailingYachtPawn& Yacht, float Dt)
             }
             C.Mesh->SetVisibility(true);
         }
-        if (HarbourFX) HarbourFX->WheelTrail(Car,Direction,C.Speed,C.bLoose,Dt);
+        if (HarbourFX)
+        {
+            HarbourFX->WheelTrail(Car,Direction,C.Speed,C.bLoose,Dt);
+            const FVector Across=FVector::CrossProduct(FVector::UpVector,Direction);
+            const FVector Tailpipe=Car-Direction*(C.Size.X*48.)+Across*(C.Size.Y*29.)+FVector(0,0,C.Size.Z>2.5 ? 79. : 28.);
+            HarbourFX->Exhaust(Tailpipe,Direction,C.Speed,Dt);
+        }
     }
 }
 
@@ -776,6 +820,8 @@ void ASailingMegaIsland::AdvanceCar(ASailingYachtPawn& Yacht, float Dt)
         const bool bLoose=Ground.GetComponent()->ComponentHasTag(TEXT("MeridianEarth"));
         const FVector Direction=Q.GetForwardVector()*FMath::Sign(CarSpeed);
         HarbourFX->WheelTrail(CarPosition,Direction,FMath::Abs(CarSpeed),bLoose,Step);
+        HarbourFX->Exhaust(CarPosition-Q.GetForwardVector()*(PlayerCarSize.X*47.)+Q.GetRightVector()*(PlayerCarSize.Y*29.)+
+            FVector(0.,0.,32.),Q.GetForwardVector(),FMath::Abs(CarSpeed),Step);
     }
     Yacht.Explorer().DriveView(CarPosition,CarYaw);
 }
@@ -889,6 +935,29 @@ void ASailingMegaIsland::Advance(ASailingYachtPawn& Yacht, float Dt)
     }
     if (!bLifeBuilt && LastWorldFocus.SizeSquared()<FMath::Square(850.)) BuildLife();
     if (bLifeBuilt) AdvanceLife(Yacht,Dt);
+    if (bLifeBuilt) AdvanceFauna(Yacht,Dt);
+    if (!LoungeStageCm.IsNearlyZero())
+    {
+        const bool bNear=FVector::DistSquared(Yacht.WorldFocus(),LoungeStageCm)<FMath::Square(2200.);
+        if (bNear && !LoungePerformer)
+            if (auto* Performance=LoadObject<UGeometryCache>(nullptr,TEXT("/Game/MegaIsland/People/Performers/Bruce")))
+            {
+                LoungePerformer=NewObject<UGeometryCacheComponent>(this);
+                LoungePerformer->SetGeometryCache(Performance);
+                LoungePerformer->SetWorldLocationAndRotation(LoungeStageCm,FRotator(0,32.,0));
+                LoungePerformer->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                LoungePerformer->SetLooping(true);
+                LoungePerformer->SetVisibility(false);
+                LoungePerformer->RegisterComponent();
+            }
+        if (LoungePerformer && bNear!=LoungePerformer->IsVisible())
+        {
+            LoungePerformer->SetVisibility(bNear);
+            LoungePerformer->SetComponentTickEnabled(bNear);
+            if (bNear) LoungePerformer->Play();
+            else LoungePerformer->Pause();
+        }
+    }
     const FVector2D YachtLocal=LocalXY(Yacht.GetActorLocation());
     UpdateBayBoats(Yacht);
     const FVector2D Marina(-258.,QuayV);

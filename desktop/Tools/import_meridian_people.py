@@ -32,11 +32,11 @@ def asset_task(file, folder, name):
     return task
 
 
-def import_texture(role, suffix):
+def import_texture(role, suffix, source=SOURCE):
     folder=ROOT+'/Textures'
     name=f'{role}_{suffix}'
     path=folder+'/'+name
-    task=asset_task(SOURCE/(name+'.png'),folder,name)
+    task=asset_task(source/(name+'.png'),folder,name)
     TOOLS.import_asset_tasks([task])
     texture=LIB.load_asset(path)
     if not texture:
@@ -80,13 +80,13 @@ def finish(role, color, normal, hair):
     return asset
 
 
-def import_human_mesh(file, folder, target, skeleton=None):
+def import_human_mesh(file, folder, target, skeleton=None, physics_body=True):
     task=asset_task(file,folder,target)
     task.set_editor_property('factory',u.FbxFactory())
     ui=u.FbxImportUI()
     for key,value in dict(import_as_skeletal=True,import_mesh=True,import_animations=False,import_textures=False,
                           import_materials=False,mesh_type_to_import=u.FBXImportType.FBXIT_SKELETAL_MESH,
-                          automated_import_should_detect_type=False,create_physics_asset=True).items():
+                          automated_import_should_detect_type=False,create_physics_asset=physics_body).items():
         ui.set_editor_property(key,value)
     if skeleton:
         ui.set_editor_property('skeleton',skeleton)

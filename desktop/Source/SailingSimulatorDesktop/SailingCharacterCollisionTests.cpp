@@ -249,13 +249,15 @@ bool FMeridianCharacterCollision::RunTest(const FString&)
     // Follow the delivery van on its straight freight-apron lane. Use its
     // visible bounds and the normal traffic simulation to measure bumper clearance.
     Place(At({0.,-318.},SampleCoast(OriginM+FVector2D(0.,-318.)).GroundM),0.);
-    City.Advance(*Yacht,.13f);
-    UStaticMeshComponent* Delivery=nullptr;
-    for (auto* Mesh : Traffic)
-        if (Mesh->IsVisible() && Mesh->GetStaticMesh() && Mesh->GetStaticMesh()->GetFName()==TEXT("SM_Van") &&
-            FMath::Abs((Mesh->Bounds.Origin-At({0.,-318.},0.)).Y)<240.) Delivery=Mesh;
-    if (TestNotNull(TEXT("The apron delivery van is on its lane"),Delivery))
+    auto* Freight=City.Cars.FindByPredicate([](const auto& Vehicle){ return Vehicle.bLoose; });
+    if (TestNotNull(TEXT("The apron has a delivery van"),Freight))
     {
+        const double Distance=Freight->Distance, Speed=Freight->Speed;
+        ON_SCOPE_EXIT { Freight->Distance=Distance; Freight->Speed=Speed; };
+        Freight->Distance=27.;
+        Freight->Speed=2.5;
+        City.Advance(*Yacht,.13f);
+        auto* Delivery=Freight->Mesh;
         const FVector Start=Delivery->Bounds.Origin;
         for (int32 I=0;I<10;++I) City.Advance(*Yacht,.05f);
         const FVector Forward=(Delivery->Bounds.Origin-Start).GetSafeNormal2D();
@@ -277,6 +279,23 @@ bool FMeridianCharacterCollision::RunTest(const FString&)
         Place(Standing+FVector::CrossProduct(FVector::UpVector,Forward)*380.,0.);
         for (int32 I=0;I<42;++I) City.Advance(*Yacht,.05f);
         TestTrue(TEXT("The van resumes when its lane clears"),FVector::DotProduct(Delivery->Bounds.Origin-Stopped,Forward)>100.);
+
+        const FVector Van=Delivery->Bounds.Origin;
+        FHitResult Roof;
+        if (TestTrue(TEXT("The delivery van has a walkable roof"),
+            World->LineTraceSingleByChannel(Roof,Van+FVector(0,0,250.),Van,ECC_Pawn,Query) &&
+            Roof.GetComponent()==Delivery && Roof.ImpactNormal.Z>.68))
+        {
+            Place(Roof.ImpactPoint,0.);
+            for (int32 I=0;I<60;++I)
+            {
+                City.Advance(*Yacht,1.f/60.f);
+                Explorer.Advance(*Yacht,1.f/60.f);
+            }
+            TestTrue(TEXT("Standing on the roof carries the player and leaves the van moving"),
+                FVector::Dist2D(Van,Delivery->Bounds.Origin)>180. &&
+                FVector::Dist2D(Explorer.ShoreFooting(),Delivery->Bounds.Origin)<65.);
+        }
     }
     Place(At({1800.,1800.},10.),0.);
     City.Advance(*Yacht,.2f);

@@ -41,6 +41,8 @@ private:
         TArray<FEdge> Edges;
     };
     TArray<FBarrier> Barriers, Shorelines;
+    struct FWaterObstacle { FVector2D Center; double Radius; };
+    TArray<FWaterObstacle> WaterObstacles;
     static void AddBarrier(TArray<FBarrier>& Polygons, TConstArrayView<FVector2D> Rim, bool bMeridian = false);
 };
 

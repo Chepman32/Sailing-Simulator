@@ -2036,12 +2036,12 @@
     "kind": "OneShot",
     "channels": 1,
     "target": [
-      0.18,
-      0.7
+      0.15,
+      0.34
     ],
     "take": 1,
     "sources": [
-      "72030"
+      "GboxMikeFozzy-01"
     ]
   },
   "SW_Step_Asphalt_02.wav": {
@@ -2049,12 +2049,12 @@
     "kind": "OneShot",
     "channels": 1,
     "target": [
-      0.18,
-      0.7
+      0.15,
+      0.34
     ],
-    "take": 2,
+    "take": 1,
     "sources": [
-      "431902"
+      "GboxMikeFozzy-02"
     ]
   },
   "SW_Step_Asphalt_03.wav": {
@@ -2062,12 +2062,12 @@
     "kind": "OneShot",
     "channels": 1,
     "target": [
-      0.18,
-      0.7
+      0.15,
+      0.34
     ],
-    "take": 3,
+    "take": 1,
     "sources": [
-      "321543"
+      "GboxMikeFozzy-03"
     ]
   },
   "SW_Step_Asphalt_04.wav": {
@@ -2075,12 +2075,12 @@
     "kind": "OneShot",
     "channels": 1,
     "target": [
-      0.18,
-      0.7
+      0.15,
+      0.34
     ],
-    "take": 4,
+    "take": 1,
     "sources": [
-      "72030"
+      "GboxMikeFozzy-04"
     ]
   },
   "SW_Step_Asphalt_05.wav": {
@@ -2088,12 +2088,12 @@
     "kind": "OneShot",
     "channels": 1,
     "target": [
-      0.18,
-      0.7
+      0.15,
+      0.34
     ],
-    "take": 5,
+    "take": 1,
     "sources": [
-      "431902"
+      "GboxMikeFozzy-05"
     ]
   },
   "SW_Step_Asphalt_06.wav": {
@@ -2101,12 +2101,12 @@
     "kind": "OneShot",
     "channels": 1,
     "target": [
-      0.18,
-      0.7
+      0.15,
+      0.34
     ],
-    "take": 6,
+    "take": 1,
     "sources": [
-      "321543"
+      "GboxMikeFozzy-06"
     ]
   },
   "SW_Step_WoodPier_01.wav": {

@@ -31,6 +31,7 @@ struct FSailingChart
     FVector2D WorldAt(FVector2D Cursor, const FBox2D& Area) const;
     static FBox2D Plot(FVector2D Size);
     void Draw(AHUD& HUD, UCanvas& Canvas, UFont& Font, FVector2D Size, const ASailingYachtPawn& Yacht) const;
+    static void DrawMeridianInset(AHUD& HUD, UCanvas& Canvas, FVector2D TopLeft, const ASailingYachtPawn& Yacht);
     int32 IslandCount() const { return Land.Num(); }
     FVector2D Center = FVector2D::ZeroVector;
     double MetersPerPixel = 1.65;

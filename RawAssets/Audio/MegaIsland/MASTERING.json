@@ -2068,74 +2068,74 @@
     ]
   },
   "SW_Step_Asphalt_01.wav": {
-    "seconds": 0.284,
+    "seconds": 0.15392,
     "lufs": -14.0,
-    "dBTP": -1.29,
-    "sha256": "bcd52126f9df6395c8e3677d99d4aa22720324036b31a1d1e08c98b7eb4376dc",
+    "dBTP": -1.92,
+    "sha256": "e6a8477c5887a2c2b7a856639a4b9dc9d8be168f0d683cc2b52424f9d35bdf3a",
     "layers": [
       {
-        "source": "72030",
-        "start_s": 1.164
+        "source": "GboxMikeFozzy-01",
+        "start_s": 0.0
       }
     ]
   },
   "SW_Step_Asphalt_02.wav": {
-    "seconds": 0.45081,
-    "lufs": -14.0,
-    "dBTP": -1.68,
-    "sha256": "1fa5355423f1bb4df839dd1ec12e94ba7a82fe85ec4e76450984511fbb21248d",
+    "seconds": 0.16871,
+    "lufs": -13.98,
+    "dBTP": -1.53,
+    "sha256": "4b0c7891fda87df22254c9bc53ee099245e0bcb87fb777132b16aa30423e30a6",
     "layers": [
       {
-        "source": "431902",
-        "start_s": 1.704
+        "source": "GboxMikeFozzy-02",
+        "start_s": 0.0
       }
     ]
   },
   "SW_Step_Asphalt_03.wav": {
-    "seconds": 0.323,
-    "lufs": -13.99,
-    "dBTP": -1.5,
-    "sha256": "4ab8772564e667919be4abddd8f0fec1ff4ca5be654e0183ec89a4542c3cabd5",
+    "seconds": 0.24077,
+    "lufs": -14.01,
+    "dBTP": -1.15,
+    "sha256": "71da2e34dc80872d12bc509b42d132cb2af32339281af66fdf418988a90b6446",
     "layers": [
       {
-        "source": "321543",
-        "start_s": 14.682
+        "source": "GboxMikeFozzy-03",
+        "start_s": 0.0
       }
     ]
   },
   "SW_Step_Asphalt_04.wav": {
-    "seconds": 0.37558,
-    "lufs": -13.99,
-    "dBTP": -1.23,
-    "sha256": "a9b996bdd31d31c264b6499454cd09d3af373e82c68c5af0990d7042f9a8d618",
+    "seconds": 0.22146,
+    "lufs": -14.0,
+    "dBTP": -1.29,
+    "sha256": "a9d3f9a0992b1758f1e834f3bf63b4fbcc5d3d6aade8f7358d91b785081f3ac2",
     "layers": [
       {
-        "source": "72030",
-        "start_s": 7.62
+        "source": "GboxMikeFozzy-04",
+        "start_s": 0.006
       }
     ]
   },
   "SW_Step_Asphalt_05.wav": {
-    "seconds": 0.54683,
-    "lufs": -13.95,
-    "dBTP": -2.05,
-    "sha256": "a33bf0f7433a20d16d7f8b8dc6a4feb0b91e40d712a66e93e7a92559a8ee987d",
+    "seconds": 0.254,
+    "lufs": -14.0,
+    "dBTP": -2.21,
+    "sha256": "c988fb3eea75ee3448c5b81b7cf1c46eb1b53e0c0e4d20ba7043f5ec11970fbc",
     "layers": [
       {
-        "source": "431902",
-        "start_s": 2.7872
+        "source": "GboxMikeFozzy-05",
+        "start_s": 0.0
       }
     ]
   },
   "SW_Step_Asphalt_06.wav": {
-    "seconds": 0.41623,
-    "lufs": -14.21,
-    "dBTP": -1.1,
-    "sha256": "ae780067ad214de581adbcdd3c00cc2ece89a194d3ead4d5b6159b0586331386",
+    "seconds": 0.23631,
+    "lufs": -14.02,
+    "dBTP": -1.99,
+    "sha256": "89feec9a7f11c7d1b004877494297bbef201f3c9984f3320ba98f67bb579fd99",
     "layers": [
       {
-        "source": "321543",
-        "start_s": 3.015
+        "source": "GboxMikeFozzy-06",
+        "start_s": 0.0
       }
     ]
   },

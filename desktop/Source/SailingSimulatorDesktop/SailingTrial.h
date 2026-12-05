@@ -268,4 +268,5 @@ class ASailingTrialMode : public AGameModeBase
 
 public:
     ASailingTrialMode();
+    virtual void RestartPlayer(AController* NewPlayer) override;
 };

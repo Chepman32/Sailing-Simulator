@@ -176,6 +176,17 @@ void ASailingTrialHUD::DrawHUD()
     }
 
     const FString Notice = Player->NoticeText();
+    if (const float Fade=Explorer.RecoveryFade(); Fade>0.f)
+        DrawRect(FLinearColor(0.f,0.f,0.f,Fade),0.,0.,ScreenWidth,ScreenHeight);
+    const float Health=Explorer.HealthFraction(), HealthX=ScreenWidth-174.f, HealthY=Explorer.Away() ? 16.f : 52.f;
+    Paint.Box(ETile::Card,HealthX,HealthY,158,36,8);
+    const FLinearColor HealthTint=FLinearColor(.90f,.31f,.24f);
+    DrawRect(HealthTint,HealthX+12,HealthY+15,10,2);
+    DrawRect(HealthTint,HealthX+16,HealthY+11,2,10);
+    DrawRect(FLinearColor(.15f,.19f,.20f),HealthX+30,HealthY+13,78,6);
+    DrawRect(HealthTint,HealthX+30,HealthY+13,78*Health,6);
+    Paint.Label(FString::Printf(TEXT("%d%%"),FMath::RoundToInt(Health*100)),HealthX+116,HealthY+8,12,Muted,true,34);
+    if (Explorer.Incapacitated()) return;
     if (!Notice.IsEmpty())
     {
         const FString Display = Loc::String(Notice);
@@ -213,6 +224,10 @@ void ASailingTrialHUD::DrawHUD()
     }
     if (Explorer.Away())
     {
+        if (City && (Explorer.Mode()==ESkipperMode::Shore || Explorer.Mode()==ESkipperMode::RoadCar ||
+                     Explorer.Mode()==ESkipperMode::SurveyCraft) &&
+            Sailing::Meridian::LocalXY(Yacht->WorldFocus()).SizeSquared()<FMath::Square(880.))
+            FSailingChart::DrawMeridianInset(*this,*Canvas,{ScreenWidth-170.,ScreenHeight-170.},*Yacht);
         const TCHAR* Mode = TEXT("On deck");
         switch (Explorer.Mode())
         {

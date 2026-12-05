@@ -3351,5 +3351,65 @@
     "member": "Audio/question_004.ogg",
     "sha256": "585ecb58b529dc49b5c5ce5ba93427bf73b7052bae55e49c43ba8f169c93ac99",
     "local": "UI_Economy/Originals/k~question_004/k~question_004.ogg"
+  },
+  "GboxMikeFozzy-01": {
+    "file": "GboxMikeFozzy-01-footstep.ogg",
+    "local": "Footsteps/Originals/GboxMikeFozzy-01-footstep.ogg",
+    "title": "Footsteps 01",
+    "url": "https://opengameart.org/content/footsteps-0",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "author": "GboxMikeFozzy",
+    "download": "https://opengameart.org/sites/default/files/01-footstep_0.ogg",
+    "sha256": "33c9bef5e8aeb1069455699a34a0c5e1ef1787fd3f61594b0859d7e6bb9f9dec"
+  },
+  "GboxMikeFozzy-02": {
+    "file": "GboxMikeFozzy-02-footstep.ogg",
+    "local": "Footsteps/Originals/GboxMikeFozzy-02-footstep.ogg",
+    "title": "Footsteps 02",
+    "url": "https://opengameart.org/content/footsteps-0",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "author": "GboxMikeFozzy",
+    "download": "https://opengameart.org/sites/default/files/02-footstep.ogg",
+    "sha256": "f05396c807eb8eaecffb2a1ead611ec971c5a7914d1d081c91d7796e852692a2"
+  },
+  "GboxMikeFozzy-03": {
+    "file": "GboxMikeFozzy-03-footstep.ogg",
+    "local": "Footsteps/Originals/GboxMikeFozzy-03-footstep.ogg",
+    "title": "Footsteps 03",
+    "url": "https://opengameart.org/content/footsteps-0",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "author": "GboxMikeFozzy",
+    "download": "https://opengameart.org/sites/default/files/03-footstep.ogg",
+    "sha256": "9817cc93897ed1de5da87675b26be4196bfda3daa6f1de9dc4398a68d250cdb9"
+  },
+  "GboxMikeFozzy-04": {
+    "file": "GboxMikeFozzy-04-footstep.ogg",
+    "local": "Footsteps/Originals/GboxMikeFozzy-04-footstep.ogg",
+    "title": "Footsteps 04",
+    "url": "https://opengameart.org/content/footsteps-0",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "author": "GboxMikeFozzy",
+    "download": "https://opengameart.org/sites/default/files/04-footstep.ogg",
+    "sha256": "b373ff981e44d6f7ba2291225a4803078771029615ed81606136fdb9599906d5"
+  },
+  "GboxMikeFozzy-05": {
+    "file": "GboxMikeFozzy-05-footstep.ogg",
+    "local": "Footsteps/Originals/GboxMikeFozzy-05-footstep.ogg",
+    "title": "Footsteps 05",
+    "url": "https://opengameart.org/content/footsteps-0",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "author": "GboxMikeFozzy",
+    "download": "https://opengameart.org/sites/default/files/05-footstep.ogg",
+    "sha256": "f1b4893dd3cebe23438567a0dcaf047848a52b594e7eb03e5c212d99e83d2298"
+  },
+  "GboxMikeFozzy-06": {
+    "file": "GboxMikeFozzy-06-footstep.ogg",
+    "local": "Footsteps/Originals/GboxMikeFozzy-06-footstep.ogg",
+    "title": "Footsteps 06",
+    "url": "https://opengameart.org/content/footsteps-0",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "author": "GboxMikeFozzy",
+    "download": "https://opengameart.org/sites/default/files/06-footstep.ogg",
+    "sha256": "39147cc1b98abb4b5378ad07b15d50d18f2aa0f0fd2f5514f078c1e574d14773"
   }
 }

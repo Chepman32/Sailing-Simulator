@@ -53,7 +53,7 @@ public:
     int64 SamplesWritten() const { return SampleIndex; }
 
 private:
-    enum class EFootstepSample : uint8 { Deck, Ground, Water, Sand, Count };
+    enum class EFootstepSample : uint8 { Deck, Ground, Water, Sand, Grass, Tile, Metal, Swim, Count };
     struct FFootstepBank
     {
         int32 First = 0;
@@ -130,6 +130,7 @@ private:
     FFootstepPlayback FootstepPlayback[FootstepVoiceCount];
     uint32 NoiseSeed = 134597;
     uint32 LastFootfall = 0;
+    float TimeToStroke = 0.f;
     bool bEnabled = false, bExhausted = false, bStreamStarted = false, bEngineAudible = true;
     bool bUnderwater = false;
 };

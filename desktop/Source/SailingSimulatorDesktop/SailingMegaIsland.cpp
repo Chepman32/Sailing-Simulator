@@ -18,6 +18,9 @@ using namespace Sailing::Meridian;
 
 namespace
 {
+constexpr double TowerLookoutM=139.;
+constexpr double TowerLookoutArrivalY=-8.05;
+
 double Grade(FVector2D Local) { return SampleCoast(OriginM+Local).GroundM; }
 
 FTransform MeshPlacement(const FBox& Bounds,const FTransform& Target)
@@ -54,14 +57,16 @@ UMaterialInterface* ASailingMegaIsland::Finish(FName Name)
 {
     if (Name.IsNone()) return nullptr;
     if (const auto* Existing=Finishes.Find(Name)) return Existing->Get();
-    const FString Key=Name.ToString();
+    const bool bInterior=Name==TEXT("LitInterior");
+    const FString Key=bInterior ? TEXT("LightWarm") : Name.ToString();
     auto* Material=LoadObject<UMaterialInterface>(nullptr,*FString::Printf(TEXT("/Game/MegaIsland/Materials/M_%s"),*Key));
     const bool bLamp=Key.StartsWith(TEXT("Light"));
     if (Material && (bLamp || Name==TEXT("Asphalt") || Name==TEXT("Paving") ||
                      Name==TEXT("Roadway") || Name==TEXT("Sidewalk")))
     {
         auto* Dynamic=UMaterialInstanceDynamic::Create(Material,this);
-        (bLamp ? LightSurfaces : WetSurfaces).Add(Dynamic);
+        if (bInterior) Dynamic->SetScalarParameterValue(TEXT("Intensity"),3.8f);
+        else (bLamp ? LightSurfaces : WetSurfaces).Add(Dynamic);
         Material=Dynamic;
     }
     Finishes.Add(Name,Material);
@@ -379,6 +384,8 @@ void ASailingMegaIsland::ExtendWaterfront(int32 Stage)
                 Box(TEXT("White"),Base+FVector(X,Y,2.2),{.36,.36,4.4},true);
         Box(TEXT("Timber"),Base+FVector(0,-.3,4.44),{18.6,11.4,.32},true);
         Box(TEXT("Blue"),Base+FVector(0,-.3,4.65),{19.,11.8,.16},true);
+        for (double X : {-5.,5.})
+            MountCeilingLamp(Base+FVector(X,0.,4.28),1050.);
         InteriorVolumes.Emplace(Base+FVector(-9.1,-5.9,-.1),Base+FVector(9.1,5.2,4.27));
         Model(TEXT("Shelves"),Base+FVector(7.9,-2.35,.02),{.83,3.55,2.19},90.,false,17000);
         Box(TEXT("Marble"),Base+FVector(-6.4,-3.75,.53),{2.4,1.54,1.06},true);
@@ -415,6 +422,12 @@ void ASailingMegaIsland::ExtendWaterfront(int32 Stage)
 
 void ASailingMegaIsland::Waterfront()
 {
+    const FVector Pier(FVector2D(450.4,-202.)-OriginM,2.63);
+    Bar(TEXT("Timber"),Pier-FVector(12.3,0,0),Pier+FVector(12.3,0,0),4.2,.30,true,TEXT("ClimbablePierDeck"));
+    for (double X : {-11.,-3.,6.})
+        for (double Side : {-1.,1.})
+            Box(TEXT("Timber"),Pier+FVector(X,Side*1.77,-3.4),{.47,.47,6.6},true);
+    AddPierLadder(Pier+FVector(-12.3,0.,.15),{1,0});
     Box(TEXT("Concrete"),{-258,QuayV+3.,-2.1},{248,6.,8.9},true);
     Box(TEXT("Concrete"),{-258,QuayV+12.,1.97},{248,12.,.76},true);
     Box(TEXT("Concrete"),{0,-386,-3.1},{205,12,12.6},true);
@@ -462,10 +475,10 @@ void ASailingMegaIsland::Waterfront()
     }
     for (int32 I=0; I<5; ++I)
     {
-        const double Y=-544.-I*21.;
-        const double X=-258.-I*1.8;
-        Model(TEXT("Coastal_OceanBuoy"),{X-25,Y,-.75},{1.7,1.7,4.6},0,false,74000);
-        Model(TEXT("Coastal_GreenBuoy"),{X+25,Y,-.75},{1.7,1.7,4.6},0,false,74000);
+        Model(TEXT("Coastal_OceanBuoy"),FVector(ChannelBuoy(I,-1.),-.75),{1.7,1.7,4.6},0,false,74000);
+        Model(TEXT("Coastal_GreenBuoy"),FVector(ChannelBuoy(I,1.),-.75),{1.7,1.7,4.6},0,false,74000);
+        for (double Side : {-1.,1.})
+            Sailing::AddBuoyCollision(*GetRootComponent(),FVector(ChannelBuoy(I,Side),0.)*100.,85.);
     }
     for (int32 I=0; I<UE_ARRAY_COUNT(BerthU); ++I)
     {
@@ -751,22 +764,20 @@ void ASailingMegaIsland::Building(const FBuilding& Site, int32 Index)
                 for (double End : {-1.,1.})
                     Bar(TEXT("Concrete"),Foot+FVector(Side*15.8,End*13.8,.12),
                         Foot+FVector(Side*19.1,End*15.8,Podium),.64,.82);
-            const double Roof=142., Edge=-D*.46;
-            Box(TEXT("Paving"),Foot+FVector(0,Edge,Roof-.12),{17,9,.3},true);
-            Box(TEXT("Rail"),Foot+FVector(0,Edge-4.4,Roof+.65),{17,.18,1.3},true);
+            Box(TEXT("sky_roof"),Foot+FVector(0,0,TowerLookoutM-.15),{16.,18.,.30},true);
             for (double Side : {-1.,1.})
             {
-                Box(TEXT("Rail"),Foot+FVector(Side*8.4,Edge,Roof+.65),{.18,9,1.3},true);
-                Bar(TEXT("Rail"),Foot+FVector(Side*2.6,-1.,Roof-11.),Foot+FVector(Side*7.5,Edge-3.,Roof-.34),.46,.60);
+                Box(TEXT("sky_lobby_glass"),Foot+FVector(0,Side*8.95,TowerLookoutM+.57),{16.,.12,1.14},true);
+                Box(TEXT("sky_lobby_glass"),Foot+FVector(Side*7.95,0,TowerLookoutM+.57),{.12,18.,1.14},true);
             }
-            Box(TEXT("Rail"),Foot+FVector(0,Edge*.5,Roof-.39),{5.8,-Edge,.53},true);
         }
         return;
     }
     if (Index%3!=0)
     {
         Model(TEXT("Apartment"),Foot,{W,D,H},Index%2 ? 0 : 180,false,185000);
-        Box(Cladding,Foot+FVector(0,0,H*.35),{W*.83,D*.84,H*.70},true);
+        Box(Cladding,Foot+FVector(0,0,H*.47),{W*.83,D*.84,H*.94},true);
+        Box(TEXT("sky_roof"),Foot+FVector(0,0,H-.08),{W*.82,D*.82,.22},true);
     }
     else
     {
@@ -788,6 +799,23 @@ void ASailingMegaIsland::Building(const FBuilding& Site, int32 Index)
     }
 }
 
+void ASailingMegaIsland::MountCeilingLamp(FVector Ceiling, double RadiusCm)
+{
+    Box(TEXT("Rail"),Ceiling-FVector(0.,0.,.045),{.94,.52,.09});
+    Box(TEXT("LitInterior"),Ceiling-FVector(0.,0.,.115),{.83,.41,.06});
+    auto* Light=NewObject<UPointLightComponent>(this);
+    Light->SetupAttachment(GetRootComponent());
+    Light->SetMobility(EComponentMobility::Movable);
+    Light->SetRelativeLocation((Ceiling-FVector(0.,0.,.22))*100.);
+    Light->SetLightColor(FLinearColor(1.,.85,.71));
+    Light->SetAttenuationRadius(RadiusCm);
+    Light->SetCastShadows(true);
+    Light->SetSourceRadius(23.f);
+    Light->SetIntensity(0.);
+    Light->RegisterComponent();
+    RoomLights.Add(Light);
+}
+
 void ASailingMegaIsland::Room(const FBuilding& Site, EMeridianService Service, double Z)
 {
     const bool bHotel=FStringView(Site.Id)==TEXT("hotel-sails");
@@ -802,7 +830,14 @@ void ASailingMegaIsland::Room(const FBuilding& Site, EMeridianService Service, d
     const TCHAR* Floor=Service==EMeridianService::Lounge ? TEXT("Timber") :
         Service==EMeridianService::Gallery || Service==EMeridianService::Tower ? TEXT("Marble") : TEXT("Concrete");
     BoxAt(Floor,{0,0,-.032},{W,D,.19});
+    if (Service==EMeridianService::Lounge)
+    {
+        const FVector Stage(-W*.27,D*.23,.23);
+        BoxAt(Floor,Stage,{4.6,4.,.46});
+        LoungeStageCm=At(Center+Stage+FVector(0,0,.23));
+    }
     BoxAt(Trim,{0,0,H-.22},{W+.82,D+.59,.38});
+    BoxAt(TEXT("White"),{0,0,H-.46},{W-.15,D-.15,.14});
     // Both doors open through split walls. The rear opening is always usable.
     for (double Side : {-1.,1.})
     {
@@ -857,20 +892,12 @@ void ASailingMegaIsland::Room(const FBuilding& Site, EMeridianService Service, d
             if (I) Bar(TEXT("White"),Mark+FVector(-.6,0.,.34),Mark+FVector(-.2,0,.1),.035,.023);
         }
     }
-    auto* Downlight=NewObject<UPointLightComponent>(this);
-    Downlight->SetupAttachment(GetRootComponent());
-    Downlight->SetRelativeLocation((Center+FVector(0,0,3.5))*100.);
-    Downlight->SetLightColor(FLinearColor(1.,.84,.65));
-    Downlight->SetAttenuationRadius(FMath::Min(1650.,W*75.));
-    Downlight->SetCastShadows(true);
-    Downlight->SetSourceRadius(16.f);
-    Downlight->SetIntensity(0.);
-    Downlight->RegisterComponent();
-    RoomLights.Add(Downlight);
+    for (double Y : {-D*.23,D*.23})
+        MountCeilingLamp(Center+FVector(0.,Y,H-.53),FMath::Min(1550.,W*68.));
     for (double Side : {-1.,1.})
         for (double Y : {-D*.28,D*.30})
         {
-            BoxAt(TEXT("LightWarm"),{Side*(W*.5-.4),Y,2.62},{.09,.48,.39},false);
+            BoxAt(TEXT("LitInterior"),{Side*(W*.5-.4),Y,2.62},{.09,.48,.39},false);
             if (Service==EMeridianService::Gallery)
             {
                 BoxAt(TEXT("Marble"),{Side*(W*.29),Y,.52},{2.55,1.4,1.04});
@@ -895,12 +922,16 @@ void ASailingMegaIsland::Room(const FBuilding& Site, EMeridianService Service, d
     if (Service==EMeridianService::Port || Service==EMeridianService::Tower)
     {
         const FVector Lift=bHotel ? FVector(2.5,1.2,0.) : FVector(W*.31,D*.23,0.);
-        const double Roof=bHotel ? 23.13 : Service==EMeridianService::Tower ? 142.03 : 4.52;
-        const FVector Deck=bHotel ? FVector(1.,0,Roof) : Service==EMeridianService::Tower ? FVector(0.,-24.1,Roof) : FVector(0,D*.22,Roof);
+        const double Roof=bHotel ? 23.13 : Service==EMeridianService::Tower ? TowerLookoutM : 4.52;
+        const FVector Deck=bHotel ? FVector(1.,0,Roof) : Service==EMeridianService::Tower ? FVector(0.,TowerLookoutArrivalY,Roof) : FVector(0,D*.22,Roof);
         if (Service==EMeridianService::Port)
         {
             BoxAt(Floor,{0,D*.245,Roof-.13},{W-.5,D*.50,.25});
             BoxAt(TEXT("Rail"),{0,0.20,Roof+.5},{W-.5,.12,1.04});
+            BoxAt(TEXT("Stucco"),{0,D*.30,Roof+2.92},{W-.25,D*.42,.23});
+            for (double Side : {-1.,1.})
+                BoxAt(TEXT("White"),{Side*(W*.5-.37),D*.44,Roof+1.43},{.29,.29,2.86});
+            MountCeilingLamp(Center+FVector(0.,D*.32,Roof+2.80),1020.);
             Model(TEXT("CafeTable"),Center+Deck+FVector(4.2,0.,.08),{2.3,2.1,1.30},0,false,15000);
         }
         BoxAt(TEXT("Rail"),Lift+FVector(0,.92,1.36),{2.12,.14,2.34});

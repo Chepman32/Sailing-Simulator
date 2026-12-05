@@ -188,7 +188,7 @@ void USailingSeabed::Populate(bool bCoralPass)
         Bed->RegisterComponent();
     }
 
-    constexpr int32 Ranges[][2]={{2700,5400},{2700,5400},{3400,6700},{4300,7300},{1300,2450}};
+    constexpr int32 Ranges[][2]={{0,5300},{0,5100},{3400,6700},{4300,7300},{1300,2450}};
     for (int32 I=0; I<int32(EGrowth::Count); ++I)
     {
         if (!GrowthModels[I]) continue;
@@ -221,6 +221,11 @@ void USailingSeabed::Populate(bool bCoralPass)
         Component->SetVisibility(false);
         Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     }
+    // Earlier maps also contain baked rows of vegetation. Keep the surveyed rocks
+    // and let the streaming habitat own all the seagrass and coral placement.
+    for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+        if (It->ActorHasTag(TEXT("SailingReefGrowth")) && !It->ActorHasTag(TEXT("SailingRock")))
+            It->SetActorHiddenInGame(true);
 }
 
 namespace
@@ -234,17 +239,18 @@ USailingSeabed::FPatch USailingSeabed::Plant(FIntPoint Cell) const
 {
     FPatch Patch;
     FRandomStream Draw(GetTypeHash(Cell)^0x6ae72b41u);
-    const FVector2D XY((Cell.X+Draw.FRandRange(.10,.90))*GrowthCellCm,
-                       (Cell.Y+Draw.FRandRange(.10,.90))*GrowthCellCm);
+    const FVector2D XY((Cell.X+Draw.FRandRange(-.24,1.24))*GrowthCellCm,
+                       (Cell.Y+Draw.FRandRange(-.24,1.24))*GrowthCellCm);
     FVector Foot,Up;
     if (!Sailing::Seabed::HabitatGround(*GetOwner(),XY,Foot,Up) || Foot.Z> -46.) return Patch;
     const FVector2D Metres=XY*.01;
     const bool bPort=Sailing::InPortWater(Metres,2.5);
     const double Depth=-Foot.Z*.01;
     const double Shoal=1.-FMath::SmoothStep(10.,25.,Depth);
-    const double Reef=FMath::SmoothStep(.24,.79,.5+.22*FMath::Sin(Metres.X*.161+Metres.Y*.13)+
-        .16*FMath::Sin(Metres.Y*.274-Metres.X*.19)*FMath::Cos(Metres.X*.33-Metres.Y*.14));
-    const double Meadow=.5+.30*FMath::Sin(Metres.X*.20+FMath::Sin(Metres.Y*.243))+.20*FMath::Cos(Metres.Y*.43-Metres.X*.27);
+    const FVector2D Bed=Metres.GetRotated(29.);
+    const double Meadow=FMath::SmoothStep(-.45,.49,FMath::PerlinNoise2D(Bed*.072)+
+        .4*FMath::PerlinNoise2D(Bed.GetRotated(51.)*.177));
+    const double Reef=FMath::SmoothStep(-.32,.41,double(FMath::PerlinNoise2D(Bed*.096+FVector2D(23.,-17.))));
     const auto Pose=[&](FVector Position,double Scale,double Height) {
         const FVector Along=FRotator(0,Draw.FRandRange(0.,360.),0).Vector();
         return FTransform(FRotationMatrix::MakeFromZX(Up,Along).ToQuat(),Position,

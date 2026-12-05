@@ -66,8 +66,15 @@ USailingVoyageSound::USailingVoyageSound()
     AircraftRecording = Flyby.Object;
     for (USoundWave* Call : {WhaleSong.Object, WhaleHaunting.Object, WhaleCreepy.Object})
         if (Call) UnderwaterCalls.Add(Call);
-    const struct { const TCHAR* Name; int32 Count; } Banks[] = {
-        {TEXT("Deck"), 8}, {TEXT("Ground"), 10}, {TEXT("Water"), 8}, {TEXT("Sand"), 3}
+    const struct { const TCHAR* Prefix; int32 Count; } Banks[] = {
+        {TEXT("/Game/Audio/MegaIsland/Footsteps/SW_Step_WoodPier_"), 6},
+        {TEXT("/Game/Audio/MegaIsland/Footsteps/SW_Step_Asphalt_"), 6},
+        {TEXT("/Game/Coastal/Audio/FootstepWater"), 8},
+        {TEXT("/Game/Audio/MegaIsland/Footsteps/SW_Step_Sand_"), 6},
+        {TEXT("/Game/Audio/MegaIsland/Footsteps/SW_Step_Grass_"), 6},
+        {TEXT("/Game/Audio/MegaIsland/Footsteps/SW_Step_InteriorTile_"), 6},
+        {TEXT("/Game/Audio/MegaIsland/Footsteps/SW_Step_Metal_"), 6},
+        {TEXT("/Game/Audio/MegaIsland/Footsteps/SW_Move_SwimStroke_"), 6}
     };
     static_assert(UE_ARRAY_COUNT(Banks) == int32(EFootstepSample::Count));
     for (int32 Index = 0; Index < UE_ARRAY_COUNT(Banks); ++Index)
@@ -76,8 +83,10 @@ USailingVoyageSound::USailingVoyageSound()
         Bank.First = FootstepRecordings.Num();
         for (int32 Variant = 1; Variant <= Banks[Index].Count; ++Variant)
         {
-            const FString Path = FString::Printf(TEXT("/Game/Coastal/Audio/Footstep%s%d"), Banks[Index].Name, Variant);
-            const ConstructorHelpers::FObjectFinder<USoundWave> Step(*Path);
+            const FString Number = Index==int32(EFootstepSample::Water)
+                ? FString::FromInt(Variant) : FString::Printf(TEXT("%02d"),Variant);
+            const FString AssetPath = FString(Banks[Index].Prefix) + Number;
+            const ConstructorHelpers::FObjectFinder<USoundWave> Step(*AssetPath);
             if (Step.Object) FootstepRecordings.Add(Step.Object);
         }
         Bank.Count = FootstepRecordings.Num() - Bank.First;
@@ -165,7 +174,13 @@ void USailingVoyageSound::StartSpeaker()
         Horn = MakeVoice(HornRecording);
         Bell = MakeVoice(BellRecording);
         for (int32 Index = 0; Index < FootstepVoiceCount; ++Index)
-            FootstepVoices.Add(MakeVoice(nullptr, FName(TEXT("SkipperFootstepVoice"), Index)));
+        {
+            auto* Voice = MakeVoice(nullptr, FName(TEXT("SkipperFootstepVoice"), Index));
+            FSoundAttenuationSettings Close;
+            Close.bAttenuate = Close.bSpatialize = false;
+            Voice->AdjustAttenuation(Close);
+            FootstepVoices.Add(Voice);
+        }
         if (WhaleRecording)
         {
             Whale = MakeVoice(WhaleRecording, TEXT("WhaleImpactVoice"));
@@ -518,54 +533,57 @@ void USailingVoyageSound::UpdateFootsteps(const ASailingYachtPawn& Yacht, float 
         }
     }
     const auto& Explorer = Yacht.Explorer();
+    const double SwimSpeed=Explorer.SwimSpeedCmS();
+    if (SwimSpeed>24.)
+    {
+        TimeToStroke-=DeltaTime;
+        if (TimeToStroke<=0.f)
+        {
+            const float Effort=FMath::SmoothStep(24.,340.,SwimSpeed);
+            const float Depth=FMath::SmoothStep(.05f,1.20f,Explorer.DepthM());
+            PlayFootstep(EFootstepSample::Swim,FMath::Lerp(.27f,.48f,Effort),.96f+.12f*Effort,
+                FMath::Lerp(13500.f,1350.f,Depth),0.f,.64f);
+            TimeToStroke=FMath::Lerp(.93f,.54f,Effort);
+        }
+    }
+    else TimeToStroke=0.f;
     const auto& Step = Explorer.LastFootfall();
     if (Step.Sequence == LastFootfall) return;
     LastFootfall = Step.Sequence;
     if (Explorer.Mode() != ESkipperMode::Shore && Explorer.Mode() != ESkipperMode::Deck) return;
     using ESurface = USailingExplorer::EFootSurface;
-    if (Yacht.Meridian() && Step.Surface!=ESurface::Water && Explorer.Mode()==ESkipperMode::Shore)
-    {
-        const int32 Bank=Step.Surface==ESurface::Metal ? 5 : Step.Surface==ESurface::Tile ? 4 : Step.Surface==ESurface::Grass ? 3 :
-            Step.Surface==ESurface::Sand || Step.Surface==ESurface::WetSand ? 2 : Step.Surface==ESurface::Wood || Step.Surface==ESurface::Deck ? 1 : 0;
-        if (Yacht.Meridian()->IslandAudio()->Step(Step.ContactCm,Bank,Step.Strength*(Step.bRunning ? 1.3f : 1.f))) return;
-    }
-    const float Strength = Step.Strength * FootstepRandom.FRandRange(.85f, 1.15f);
-    const float Force = Strength * (Step.bRunning ? 1.45f : 1.f);
+    const float Force = Step.Strength * (Step.bRunning ? 1.20f : 1.f);
     const float Pace = Step.bRunning ? 1.07f : 1.f;
     switch (Step.Surface)
     {
     case ESurface::Deck:
-        PlayFootstep(EFootstepSample::Deck, .38f * Force, 1.05f * Pace, 3000.f);
-        break;
     case ESurface::Wood:
-        PlayFootstep(EFootstepSample::Deck, .55f * Force, Pace);
+        PlayFootstep(EFootstepSample::Deck, .31f * Force, Pace, 6500.f, 85.f, .29f);
         break;
     case ESurface::Sand:
-        PlayFootstep(EFootstepSample::Ground, .50f * Force, .94f * Pace, 5200.f);
-        PlayFootstep(EFootstepSample::Sand, .10f * Force, Pace);
+        PlayFootstep(EFootstepSample::Sand, .36f * Force, .97f * Pace, 6200.f, 70.f, .33f);
         break;
     case ESurface::WetSand:
-        PlayFootstep(EFootstepSample::Ground, .46f * Force, .90f * Pace, 2300.f);
-        PlayFootstep(EFootstepSample::Water, .06f * Force, .90f, 720.f, 0.f, .25f);
+        PlayFootstep(EFootstepSample::Sand, .37f * Force, .93f * Pace, 2700.f, 70.f, .32f);
         break;
     case ESurface::Grass:
-        PlayFootstep(EFootstepSample::Ground, .42f * Force, 1.02f * Pace, 4200.f);
-        PlayFootstep(EFootstepSample::Sand, .035f * Force, Pace, 4200.f, 2000.f);
+        PlayFootstep(EFootstepSample::Grass, .32f * Force, Pace, 6400.f, 75.f, .31f);
+        break;
+    case ESurface::Tile:
+        PlayFootstep(EFootstepSample::Tile, .27f * Force, Pace, 6500.f, 100.f, .26f);
+        break;
+    case ESurface::Metal:
+        PlayFootstep(EFootstepSample::Metal, .23f * Force, Pace, 6000.f, 100.f, .27f);
         break;
     case ESurface::Asphalt:
-    case ESurface::Tile:
-    case ESurface::Metal:
     case ESurface::Rock:
-        PlayFootstep(EFootstepSample::Ground, .50f * Force, 1.08f * Pace, 0.f, 140.f);
+        PlayFootstep(EFootstepSample::Ground, .32f * Force, Pace, 7600.f, 75.f, .29f);
         break;
     case ESurface::Water:
         {
             // Blend a dull footfall at the waterline into the full slosh at knee depth.
             const float Deep = FMath::SmoothStep(.06f, .45f, Step.WaterDepthM);
-            const float WadeForce = Strength * (Step.bRunning ? 1.4f : 1.f);
-            if (Deep < .85f)
-                PlayFootstep(EFootstepSample::Ground, .38f * WadeForce * (1.f - Deep), .90f, 2200.f);
-            const float Gain = (.13f + .39f * Deep) * WadeForce;
+            const float Gain = (.20f + .26f * Deep) * Force;
             const float Pitch = (.93f + .07f * Deep) * (Step.bRunning ? 1.08f : 1.f);
             const float LowPass = Deep > .92f ? 0.f : 1300.f + 5600.f * Deep * Deep;
             const float Length = (.42f + .58f * Deep) * (Step.bRunning ? .8f : 1.2f);

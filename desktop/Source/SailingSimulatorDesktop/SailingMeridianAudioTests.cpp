@@ -4,6 +4,8 @@
 #include "AudioDeviceManager.h"
 #include "Editor.h"
 #include "Components/AudioComponent.h"
+#include "Engine/Level.h"
+#include "Engine/LevelStreaming.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundSubmix.h"
 #include "UObject/StrongObjectPtr.h"
@@ -79,6 +81,15 @@ public:
         auto Device=World->GetAudioDevice();
         if (!Meter)
         {
+            // The native acoustic sublevel can finish streaming after the sound bank.
+            const ULevel* RoomLevel=nullptr;
+            for (const ULevelStreaming* Stream : World->GetStreamingLevels())
+                if (Stream && Stream->IsLevelVisible() && Stream->GetWorldAssetPackageName().Contains(TEXT("MeridianAcoustics")))
+                    RoomLevel=Stream->GetLoadedLevel();
+            if (!RoomLevel) return false;
+            int32 Volumes=0;
+            for (const AActor* Actor : RoomLevel->Actors)
+                if (Actor && Actor->IsA<AAudioVolume>()) ++Volumes;
             // Offscreen editor windows never acquire foreground audio focus.
             auto* Settings=GetMutableDefault<ULevelEditorMiscSettings>();
             bBackgroundAudio=Settings->bAllowBackgroundAudio;
@@ -88,8 +99,6 @@ public:
             Meter=MakeShared<FMeridianMasterProbe,ESPMode::ThreadSafe>();
             Meter->Samples.Reserve(48000*2*48);
             Device->RegisterSubmixBufferListener(Meter.ToSharedRef(),Device->GetMainSubmixObject());
-            for (TActorIterator<AAudioVolume> I(World);I;++I)
-                if (I->GetOutermost()->GetName().Contains(TEXT("MeridianAcoustics"))) ++Volumes;
             Test.TestEqual(TEXT("Six native acoustic volumes are present in the playable world"),Volumes,6);
             Next=Wall+1.5;return false;
         }
@@ -139,7 +148,7 @@ public:
 private:
     FAutomationTestBase& Test;
     double Started=0,Next=0,NextStatus=0;
-    int32 Stage=-1,Volumes=0,MaxVoices=0;
+    int32 Stage=-1,MaxVoices=0;
     bool bBackgroundAudio=false;
     TSharedPtr<FMeridianMasterProbe,ESPMode::ThreadSafe> Meter;
 };

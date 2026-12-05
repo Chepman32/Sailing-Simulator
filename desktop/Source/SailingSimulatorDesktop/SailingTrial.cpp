@@ -1,4 +1,5 @@
 #include "SailingTrial.h"
+#include "SailingBodyCollision.h"
 #include "SailingIslandCoast.h"
 #include "SailingMegaIsland.h"
 #include "SailingMarineTraffic.h"
@@ -479,6 +480,7 @@ bool ASailingYachtPawn::TravelTo(FVector ApprovedSpot)
 
 void ASailingYachtPawn::ToggleExplorer()
 {
+    if (SkipperView->Incapacitated()) return;
     if (SkipperView->Away())
     {
         if (City) { City->RecallSurvey(*this); City->StopDriving(); }
@@ -714,11 +716,9 @@ void ASailingYachtPawn::Tick(float DeltaSeconds)
     for (ASailingJetSki* Ski : JetSkiFleet)
         if (IsValid(Ski)) Ski->Advance(*this, DeltaSeconds);
     if (City) City->Advance(*this,DeltaSeconds);
-    if (SkipperView->Away())
-    {
-        if (!City || (!City->Driving() && !City->Surveying())) SkipperView->Advance(*this, DeltaSeconds);
-    }
-    else UpdateView(DeltaSeconds);
+    if (SkipperView->Incapacitated() || !City || (!City->Driving() && !City->Surveying()))
+        SkipperView->Advance(*this,DeltaSeconds);
+    if (!SkipperView->Away()) UpdateView(DeltaSeconds);
 }
 
 void ASailingYachtPawn::AsyncPhysicsTickActor(float DeltaSeconds, float SimTime)
@@ -946,7 +946,11 @@ void ASailingSea::BeginPlay()
         UStaticMeshComponent* Mesh = It->GetStaticMeshComponent();
         UMaterialInterface* Base = Mesh ? Mesh->GetMaterial(0) : nullptr;
         if (Mesh && Mesh->Mobility == EComponentMobility::Movable && It->ActorHasTag(TEXT("SailingChannelBuoy")))
+        {
             ChannelBuoys.Add({*It, It->GetActorTransform()});
+            const FVector Extent=Mesh->Bounds.BoxExtent;
+            Sailing::AddBuoyCollision(*Mesh,FVector::ZeroVector,FMath::Clamp(FMath::Max(Extent.X,Extent.Y),40.,140.));
+        }
         if (Base && Base->GetFName() == TEXT("M_CoastalGround"))
         {
             if (!Shore)
@@ -1351,4 +1355,18 @@ ASailingTrialMode::ASailingTrialMode()
     DefaultPawnClass = ASailingYachtPawn::StaticClass();
     HUDClass = ASailingTrialHUD::StaticClass();
     PlayerControllerClass = ASailingPlayerController::StaticClass();
+}
+
+void ASailingTrialMode::RestartPlayer(AController* NewPlayer)
+{
+    using namespace Sailing::Meridian;
+    if (IsValid(NewPlayer) && GetWorld()->GetMapName().EndsWith(TEXT("CoralPass")) && !CoastTexels().IsEmpty())
+    {
+        // Inside the entrance, on the dredged approach to the player berths.
+        const FVector2D Channel = Approach[7];
+        const FVector2D Course = Approach[8] - Channel;
+        RestartPlayerAtTransform(NewPlayer, FTransform(FVector(Course,0.).Rotation(),At(Channel,.14)));
+        return;
+    }
+    Super::RestartPlayer(NewPlayer);
 }

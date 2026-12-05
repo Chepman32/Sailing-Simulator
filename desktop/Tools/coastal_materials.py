@@ -92,7 +92,8 @@ def material(name, shading=MAT.MSM_DEFAULT_LIT, blend=unreal.BlendMode.BLEND_OPA
 
 def apply_distance_visibility(asset):
     name = asset.get_name()
-    foliage_start = {"M_SeaGrass": 4500/8800, "M_ReefCoral": 4500/8800, "M_DuneGrass": 6500/10800,
+    # At seabed visibility ranges, scattering hides the final grass cull.
+    foliage_start = {"M_ReefCoral": 4500/8800, "M_DuneGrass": 6500/10800,
                      "M_Fern02_0": 10500/14500, "M_Anthurium_0": 10500/14500, "M_LawnBlades": 2100/3900}
     if name not in foliage_start and name not in ("M_CrabRed", "M_CrabBlue") and not name.startswith("M_Find"):
         return False
@@ -611,7 +612,8 @@ def shore_blades(name, submerged):
         float3 leaf = lerp(float3(.023,.072,.014),float3(.095,.159,.028),PerBlade);
         leaf = lerp(leaf,float3(.237,.207,.079),dry*.8);
         if (Sea > .5) leaf = lerp(float3(.009,.037,.024),float3(.055,.157,.047),PerBlade);
-        float mix = .71+.16*sin(dot(p,float2(.55,-.69)))+.11*fibers+.16*rib;
+        float mix = .71+.11*fibers+.16*rib;
+        mix += Sea > .5 ? .18*(PerBlade-.50) : .16*sin(dot(p,float2(.55,-.69)));
         return leaf*mix*(.80+.27*UV.y)*(1.-.23*Wind.z);
         """, {"P":world,"UV":uv,"PerBlade":(leaf,"R"),"Wind":wind,"Sea":number(asset,float(submerged))}, OUTPUT.CMOT_FLOAT3)
     move = shader(asset, """

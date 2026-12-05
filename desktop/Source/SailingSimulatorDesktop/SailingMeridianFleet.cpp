@@ -246,6 +246,8 @@ void ASailingMegaIsland::BuildInvestments()
         const FVector Base(Penthouse,Z);
         Box(TEXT("Marble"),Base-FVector(0,0,.13),{14.,11.,.28},true);
         Box(TEXT("White"),Base+FVector(0,-.7,3.46),{14.4,9.7,.32},true);
+        for (double X : {-3.5,3.5})
+            MountCeilingLamp(Base+FVector(X,-.7,3.30),1050.);
         for (double Side : {-1.,1.})
             Box(TEXT("Window"),Base+FVector(Side*6.86,-.65,1.65),{.16,9.3,3.3},true);
         Box(TEXT("Rail"),Base+FVector(0,-5.4,.54),{14.,.17,1.13},true);

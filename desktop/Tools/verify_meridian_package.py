@@ -23,22 +23,25 @@ def verify(content, listing):
     expected.update(f"MegaIsland/Materials/M_{name}.uasset" for name in ("Roadway","Sidewalk","StreetKerb","LawnBlades"))
     expected.add("MegaIsland/Meshes/SM_LawnBlades.uasset")
     expected.update(f"Coastal/Meshes/SM_{name}.uasset" for name in ("SeaFronds","ReefHead","RockUrchin"))
-    expected.add("Coastal/Materials/M_ClimbHands.uasset")
+    expected.update(f"Coastal/Materials/M_{name}.uasset" for name in ("ClimbHands","DiffusingPlume"))
     expected.update(("Coastal/People/SK_Castaway.uasset","Coastal/People/SK_Castaway_PhysicsAsset.uasset",
                      "Coastal/Materials/M_Castaway.uasset","Coastal/Meshes/SM_SirensLight.uasset"))
     expected.update(f"Coastal/Textures/Castaway_{kind}.uasset" for kind in ("Color","Normal","Surface"))
     for scan in ("concrete_panels","granite_tile_04"):
         expected.update(f"WorldSurfaces/{scan}/{role}.uasset" for role in ("color","normal","surface"))
     cast_path=Path(__file__).resolve().parents[2]/"assets/mega-island/characters/meridian/meshes.json"
-    for person in json.loads(cast_path.read_text()):
+    for person, manifest in json.loads(cast_path.read_text()).items():
         model=f"Street{person}"
         for suffix in ("","_Skeleton","_PhysicsAsset"):
             expected.add(f"MegaIsland/People/Street/SK_{model}{suffix}.uasset")
-        for action,count in (("Walk",16),("Wait",16),("Converse",8),("Welcome",8),("Workshop",8),("Counter",8),("Dance",8)):
+        actions = (("Walk",1),("Wait",1)) if manifest.get("locomotion_only") else (
+            ("Walk",16),("Wait",16),("Converse",8),("Welcome",8),("Workshop",8),("Counter",8),("Dance",8))
+        for action,count in actions:
             expected.update(f"MegaIsland/People/Motion/{model}/{action}/A_{action}_{take:02}.uasset"
                             for take in range(1,count+1))
     for pattern in ("Audio/MegaIsland/**/*.uasset", "MegaIsland/People/Motion/**/*.uasset",
-                    "MegaIsland/People/Street/**/*.uasset", "MegaIsland/Materials/M_sky_*.uasset",
+                    "MegaIsland/People/Street/**/*.uasset", "MegaIsland/People/Fauna/*.uasset",
+                    "MegaIsland/People/Skipper/*.uasset", "MegaIsland/People/Performers/*.uasset", "MegaIsland/Materials/M_sky_*.uasset",
                     "MegaIsland/Textures/Sky_*.uasset"):
         assets = {path.relative_to(content).as_posix() for path in content.glob(pattern)}
         if not assets:

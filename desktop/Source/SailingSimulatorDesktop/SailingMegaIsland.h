@@ -12,6 +12,7 @@ class ASailingJetSki;
 class UAnimSequence;
 class UBoxComponent;
 class UCapsuleComponent;
+class UGeometryCacheComponent;
 class UHierarchicalInstancedStaticMeshComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
@@ -75,6 +76,7 @@ public:
 
 private:
 #if WITH_DEV_AUTOMATION_TESTS
+    friend class FMeridianCharacterCollision;
     friend class FMeridianStreetLifeTest;
     friend class FPirateDiscoveryTest;
 #endif
@@ -123,7 +125,7 @@ private:
         int32 Appearance=0;
         double Pace=0.;
         double Offset=0., PassOffset=0., PassUntil=0.;
-        double ChangeRouteAfter=0., NextPause=0., PauseUntil=0.;
+        double ChangeRouteAfter=0.;
         int32 Partner=INDEX_NONE, Gathering=INDEX_NONE;
         bool bFollower=false;
     };
@@ -171,6 +173,7 @@ private:
     void Bar(FName FinishName, FVector StartM, FVector EndM, double Width, double Height, bool bSolid=false, FName Tag=NAME_None);
     UStaticMeshComponent* MovingMesh(FName Name, FName FinishName, bool bSolid);
     void Sign(const FString& Text, FVector Local, float Size, double Yaw=-90.);
+    void MountCeilingLamp(FVector Ceiling, double RadiusCm);
     void Terrain();
     void BuildRoads();
     void BuildLawns();
@@ -189,12 +192,14 @@ private:
     void Building(const FBuilding& Building, int32 Index);
     void Room(const FBuilding& Building, EMeridianService Service, double BaseM);
     void BuildLife();
+    void BuildFauna();
+    void AdvanceFauna(const ASailingYachtPawn& Yacht,float Dt);
     void ConnectFootpaths(int32 Count);
     void StreamPerformances();
     void AnimateResident(FResident& Resident,FWalker& Agent,bool bWalk);
     void MovePedestrian(int32 Index,double Dt,const TOptional<FVector>& PlayerFeet,bool bNear);
     void StreamDistricts();
-    void AdvanceLife(const ASailingYachtPawn& Yacht, float Seconds);
+    void AdvanceLife(ASailingYachtPawn& Yacht, float Seconds);
     void AdvanceCar(ASailingYachtPawn& Yacht, float Seconds);
     static FTransform VehiclePose(UStaticMeshComponent& Mesh,FVector BaseCm,FVector SizeM,FRotator Heading);
     FString LaunchSurvey(ASailingYachtPawn& Yacht,bool bSubmersible);
@@ -228,6 +233,8 @@ private:
     UPROPERTY() TObjectPtr<USailingHarbourFX> HarbourFX;
     UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> QuayLights;
     UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> RoomLights;
+    UPROPERTY() TObjectPtr<UGeometryCacheComponent> LoungePerformer;
+    FVector LoungeStageCm=FVector::ZeroVector;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> CrossingSignals;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Pontoons;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PontoonRamps;
@@ -274,6 +281,17 @@ private:
     TArray<FWalker> Walkers;
     TArray<FGathering> Gatherings;
     TArray<FResident> Residents;
+    struct FBeagle
+    {
+        USkeletalMeshComponent* Mesh=nullptr;
+        UCapsuleComponent* Body=nullptr;
+        FVector2D Centre;
+        double Phase=0.;
+        double FootOffset=0.;
+    };
+    TArray<FBeagle> Beagles;
+    UPROPERTY() TObjectPtr<UAnimSequence> BeagleWalk;
+    UPROPERTY() TObjectPtr<UAnimSequence> BeagleIdle;
     TArray<FCar> Cars;
     TArray<FDistrictProps> DistrictProps;
     TArray<FBox2D> LawnExclusions;

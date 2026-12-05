@@ -5,6 +5,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInterface.h"
 #include "SailingMegaIsland.h"
+#include "SailingPlume.h"
 #include "SailingTrial.h"
 #include "SailingWeather.h"
 
@@ -30,6 +31,8 @@ UPointLightComponent* USailingHarbourFX::Lamp(FVector Position,FLinearColor Colo
 
 void USailingHarbourFX::Prepare()
 {
+    ExhaustVolume=NewObject<USailingPlume>(GetOwner(),TEXT("RoadExhaust"));
+    ExhaustVolume->RegisterComponent();
     SetCollisionProfileName(TEXT("NoCollision"));
     SetCanEverAffectNavigation(false);
     SetCastShadow(false);
@@ -169,6 +172,16 @@ void USailingHarbourFX::RotorWash(FVector ContactCm,double ClearanceM,bool bWate
         bMist ? .48 : 1.2,.19,.12,bMist ? .48 : .30);
 }
 
+void USailingHarbourFX::Exhaust(FVector Tailpipe,FVector Heading,double Speed,float Seconds)
+{
+    if (!bNear || !ExhaustVolume || FVector::DistSquared(Tailpipe,At(Eye))>FMath::Square(4200.)) return;
+    const double Rate=(4.5+FMath::Min(6.,Speed*.33))*Quality;
+    if (Random.FRand()>=1.-FMath::Exp(-Seconds*Rate)) return;
+    const FVector Drift=Wind*10.-Heading*(32.+8.*Speed)+FVector(0.,0.,23.);
+    ExhaustVolume->Emit(Tailpipe,Drift,Random.FRandRange(9.f,14.f),Random.FRandRange(.72f,1.12f),
+        .51f,FLinearColor(.27f,.29f,.31f));
+}
+
 void USailingHarbourFX::Surf(const ASailingYachtPawn& Yacht)
 {
     if (Time<NextSurf) return;
@@ -281,6 +294,7 @@ void USailingHarbourFX::Draw(const FRotator& View,float Dt)
 
 void USailingHarbourFX::Advance(const ASailingYachtPawn& Yacht,const ASailingWeather& Weather,float Seconds)
 {
+    if (ExhaustVolume) ExhaustVolume->Advance(FMath::Min(Seconds,.15f));
     auto* Controller=GetWorld()->GetFirstPlayerController();
     if (Particles.IsEmpty() || !Controller || !Controller->PlayerCameraManager) return;
     const FVector WorldEye=Controller->PlayerCameraManager->GetCameraLocation();

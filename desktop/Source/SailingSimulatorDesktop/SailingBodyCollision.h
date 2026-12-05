@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/PrimitiveComponent.h"
+#include "Components/SphereComponent.h"
 
 namespace Sailing
 {
@@ -13,5 +14,21 @@ inline void SetExplorerObstacle(UPrimitiveComponent& Body, bool bActive = true)
     Body.SetGenerateOverlapEvents(false);
     Body.SetCanEverAffectNavigation(false);
     Body.SetCollisionEnabled(bActive ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
+}
+
+inline void AddBuoyCollision(USceneComponent& Anchor,FVector RelativeLocation,double RadiusCm)
+{
+    auto* Float=NewObject<USphereComponent>(Anchor.GetOwner());
+    Float->SetupAttachment(&Anchor);
+    Float->SetUsingAbsoluteScale(true);
+    Float->SetRelativeLocation(RelativeLocation);
+    Float->InitSphereRadius(RadiusCm);
+    Float->SetCollisionObjectType(ECC_WorldDynamic);
+    Float->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Float->SetCollisionResponseToChannel(ECC_PhysicsBody,ECR_Block);
+    Float->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+    Float->SetCanEverAffectNavigation(false);
+    Float->SetGenerateOverlapEvents(false);
+    Float->RegisterComponent();
 }
 }
