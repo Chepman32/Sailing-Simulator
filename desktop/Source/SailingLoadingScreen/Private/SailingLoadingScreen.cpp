@@ -148,7 +148,7 @@ public:
                             ]
                             + SVerticalBox::Slot().AutoHeight()
                             [
-                                SNew(SSailingLoadingLabel, Sailing::Localization::String(TEXT("Preparing the tropical sea")), 29.f,
+                                SNew(SSailingLoadingLabel, Sailing::Localization::String(TEXT("Loading")), 29.f,
                                     CardWidth - 2.f * CardPadding, FColor(239, 253, 255), Sailing::Localization::IsRightToLeft())
                             ]
                         ]

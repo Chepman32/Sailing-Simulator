@@ -67,17 +67,81 @@ bool FMeridianVoyageSafety::RunTest(const FString&)
     for (int32 I=0; I<144; ++I) Swimmer->Advance(*Boat,1.f/60.);
     TestTrue(TEXT("The blackout transitions into waking up aboard"),Swimmer->Incapacitated() &&
         FVector::Dist2D(Swimmer->GetComponentLocation(),Boat->GetActorLocation())<630.);
-    for (int32 I=0; I<90; ++I) Swimmer->Advance(*Boat,1.f/60.);
+    for (int32 I=0; I<90 && Swimmer->Incapacitated(); ++I) Swimmer->Advance(*Boat,1.f/60.);
     TestTrue(TEXT("The skipper is on deck and can move after recovery"),Swimmer->Mode()==ESkipperMode::Deck &&
         !Swimmer->Incapacitated() && Swimmer->HealthFraction()>.3f);
     const FVector2D Water=OriginM+FVector2D(-255.,-481.);
     Swimmer->Arrive(*Boat,FVector(Water*100.,100.*Boat->RenderedSurfaceHeightM(Water)-110.),false);
     Swimmer->SetMovement(FVector2D(1.,0.),false,true,false);
     for (int32 I=0; I<180; ++I) Swimmer->Advance(*Boat,1.f/60.f);
+    TestTrue(TEXT("Active swimming emits timed strokes"),Swimmer->SwimStrokeSequence()>=2);
     const FVector Eye=Swimmer->GetComponentLocation();
     const double EyeAboveWaves=Eye.Z-100.*Boat->RenderedSurfaceHeightM(FVector2D(Eye)*.01);
     TestTrue(TEXT("Surfacing puts a moving swimmer's eyes within 35 cm of the waves"),
         Swimmer->Mode()==ESkipperMode::Swim && EyeAboveWaves>=-5. && EyeAboveWaves<35. && Swimmer->SwimSpeedCmS()>55.);
+    Swimmer->SetMovement(FVector2D::ZeroVector,false,false,false);
+    const uint32 LastStroke=Swimmer->SwimStrokeSequence();
+    for (int32 I=0; I<60; ++I) Swimmer->Advance(*Boat,1.f/60.f);
+    TestEqual(TEXT("Wave bob without input emits no strokes"),Swimmer->SwimStrokeSequence(),LastStroke);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianTrafficTest,"Sailing.Meridian.TrafficPedestrian",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+bool FMeridianTrafficTest::RunTest(const FString&)
+{
+    UWorld* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Boat=World ? Cast<ASailingYachtPawn>(UGameplayStatics::GetPlayerPawn(World,0)) : nullptr;
+    if (!Boat || !Boat->Meridian()) { AddError(TEXT("Traffic test needs Coral Pass")); return false; }
+    auto& City=*Boat->Meridian();
+    auto& Explorer=Boat->Explorer();
+    const FVector A(40.,140.,120.), B(180.,140.,120.);
+    const FVector Lane[]={A,B};
+    const int32 Path=City.Paths.Num();
+    City.Paths.AddDefaulted_GetRef().Build({TEXT("Traffic test"),Lane,UE_ARRAY_COUNT(Lane),6.2,false,false},0.);
+    auto* Mesh=City.MovingMesh(TEXT("Taxi"),NAME_None,false);
+    if (!TestNotNull(TEXT("The traffic test taxi has its normal mesh"),Mesh))
+    {
+        City.Paths.Pop();
+        return false;
+    }
+    ON_SCOPE_EXIT { Mesh->DestroyComponent(); City.Paths.Pop(); Explorer.BoardAtHelm(*Boat); };
+    const TGuardValue<FVector2D> Focus(City.LastWorldFocus,FVector2D(A));
+    const TGuardValue<double> LifeUpdate(City.NextLifeUpdate,DBL_MAX);
+    const TGuardValue<TArray<ASailingMegaIsland::FCar>> Cars(City.Cars,{});
+    auto& Car=City.Cars.Add_GetRef({Mesh,Path,0.,9.,{4.73,1.84,1.49}});
+    const double Nose=Car.Size.X*.5+.32;
+    const auto Place=[&](double Clearance,double Side=0.)
+    {
+        Explorer.Arrive(*Boat,At(A+FVector(Car.Distance+Nose+Clearance,Side,.20)),true);
+    };
+    Explorer.SetFrozen(false);
+    for (int32 I=0;I<250 && Explorer.Incapacitated();++I) Explorer.Advance(*Boat,.02f);
+    const float Health=Explorer.HealthFraction();
+    Place(21.);
+    City.AdvanceLife(*Boat,.02f);
+    TestFalse(TEXT("A pedestrian outside 20 m does not trigger braking"),Car.bPlayerEncounter);
+    Place(19.9);
+    City.AdvanceLife(*Boat,.02f);
+    TestTrue(FString::Printf(TEXT("The taxi yields at 20 m (mode %d, HP %.2f, travelled %.2f m)"),
+        int32(Explorer.Mode()),Explorer.HealthFraction(),Car.Distance),Car.bPlayerEncounter && Car.bYieldToPlayer);
+    const double BrakeStarted=Car.Speed;
+    for (int32 I=0;I<350;++I) City.AdvanceLife(*Boat,.02f);
+    TestTrue(TEXT("The taxi slows to a standstill before the pedestrian"),BrakeStarted>4. && Car.Speed<.2 &&
+        FMath::IsNearlyEqual((Explorer.ShoreFooting()-At(A)).X*.01-Car.Distance-Nose,1.,.15));
+    TestEqual(TEXT("Yielding does not injure the pedestrian"),Explorer.HealthFraction(),Health);
+    Place(1.,4.);
+    for (int32 I=0;I<50;++I) City.AdvanceLife(*Boat,.02f);
+    TestTrue(TEXT("Traffic resumes once the pedestrian clears the lane"),Car.Speed>3.);
+    Place(10.);
+    City.AdvanceLife(*Boat,.02f);
+    TestTrue(TEXT("A sudden entry at 10 m is too late to yield"),Car.bPlayerEncounter && !Car.bYieldToPlayer);
+    for (int32 I=0;I<120 && !Explorer.Incapacitated();++I) City.AdvanceLife(*Boat,.02f);
+    TestTrue(TEXT("Bumper contact knocks the pedestrian down and deals damage"),Explorer.Incapacitated() &&
+        Explorer.HealthFraction()<Health && Explorer.HealthFraction()>0.f);
+    for (int32 I=0;I<195;++I) Explorer.Advance(*Boat,.02f);
+    TestTrue(TEXT("The pedestrian survives a single hit and stands up ashore"),Explorer.Mode()==ESkipperMode::Shore &&
+        !Explorer.Incapacitated());
     return true;
 }
 

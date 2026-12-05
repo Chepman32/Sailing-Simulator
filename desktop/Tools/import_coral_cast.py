@@ -46,7 +46,7 @@ def main():
     dog.set_editor_property('physics_asset',None)
     save(skeleton)
     save(dog)
-    for animation in ('Walk', 'Idle'):
+    for animation in ('Walk', 'Idle', 'Run'):
         import_clip(work/f'Beagle_{animation}.fbx', folder, f'A_Beagle_{animation}', skeleton)
     base = LIB.load_asset(ROOT+'/SK_StreetBase_Skeleton')
     for action in ('Collapse', 'Stand'):

@@ -17,13 +17,37 @@ constexpr float DeckArrival=2.15f, BackOnFeet=3.65f;
 void USailingExplorer::Injure(float Fraction)
 {
     if (Fraction<=0.f || Incapacitated()) return;
-    Health=FMath::Max(0.f, Health-Fraction);
+    RecentDamage=FMath::Min(Health,Fraction);
+    Health-=RecentDamage;
     SinceInjury=0.f;
+}
+
+float USailingExplorer::DamageVignette() const
+{
+    if (RecentDamage<=0.f) return 0.f;
+    const float Impact=FMath::Clamp(RecentDamage*1.9f+(1.f-Health)*.42f,0.f,1.f);
+    const float Duration=FMath::Lerp(.32f,1.35f,Impact);
+    return FMath::Lerp(.08f,.66f,Impact)*(1.f-FMath::SmoothStep(0.f,Duration,SinceInjury));
+}
+
+void USailingExplorer::HitByTraffic(float SpeedMps)
+{
+    if (Incapacitated() || State!=ESkipperMode::Shore) return;
+    Injure(FMath::Clamp(SpeedMps*.05f,.12f,.65f));
+    if (Health<=0.f) return;
+    bTrafficFall=true;
+    State=ESkipperMode::Incapacitated;
+    RecoveryTime=0.f;
+    CollapseEye=GetComponentLocation();
+    CollapsedEye=Feet+FVector(0,0,24.);
+    CollapseView=GetComponentRotation();
+    Velocity=FVector::ZeroVector;
+    ClearInput();
 }
 
 float USailingExplorer::RecoveryFade() const
 {
-    if (State!=ESkipperMode::Incapacitated) return 0.f;
+    if (State!=ESkipperMode::Incapacitated || bTrafficFall) return 0.f;
     return FMath::SmoothStep(.48f,1.03f,RecoveryTime)*(1.f-FMath::SmoothStep(DeckArrival,2.65f,RecoveryTime));
 }
 
@@ -58,6 +82,18 @@ void USailingExplorer::AdvanceRecovery(ASailingYachtPawn& Yacht,float Dt)
         SetWorldLocation(FMath::Lerp(CollapseEye,CollapsedEye,.24*Buckle+.76*Drop));
         SetWorldRotation(FRotator(CollapseView.Pitch-24.*Buckle+39.*Drop,
             CollapseView.Yaw+12.*Drop,CollapseView.Roll-62.*Drop));
+        return;
+    }
+    if (bTrafficFall)
+    {
+        const double Stand=FMath::SmoothStep(double(DeckArrival),double(BackOnFeet),double(RecoveryTime));
+        SetWorldLocation(FMath::Lerp(CollapsedEye,CollapseEye,Stand));
+        SetWorldRotation(FRotator(CollapseView.Pitch+15.*(1.-Stand),Yaw+12.*(1.-Stand),-62.*(1.-Stand)));
+        if (RecoveryTime>=BackOnFeet)
+        {
+            State=ESkipperMode::Shore;
+            bTrafficFall=false;
+        }
         return;
     }
     if (Before<DeckArrival)
@@ -112,13 +148,14 @@ void USailingExplorer::UpdateSkipperBody(const ASailingYachtPawn& Yacht)
         SkipperBody->RegisterComponent();
     }
     SkipperBody->SetVisibility(true);
-    const bool bDeck=State==ESkipperMode::Deck || (bRecovering && RecoveryTime>=DeckArrival);
+    const bool bStandingUp=bRecovering && RecoveryTime>=DeckArrival;
+    const bool bDeck=State==ESkipperMode::Deck || (bStandingUp && !bTrafficFall);
     const FVector FootPosition=bDeck ? Yacht.GetActorTransform().TransformPosition(Feet) :
         bRecovering ? CollapsedEye-FVector(0.,0.,24.) : Feet;
     SkipperBody->SetWorldLocationAndRotation(FootPosition,FRotator(0.,Yaw-90.,0.));
     const double Speed=Velocity.Size2D();
     UAnimSequence* Animation=bGrounded && Speed>24. ? ShadowWalk.Get() : ShadowIdle.Get();
-    if (bRecovering) Animation=(bDeck ? StandAnimation : FallAnimation).Get();
+    if (bRecovering) Animation=(bStandingUp ? StandAnimation : FallAnimation).Get();
     auto* Player=SkipperBody->GetSingleNodeInstance();
     if (Animation && (!Player || Player->GetCurrentAsset()!=Animation))
         SkipperBody->PlayAnimation(Animation,!bRecovering);
@@ -126,7 +163,7 @@ void USailingExplorer::UpdateSkipperBody(const ASailingYachtPawn& Yacht)
     {
         if (bRecovering && Animation)
         {
-            const float Progress=bDeck ? (RecoveryTime-DeckArrival)/(BackOnFeet-DeckArrival) : RecoveryTime/.84f;
+            const float Progress=bStandingUp ? (RecoveryTime-DeckArrival)/(BackOnFeet-DeckArrival) : RecoveryTime/.84f;
             Instance->SetPosition(Animation->GetPlayLength()*FMath::Clamp(Progress,0.f,1.f),false);
             Instance->SetPlaying(false);
         }

@@ -102,7 +102,7 @@ UAudioComponent* USailingMeridianAudio::Voice(USoundBase* Source,FVector Pos,boo
 void USailingMeridianAudio::Event(FName Family,FVector Pos,float Gain)
 {
     const auto* PC=Cast<ASailingPlayerController>(GetWorld()->GetFirstPlayerController());
-    if (!PC || !PC->Sound().Enabled() || (!bListening && !Family.ToString().StartsWith(TEXT("UI_")))) return;
+    if (!PC || !PC->Sound().ReadyToPlay() || (!bListening && !Family.ToString().StartsWith(TEXT("UI_")))) return;
     if (!bReady) { LoadBank();return; }
     if (Family.ToString().StartsWith(TEXT("UI_"))) Mix(PC->Sound());
     const auto* Variations=Variants.Find(Family);
@@ -123,9 +123,11 @@ void USailingMeridianAudio::Event(FName Family,FVector Pos,float Gain)
 bool USailingMeridianAudio::Step(FVector Pos,int32 Surface,float Force)
 {
     if (!Covers(Pos) || Surface<0 || Surface>=6) return false;
-    if (auto* C=Voice(Find(TEXT("MS_Footstep_Surface")),Pos,true,.32f*FMath::Clamp(Force,.2f,1.8f)))
+    if (auto* C=Voice(Find(TEXT("MS_Footstep_Surface")),Pos,true,.16f*FMath::Clamp(Force,.2f,1.8f)))
     {
         C->SetIntParameter(TEXT("SurfaceType"),Surface);
+        C->SetLowPassFilterEnabled(true);
+        C->SetLowPassFilterFrequency(2300.f);
         C->Play();
         return true;
     }
@@ -261,7 +263,7 @@ void USailingMeridianAudio::Advance(ASailingMegaIsland& City,ASailingYachtPawn& 
     FVector Eye,Front,Right;PC->GetAudioListenerPosition(Eye,Front,Right);
     const FVector2D P=LocalXY(Eye);
     const double Range=P.Size();
-    const bool bHear=PC->Sound().Enabled() && Range<1100.;
+    const bool bHear=PC->Sound().ReadyToPlay() && Range<1100.;
     if (!bHear) { if (bListening) Silence(); bListening=false; LastMode=255;return; }
     if (!bReady) { LoadBank(); return; }
     bListening=true;
@@ -365,7 +367,7 @@ void USailingMeridianAudio::Advance(ASailingMegaIsland& City,ASailingYachtPawn& 
         const auto& C=City.Cars[Index];
         const bool bDiesel=C.Size.Z>1.9;
         Engine(FName(TEXT("TrafficEngine"),Index+1),bDiesel ? TEXT("Truck") : TEXT("Sport"),
-            C.Mesh->Bounds.Origin,C.Speed,USailingExplorer::SprintSpeedCmS*.03,.36f);
+            C.Mesh->Bounds.Origin,C.Speed,USailingExplorer::SprintSpeedCmS*.021*C.TypePace,.36f);
     }
     if (City.bLiftingCar && City.OffroadCar) Loop(TEXT("Davit"),TEXT("Veh_DavitWinch_Loop"),City.OffroadCar->GetComponentLocation(),.33f);
     if (City.TradeBoats[0] && City.TradeBoats[0]->IsVisible() && FVector::DistSquared(City.TradeBoats[0]->Bounds.Origin,Eye)<FMath::Square(8500.))
@@ -389,11 +391,9 @@ void USailingMeridianAudio::Advance(ASailingMegaIsland& City,ASailingYachtPawn& 
         if (LastMode!=255) Event(TEXT("Move_WaterEntry"),Explorer.LastWaterEntry().ContactCm,.34f);
         LastEntry=Explorer.LastWaterEntry().Sequence;
     }
-    if (Explorer.Mode()==ESkipperMode::Swim)
-    {
-        BreathIn-=Elapsed;
-        if (Depth>.7 && BreathIn<=0) { Event(TEXT("Gadget_ScubaBubbles"),Eye+Front*12.,.22f);BreathIn=3.75; }
-    }
+    if (Explorer.SwimBreathSequence()!=LastBreath && Explorer.Mode()==ESkipperMode::Swim)
+        Event(TEXT("Gadget_ScubaBubbles"),Eye+Front*12.,.22f);
+    LastBreath=Explorer.SwimBreathSequence();
     LastMode=Mode;
     for (auto I=Loops.CreateIterator();I;++I)
         if (!Wanted.Contains(I.Key())) { if (auto* C=I.Value().Voice.Get()) C->FadeOut(.40f,0.f); I.RemoveCurrent(); }

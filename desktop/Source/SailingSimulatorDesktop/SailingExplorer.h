@@ -51,7 +51,12 @@ public:
     FVector ShoreFooting() const { return Feet; }
     float AirFraction() const { return Air; }
     double SwimSpeedCmS() const { return State==ESkipperMode::Swim ? Velocity.Size() : 0.; }
+    uint32 SwimStrokeSequence() const { return SwimStrokes; }
+    uint32 SwimBreathSequence() const { return SwimBreaths; }
+    float SwimEffort() const { return StrokeEffort; }
+    void HitByTraffic(float SpeedMps);
     float HealthFraction() const { return Health; }
+    float DamageVignette() const;
     bool Incapacitated() const { return State==ESkipperMode::Incapacitated || Health<=0.f; }
     void Injure(float Fraction);
     float RecoveryFade() const;
@@ -156,7 +161,11 @@ private:
     FFootfall Footfall;
     FWaterEntry WaterEntry;
     float BreathTime = 0, RationTime = 0;
+    float StrokePhase=0.f, StrokeEffort=0.f;
+    uint32 SwimStrokes=0, SwimBreaths=0;
+    bool bTrafficFall=false;
     float Health=1.f, SinceInjury=0.f, RecoveryTime=0.f;
+    float RecentDamage=0.f;
     FVector CollapseEye=FVector::ZeroVector, CollapsedEye=FVector::ZeroVector;
     FRotator CollapseView=FRotator::ZeroRotator;
     UPROPERTY() TObjectPtr<class USkeletalMeshComponent> SkipperBody;

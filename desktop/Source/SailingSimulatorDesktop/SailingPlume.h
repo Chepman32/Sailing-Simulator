@@ -14,13 +14,14 @@ class USailingPlume final : public UActorComponent
     GENERATED_BODY()
 public:
     USailingPlume();
-    void Emit(FVector Origin,FVector Velocity,float RadiusCm,float Lifetime,float Density,FLinearColor Color);
+    void Emit(FVector Origin,FVector Velocity,float RadiusCm,float Lifetime,float Density,FLinearColor Color,USceneComponent* Source=nullptr);
     void Advance(float Dt);
 private:
     struct FPuff
     {
         FVector Origin, Velocity;
         float Radius, Lifetime, Density, Age, Seed;
+        TWeakObjectPtr<USceneComponent> Source;
     };
     UPROPERTY() TObjectPtr<UMaterialInterface> Material;
     UPROPERTY() TObjectPtr<UStaticMesh> Sphere;

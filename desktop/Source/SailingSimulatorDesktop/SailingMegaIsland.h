@@ -78,6 +78,7 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FMeridianCharacterCollision;
     friend class FMeridianStreetLifeTest;
+    friend class FMeridianTrafficTest;
     friend class FPirateDiscoveryTest;
 #endif
     friend class USailingMeridianAudio;
@@ -150,6 +151,10 @@ private:
         double Speed;
         FVector Size;
         bool bLoose=false;
+        double TypePace=1.;
+        bool bPlayerEncounter=false;
+        bool bYieldToPlayer=false;
+        double PlayerBrake=0.;
     };
     struct FDistrictProps
     {
@@ -291,6 +296,7 @@ private:
     };
     TArray<FBeagle> Beagles;
     UPROPERTY() TObjectPtr<UAnimSequence> BeagleWalk;
+    UPROPERTY() TObjectPtr<UAnimSequence> BeagleRun;
     UPROPERTY() TObjectPtr<UAnimSequence> BeagleIdle;
     TArray<FCar> Cars;
     TArray<FDistrictProps> DistrictProps;
@@ -303,7 +309,7 @@ private:
     FVector SurveyBase=FVector::ZeroVector, SurveyPosition=FVector::ZeroVector, SurveyVelocity=FVector::ZeroVector;
     double SurveyHeading=0;
     FVector PlayerCarSize=FVector(4.47,1.94,1.33);
-    double CarMaxSpeed=14.5, CarSlope=.76;
+    double CarMaxSpeed=14.5*.7, CarSlope=.76;
     FVector CarPosition = FVector::ZeroVector;
     double CarYaw=0, CarSpeed=0, CityTime=0, NextLifeUpdate=0, NextLightUpdate=0, SaveElapsed=0;
     double NextStreamingUpdate=0;

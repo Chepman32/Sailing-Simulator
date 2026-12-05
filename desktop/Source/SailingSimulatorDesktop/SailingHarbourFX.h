@@ -24,7 +24,7 @@ public:
     void Prepare();
     void Advance(const ASailingYachtPawn& Yacht,const ASailingWeather& Weather,float Seconds);
     void WheelTrail(FVector WorldCm,FVector Heading,double Speed,bool bLoose,float Seconds);
-    void Exhaust(FVector Tailpipe,FVector Heading,double Speed,float Seconds);
+    void Exhaust(USceneComponent& Vehicle,FVector Tailpipe,FVector Heading,double Speed,float Seconds);
     void RotorWash(FVector ContactCm,double ClearanceM,bool bWater,float Seconds);
     int32 VisibleParticles() const { return DrawOrder.Num(); }
     float WeldingPower() const { return ArcPower; }

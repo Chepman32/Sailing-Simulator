@@ -149,6 +149,10 @@ void ASailingPlayerController::BeginPlay()
         GameKeyboard = MakeShared<FSailingGameKeyboard>(this);
         FSlateApplication::Get().RegisterInputPreProcessor(GameKeyboard, 0);
     }
+    float SavedSensitivity=1.f;
+    GConfig->GetFloat(TEXT("Sailing.Controls"),TEXT("MouseSensitivity"),SavedSensitivity,GGameUserSettingsIni);
+    SetMouseSensitivity(SavedSensitivity);
+    bMouseScaleDirty=false;
     UpdatePointerMode();
     Weather = Cast<ASailingWeather>(UGameplayStatics::GetActorOfClass(this, ASailingWeather::StaticClass()));
     int32 SavedQuality=0;
@@ -167,6 +171,7 @@ void ASailingPlayerController::EndPlay(const EEndPlayReason::Type Reason)
     if (SettingsWidget.IsValid() && GetWorld()->GetGameViewport())
         GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(SettingsWidget.ToSharedRef());
     SettingsWidget.Reset();
+    SaveMouseSensitivity();
     Super::EndPlay(Reason);
 }
 
@@ -400,6 +405,7 @@ void ASailingPlayerController::UpdatePointerMode()
         Window->SetWidgetToFocusOnActivate(Focus);
     if (bLook)
     {
+        Viewport->SetMouseCaptureMode(EMouseCaptureMode::CapturePermanently);
         FInputModeGameOnly Mode;
         Mode.SetConsumeCaptureMouseDown(false);
         SetInputMode(Mode);
@@ -414,6 +420,7 @@ void ASailingPlayerController::UpdatePointerMode()
     }
     else
     {
+        Viewport->SetMouseCaptureMode(EMouseCaptureMode::CaptureDuringMouseDown);
         FInputModeGameAndUI Mode;
         Mode.SetHideCursorDuringCapture(false);
         Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
@@ -636,10 +643,27 @@ void ASailingPlayerController::ClosePanel()
     else OpenPanel(ESailingPanel::None);
 }
 
+void ASailingPlayerController::SetMouseSensitivity(float Value)
+{
+    const float Scale=FMath::IsFinite(Value) ? FMath::Clamp(Value,MinMouseSensitivity,MaxMouseSensitivity) : 1.f;
+    if (Scale==MouseScale) return;
+    MouseScale=Scale;
+    bMouseScaleDirty=true;
+}
+
+void ASailingPlayerController::SaveMouseSensitivity()
+{
+    if (!bMouseScaleDirty) return;
+    GConfig->SetFloat(TEXT("Sailing.Controls"),TEXT("MouseSensitivity"),MouseScale,GGameUserSettingsIni);
+    GConfig->Flush(false,GGameUserSettingsIni);
+    bMouseScaleDirty=false;
+}
+
 void ASailingPlayerController::OpenPausePage(ESailingPausePage Page)
 {
     if (Panel != ESailingPanel::Pause || Pause == Page) return;
     if (Pause == ESailingPausePage::Sound) VoyageSound->SavePreferences();
+    if (Pause == ESailingPausePage::Controls) SaveMouseSensitivity();
     Pause = Page;
     OnPausePageChanged.Broadcast(Page);
 }
@@ -656,6 +680,7 @@ void ASailingPlayerController::ResumeFromPause()
 {
     if (Panel != ESailingPanel::Pause) return;
     if (Pause == ESailingPausePage::Sound) VoyageSound->SavePreferences();
+    if (Pause == ESailingPausePage::Controls) SaveMouseSensitivity();
     ClosePanel();
 }
 
@@ -711,8 +736,8 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
     if (Explorer.Away() && Panel == ESailingPanel::None && Params.Event == IE_Axis &&
         (Key == EKeys::MouseX || Key == EKeys::MouseY))
     {
-        Explorer.Look(Key == EKeys::MouseX ? Params.AmountDepressed : 0,
-                      Key == EKeys::MouseY ? Params.AmountDepressed : 0);
+        const float Delta=Params.AmountDepressed*MouseScale;
+        Explorer.Look(Key == EKeys::MouseX ? Delta : 0.f, Key == EKeys::MouseY ? Delta : 0.f);
         return true;
     }
     if (Key == EKeys::LeftMouseButton)
@@ -1138,7 +1163,7 @@ void ASailingPlayerController::MovePointer(FVector2D Position, ASailingYachtPawn
             bTapCandidate = false;
             LastTapTime = -1;
         }
-        Yacht.OrbitView((Position - LastPosition) / Scale);
+        Yacht.OrbitView((Position - LastPosition) * (MouseScale / Scale));
     }
     else if (Drag == EDrag::Throttle)
     {

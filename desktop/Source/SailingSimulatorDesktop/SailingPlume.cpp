@@ -13,7 +13,7 @@ USailingPlume::USailingPlume()
     Sphere=Shape.Object;
 }
 
-void USailingPlume::Emit(FVector Origin,FVector Velocity,float RadiusCm,float Lifetime,float Density,FLinearColor Color)
+void USailingPlume::Emit(FVector Origin,FVector Velocity,float RadiusCm,float Lifetime,float Density,FLinearColor Color,USceneComponent* Source)
 {
     if (!Material || !Sphere) return;
     int32 Slot=Puffs.IndexOfByPredicate([](const FPuff& P){ return P.Age>=P.Lifetime; });
@@ -34,7 +34,9 @@ void USailingPlume::Emit(FVector Origin,FVector Velocity,float RadiusCm,float Li
         Mesh->RegisterComponent();
         Meshes.Add(Mesh);
     }
-    Puffs[Slot]={Origin,Velocity,RadiusCm,Lifetime,Density,0.f,Random.FRandRange(0.f,127.f)};
+    const FTransform Frame=Source ? Source->GetComponentTransform() : FTransform::Identity;
+    Puffs[Slot]={Frame.InverseTransformPositionNoScale(Origin),Frame.InverseTransformVectorNoScale(Velocity),
+        RadiusCm,Lifetime,Density,0.f,Random.FRandRange(0.f,127.f),Source};
     auto& Mesh=*Meshes[Slot];
     Mesh.SetWorldLocation(Origin);
     Mesh.SetWorldScale3D(FVector(RadiusCm/50.));
@@ -54,8 +56,10 @@ void USailingPlume::Advance(float Dt)
         if (Puff.Age>=Puff.Lifetime) continue;
         auto& Mesh=*Meshes[I];
         Puff.Age+=Dt;
-        if (Puff.Age>=Puff.Lifetime)
+        const auto* Source=Puff.Source.Get();
+        if (Puff.Age>=Puff.Lifetime || Puff.Source.IsStale() || (Source && !Source->IsVisible()))
         {
+            Puff.Age=Puff.Lifetime;
             Mesh.SetVisibility(false);
             continue;
         }
@@ -64,7 +68,7 @@ void USailingPlume::Advance(float Dt)
         Puff.Origin+=Puff.Velocity*Dt;
         Puff.Velocity*=FMath::Exp(-.87f*Dt);
         const float Radius=Puff.Radius*Scale;
-        Mesh.SetWorldLocation(Puff.Origin);
+        Mesh.SetWorldLocation(Source ? Source->GetComponentTransform().TransformPositionNoScale(Puff.Origin) : Puff.Origin);
         Mesh.SetWorldScale3D(FVector(Radius/50.));
         Mesh.SetCustomPrimitiveDataFloat(1,Puff.Density*FMath::Square(1.f-Progress));
         Mesh.SetCustomPrimitiveDataFloat(2,Radius);

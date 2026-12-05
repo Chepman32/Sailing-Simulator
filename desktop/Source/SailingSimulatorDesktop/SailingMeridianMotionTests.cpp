@@ -85,6 +85,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianMotionAssets,"Sailing.Meridian.MotionL
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 bool FMeridianMotionAssets::RunTest(const FString&)
 {
+    auto* Beagle=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/MegaIsland/People/Fauna/SK_Beagle"));
+    auto* Gallop=LoadObject<UAnimSequence>(nullptr,TEXT("/Game/MegaIsland/People/Fauna/A_Beagle_Run"));
+    TestTrue(TEXT("The city beagle has a dedicated gallop on its own skeleton"),
+        Beagle && Gallop && Gallop->GetSkeleton()==Beagle->GetSkeleton() && Gallop->GetPlayLength()>.35f);
     int32 Count=0;
     USkeletalMesh* Bodies[StreetPersonCount]={};
     for (int32 Rig=0;Rig<StreetPersonCount;++Rig)
@@ -101,15 +105,25 @@ bool FMeridianMotionAssets::RunTest(const FString&)
             for (int32 Joint : Section.BoneMap) SkinJoints.Add(Joint);
         for (const TCHAR* Name : {TEXT("head"),TEXT("forearm_L"),TEXT("forearm_R"),TEXT("calf_L"),TEXT("calf_R")})
             TestTrue(FString::Printf(TEXT("%s skin follows %s"),StreetPeople[Rig],Name),SkinJoints.Contains(Ref.FindBoneIndex(Name)));
-        for (const TCHAR* Name : {TEXT("foot_L"),TEXT("foot_R")})
+        const auto Joint=[&](FName Name)
         {
             int32 Index=Ref.FindBoneIndex(Name);
-            if (Index==INDEX_NONE) { AddError(TEXT("Missing resident ankle"));return false; }
-            FTransform Ankle=Ref.GetRefBonePose()[Index];
-            while ((Index=Ref.GetParentIndex(Index))!=INDEX_NONE) Ankle*=Ref.GetRefBonePose()[Index];
-            const double Height=Ankle.GetTranslation().Z-Body->GetBounds().GetBox().Min.Z;
-            TestTrue(FString::Printf(TEXT("%s ankle %s is aligned with the mesh sole (%.1f cm)"),StreetPeople[Rig],Name,Height),
+            if (Index==INDEX_NONE) { AddError(TEXT("Missing resident joint ")+Name.ToString()); return FVector::ZeroVector; }
+            FTransform Pose=Ref.GetRefBonePose()[Index];
+            while ((Index=Ref.GetParentIndex(Index))!=INDEX_NONE) Pose*=Ref.GetRefBonePose()[Index];
+            return Pose.GetTranslation();
+        };
+        for (const TCHAR* Side : {TEXT("L"),TEXT("R")})
+        {
+            const auto Name=[Side](const TCHAR* Base) { return FName(*FString::Printf(TEXT("%s_%s"),Base,Side)); };
+            const FVector Ankle=Joint(Name(TEXT("foot")));
+            const double Height=Ankle.Z-Body->GetBounds().GetBox().Min.Z;
+            TestTrue(FString::Printf(TEXT("%s ankle %s is aligned with the mesh sole (%.1f cm)"),StreetPeople[Rig],Side,Height),
                 FMath::IsWithin(Height,0.,23.));
+            const double UpperArm=FVector::Dist(Joint(Name(TEXT("upperarm"))),Joint(Name(TEXT("forearm"))));
+            const double Shin=FVector::Dist(Joint(Name(TEXT("calf"))),Ankle);
+            TestTrue(FString::Printf(TEXT("%s limb %s has valid elbow and knee spacing (%.1f / %.1f cm)"),
+                StreetPeople[Rig],Side,UpperArm,Shin),FMath::IsWithin(UpperArm,12.,51.) && FMath::IsWithin(Shin,21.,62.));
         }
     }
     for (int32 Action=0;Action<PerformanceCount;++Action)

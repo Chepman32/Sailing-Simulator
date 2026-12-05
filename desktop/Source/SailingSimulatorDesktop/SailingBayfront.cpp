@@ -172,7 +172,6 @@ void ASailingMegaIsland::BuildBayfront()
             Model(TEXT("Coastal_CoconutPalm"),FVector(Palm,BayGrade(Palm)-.15),{H*.83,H*.88,H},Garden.FRandRange(0.,360.),false,230000);
             const FVector2D Lamp=A+Land*(BoardwalkWidth*.5-.32);
             Model(TEXT("StreetLamp"),FVector(Lamp,DeckZ+.14),{1.05,1.10,4.35},Yaw+90.,false,145000);
-            Box(TEXT("LightWarm"),FVector(Lamp,DeckZ+4.34),{.52,.45,.17},false,Yaw,220000);
             AddStreetLight(FVector(Lamp,DeckZ+4.08),FLinearColor(1.,.69,.42),1320.f);
             if (I%4==0) Model(TEXT("Bench"),FVector((A+B)*.5+Land*(BoardwalkWidth*.5-.85),DeckZ+.14),{2.1,.65,.91},Yaw,false,30000);
         }

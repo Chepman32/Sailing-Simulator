@@ -20,7 +20,7 @@ enum class EMeridianService : uint8;
 
 enum class ESailingPanel : uint8 { None, Controls, Pause, Chart, Gear, World, Meridian };
 using ESailingGear = Sailing::Cargo::EItem;
-enum class ESailingPausePage : uint8 { Menu, Graphics, Sound, Music, Language, Exit, Preview };
+enum class ESailingPausePage : uint8 { Menu, Graphics, Sound, Music, Language, Exit, Controls, Preview };
 DECLARE_MULTICAST_DELEGATE_OneParam(FSailingPausePageChanged, ESailingPausePage);
 enum class EWorldSetting : uint8 { Lighting, Weather, Audio, Graphics, Camera, Shading };
 
@@ -49,6 +49,10 @@ public:
     FSailingPausePageChanged OnPausePageChanged;
     void OpenPausePage(ESailingPausePage Page);
     void BackFromPause();
+    static constexpr float MinMouseSensitivity=.25f, MaxMouseSensitivity=2.5f;
+    float MouseSensitivity() const { return MouseScale; }
+    void SetMouseSensitivity(float Value);
+    void SaveMouseSensitivity();
     void ResumeFromPause();
     int32 QualityIndex() const { return GraphicsChoice; }
     void ToggleInventory();
@@ -110,6 +114,8 @@ private:
     bool bGearCinematic = false;
     ESailingPanel WorldReturn = ESailingPanel::None;
     int32 GraphicsChoice = 0;
+    float MouseScale = 1.f;
+    bool bMouseScaleDirty = false;
     void ToggleSkipper(ASailingYachtPawn& Yacht);
     void Signal(ASailingYachtPawn& Yacht, FKey Key);
     void EndSignalView(ASailingYachtPawn& Yacht);

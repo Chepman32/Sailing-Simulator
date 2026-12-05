@@ -18,6 +18,7 @@
 #include "SailingMusicLibrary.h"
 #include "SailingPlayerController.h"
 #include "SailingTrial.h"
+#include "SailingViewportClient.h"
 #include "SailingWeather.h"
 
 namespace
@@ -137,7 +138,7 @@ void USailingVoyageSound::UpdateVoiceVolumes()
 {
     const float World = Volume(ESailingAudioBus::World), Engine = Volume(ESailingAudioBus::Engine);
     const float Music = Volume(ESailingAudioBus::Music);
-    if (GetWorld()) if (auto Device=GetWorld()->GetAudioDevice()) Device->SetTransientPrimaryVolume(bEnabled ? Volume(ESailingAudioBus::Master) : 0.f);
+    if (GetWorld()) if (auto Device=GetWorld()->GetAudioDevice()) Device->SetTransientPrimaryVolume(ReadyToPlay() ? Volume(ESailingAudioBus::Master) : 0.f);
     if (Horn) Horn->SetVolumeMultiplier(.50f * World);
     if (Bell) Bell->SetVolumeMultiplier(.68f * World);
     if (Whale) Whale->SetVolumeMultiplier(WhaleImpactVolume());
@@ -211,21 +212,36 @@ void USailingVoyageSound::StartSpeaker()
     NextSpeakerStart = FPlatformTime::Seconds() + .5;
 }
 
+void USailingVoyageSound::StartPlayback()
+{
+    const auto* Viewport=Cast<USailingViewportClient>(GetWorld()->GetGameViewport());
+    if (Viewport && Viewport->IsStartupLoading()) return;
+    bPlaybackStarted=true;
+    const auto* Player=Cast<APlayerController>(GetOwner());
+    if (const auto* Yacht=Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr)
+    {
+        LastFootfall=Yacht->Explorer().LastFootfall().Sequence;
+        LastSwimStroke=Yacht->Explorer().SwimStrokeSequence();
+    }
+    StartSpeaker();
+    UpdateVoiceVolumes();
+    ApplyStation();
+}
+
 void USailingVoyageSound::SetEnabled(bool bEnable)
 {
     if (bEnabled == bEnable) return;
     bEnabled = bEnable;
-    if (GetWorld()) if (auto Device=GetWorld()->GetAudioDevice()) Device->SetTransientPrimaryVolume(bEnabled ? Volume(ESailingAudioBus::Master) : 0.f);
     SetComponentTickEnabled(bEnable);
-    ApplyStation();
     if (bEnabled)
     {
-        const auto* Player = Cast<APlayerController>(GetOwner());
-        if (const auto* Yacht = Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr)
-            LastFootfall = Yacht->Explorer().LastFootfall().Sequence;
-        StartSpeaker();
+        StartPlayback();
+        return;
     }
-    else if (Speaker)
+    bPlaybackStarted=false;
+    UpdateVoiceVolumes();
+    ApplyStation();
+    if (Speaker)
     {
         Speaker->Stop();
         Diesel->Stop();
@@ -293,10 +309,10 @@ void USailingVoyageSound::ApplyStation()
     if (LocalMusic)
     {
         if (IsLocalStation() && LocalMusic->CurrentTrack() == INDEX_NONE) LocalMusic->Select(0);
-        LocalMusic->SetActive(bEnabled && IsLocalStation());
+        LocalMusic->SetActive(ReadyToPlay() && IsLocalStation());
     }
 #endif
-    if (!bEnabled || Selected < 0 || Selected >= UE_ARRAY_COUNT(Channels)) return;
+    if (!ReadyToPlay() || Selected < 0 || Selected >= UE_ARRAY_COUNT(Channels)) return;
     if (!Media)
     {
         Media = NewObject<UMediaPlayer>(this);
@@ -357,7 +373,7 @@ FString USailingVoyageSound::StationLabel() const
 
 void USailingVoyageSound::Cue(ESailingCue Kind)
 {
-    if (!bEnabled) return;
+    if (!ReadyToPlay()) return;
     if (Kind == ESailingCue::Horn)
         Horn->Play();
     else if (Kind == ESailingCue::Bell)
@@ -503,7 +519,9 @@ void USailingVoyageSound::PlayFootstep(EFootstepSample Sample, float Gain, float
     if (Voice->IsPlaying()) Voice->Stop();
     Pitch *= FootstepRandom.FRandRange(.92f, 1.08f);
     Playback = {};
-    Playback.Gain = Gain * FootstepRandom.FRandRange(.86f, 1.14f);
+    const bool bSwimming=Sample==EFootstepSample::Swim;
+    Playback.Gain = Gain * (bSwimming ? 1.f : .5f) * FootstepRandom.FRandRange(.86f, 1.14f);
+    if (!bSwimming && Sample!=EFootstepSample::Water) LowPass=FMath::Min(LowPass,2300.f);
     if (MaxSeconds > 0.f && MaxSeconds < Clip->GetDuration() / Pitch)
     {
         Playback.FadeSeconds = MaxSeconds * .1f;
@@ -533,20 +551,15 @@ void USailingVoyageSound::UpdateFootsteps(const ASailingYachtPawn& Yacht, float 
         }
     }
     const auto& Explorer = Yacht.Explorer();
-    const double SwimSpeed=Explorer.SwimSpeedCmS();
-    if (SwimSpeed>24.)
+    const uint32 Stroke=Explorer.SwimStrokeSequence();
+    if (LastSwimStroke!=Stroke && Explorer.Mode()==ESkipperMode::Swim)
     {
-        TimeToStroke-=DeltaTime;
-        if (TimeToStroke<=0.f)
-        {
-            const float Effort=FMath::SmoothStep(24.,340.,SwimSpeed);
-            const float Depth=FMath::SmoothStep(.05f,1.20f,Explorer.DepthM());
-            PlayFootstep(EFootstepSample::Swim,FMath::Lerp(.27f,.48f,Effort),.96f+.12f*Effort,
-                FMath::Lerp(13500.f,1350.f,Depth),0.f,.64f);
-            TimeToStroke=FMath::Lerp(.93f,.54f,Effort);
-        }
+        const float Effort=Explorer.SwimEffort();
+        const float Depth=FMath::SmoothStep(.03f,1.2f,Explorer.DepthM());
+        PlayFootstep(EFootstepSample::Swim,FMath::Lerp(.30f,.47f,Effort),.97f+.11f*Effort,
+            FMath::Lerp(8800.f,1050.f,Depth),0.f,.51f);
     }
-    else TimeToStroke=0.f;
+    LastSwimStroke=Stroke;
     const auto& Step = Explorer.LastFootfall();
     if (Step.Sequence == LastFootfall) return;
     LastFootfall = Step.Sequence;
@@ -684,6 +697,7 @@ void USailingVoyageSound::UpdateAircraft(const ASailingPlayerController& Player,
 void USailingVoyageSound::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTick)
 {
     Super::TickComponent(DeltaTime, TickType, ThisTick);
+    if (bEnabled && !bPlaybackStarted) StartPlayback();
 #if PLATFORM_MAC
     if (LocalMusic) LocalMusic->Tick();
 #endif
@@ -694,7 +708,7 @@ void USailingVoyageSound::TickComponent(float DeltaTime, ELevelTick TickType, FA
 
 void USailingVoyageSound::Update(const ASailingPlayerController& Player, const ASailingYachtPawn& Yacht, float DeltaTime)
 {
-    if (!bEnabled) return;
+    if (!ReadyToPlay()) return;
     if (!Speaker->IsPlaying() && FPlatformTime::Seconds() >= NextSpeakerStart)
     {
         Speaker->Play();

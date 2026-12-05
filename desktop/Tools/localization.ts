@@ -51,7 +51,7 @@ function shared(code: LanguageCode, desktop: Readonly<Record<string, string>>) {
   const close = desktop.Close ?? voyage.close;
   const shortcut = (label: string, key: string) => `${label}  ·  ${key}`;
   return {
-    "Preparing the tropical sea": ui.loadingTitle,
+    Loading: ui.loading,
     Language: ui.language,
     "System language": systemLanguage,
     Exit: exit,
@@ -221,6 +221,7 @@ const desktopRussian: Record<string, string> = {
   "E   Collect seabed crab": "E   Подобрать донного краба",
   "W   Gas     S   Brake / reverse     A / D   Steer": "W   Газ     S   Тормоз / назад     A / D   Руль",
   "E   Dismount     T   Back to helm     Q   Map     R   Recenter": "E   Сойти     T   К штурвалу     Q   Карта     R   Центр",
+  "Mouse sensitivity": "Чувствительность мыши",
   "C / Ctrl   Dive     Space   Rise     T   Back to helm     H   Controls": "C / Ctrl   Нырнуть     Space   Всплыть     T   К штурвалу     H   Клавиши",
   "T   Back to helm     Q   Map     ,   World     H   Controls": "T   К штурвалу     Q   Карта     ,   Мир     H   Клавиши",
   "W / S   or   ↑ / ↓": "W / S   или   ↑ / ↓",

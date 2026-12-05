@@ -110,6 +110,39 @@ FITTED = {
 }
 
 
+# Hinge positions measured in metres from the prepared, weighted meshes.
+COLLAPSED_LIMBS = {
+    'Plaid': {'upperarm':(.183,.063,1.458), 'forearm':(.423,.083,1.318),
+              'thigh':(.085,.016,.928), 'calf':(.083,.019,.535), 'toe':(.080,-.108,.033)},
+    'Leather': {'upperarm':(.145,.045,1.408), 'forearm':(.362,.057,1.278),
+                'thigh':(.079,.020,.948), 'calf':(.079,.023,.568), 'toe':(.074,-.070,.035)},
+}
+
+
+def restore_limb_joints(role, points):
+    for side, sign in (('L', 1.), ('R', -1.)):
+        for bone, (x, y, z) in COLLAPSED_LIMBS.get(role, {}).items():
+            name = f'{bone}_{side}'
+            if points[name].z < .01:
+                points[name] = Vector((sign*x, y, z))
+
+
+def repair_prepared(role, source, output):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    load_source(source/(role+'.fbx'))
+    old = next(obj for obj in bpy.context.scene.objects if obj.type == 'ARMATURE')
+    objects = [obj for obj in bpy.context.scene.objects if obj.type == 'MESH']
+    points = {bone.name:old.matrix_world@bone.head_local for bone in old.data.bones}
+    restore_limb_joints(role, points)
+    freeze(objects, Matrix.Identity(4))
+    bpy.data.objects.remove(old, do_unlink=True)
+    rig = create_rig(role, points)
+    for obj in objects:
+        obj.parent = rig
+        obj.modifiers.new('Deform', 'ARMATURE').object = rig
+    export_rig(objects, rig, output/(role+'.fbx'))
+
+
 def load_source(path):
     if path.suffix=='.blend':
         bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False, use_scripts=False)
@@ -199,6 +232,7 @@ def fitted_joints(role, objects, matrix):
         while nearest and nearest.name not in reverse:
             nearest=nearest.parent
         remap[bone.name]=reverse[nearest.name] if nearest else 'hips'
+    restore_limb_joints(role, points)
     return points, remap
 
 
@@ -486,11 +520,7 @@ def prepare(role, source_folder, output):
     # duplicate the same texture when opaque and masked sections share an atlas.
     for material in body.data.materials:
         material.use_nodes=False
-    select([body,rig])
-    bpy.context.scene.unit_settings.system='METRIC'
-    bpy.ops.export_scene.fbx(filepath=str(output/f'{role}.fbx'),use_selection=True,object_types={'MESH','ARMATURE'},
-        axis_forward='-Y',axis_up='Z',apply_unit_scale=True,mesh_smooth_type='FACE',
-        use_tspace=True,add_leaf_bones=False,bake_anim=False)
+    export_rig([body], rig, output/f'{role}.fbx')
     body.data.calc_loop_triangles()
     finish.update(height_m=height,triangles=len(body.data.loop_triangles),parents=PARENTS)
     if role in LOCOMOTION_ONLY:
@@ -499,9 +529,17 @@ def prepare(role, source_folder, output):
     return finish
 
 
+def export_rig(objects, rig, destination):
+    select([*objects,rig])
+    bpy.context.scene.unit_settings.system='METRIC'
+    bpy.ops.export_scene.fbx(filepath=str(destination),use_selection=True,object_types={'MESH','ARMATURE'},
+        axis_forward='-Y',axis_up='Z',apply_unit_scale=True,mesh_smooth_type='FACE',
+        use_tspace=True,add_leaf_bones=False,bake_anim=False)
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source',type=Path,default=Path.home()/'Downloads')
+    parser.add_argument('--repair-prepared',action='store_true',help='Repair collapsed joints in prepared Plaid/Leather FBX meshes')
     parser.add_argument('--output',type=Path,default=SOURCE)
     parser.add_argument('roles',nargs='*',metavar='ROLE',help='Subset of '+', '.join(CATALOG))
     args=parser.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])
@@ -511,6 +549,12 @@ if __name__=='__main__':
     args.output.mkdir(parents=True,exist_ok=True)
     manifest_path=args.output/'meshes.json'
     manifest=json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
+    if args.repair_prepared:
+        if not args.roles or any(name not in COLLAPSED_LIMBS for name in args.roles):
+            parser.error('--repair-prepared requires Plaid or Leather')
+        for name in args.roles:
+            repair_prepared(name,args.source,args.output)
+        sys.exit(0)
     for name in args.roles or CATALOG:
         manifest[name]=prepare(name,args.source,args.output)
         manifest_path.write_text(json.dumps(manifest,indent=2)+'\n')

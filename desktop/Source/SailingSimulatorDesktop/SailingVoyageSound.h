@@ -45,6 +45,7 @@ public:
     void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTick) override;
     void EndPlay(const EEndPlayReason::Type Reason) override;
     bool Enabled() const { return bEnabled; }
+    bool ReadyToPlay() const { return bEnabled && bPlaybackStarted; }
     bool EngineAudible() const { return bEngineAudible; }
     void ToggleEngineAudio() { bEngineAudible = !bEngineAudible; }
     int Station() const { return Selected; }
@@ -69,6 +70,7 @@ private:
     };
     static constexpr int32 FootstepVoiceCount = 6;
 
+    void StartPlayback();
     void StartSpeaker();
     void Update(const ASailingPlayerController& Player, const ASailingYachtPawn& Yacht, float DeltaTime);
     void UpdateUnderwater(const ASailingYachtPawn& Yacht, float Depth, float DeltaTime);
@@ -130,7 +132,8 @@ private:
     FFootstepPlayback FootstepPlayback[FootstepVoiceCount];
     uint32 NoiseSeed = 134597;
     uint32 LastFootfall = 0;
-    float TimeToStroke = 0.f;
+    uint32 LastSwimStroke=0;
     bool bEnabled = false, bExhausted = false, bStreamStarted = false, bEngineAudible = true;
+    bool bPlaybackStarted = false;
     bool bUnderwater = false;
 };

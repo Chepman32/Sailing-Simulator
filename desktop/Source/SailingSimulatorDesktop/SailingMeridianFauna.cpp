@@ -15,9 +15,10 @@ void ASailingMegaIsland::BuildFauna()
 {
     auto* Mesh=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/MegaIsland/People/Fauna/SK_Beagle"));
     BeagleWalk=LoadObject<UAnimSequence>(nullptr,TEXT("/Game/MegaIsland/People/Fauna/A_Beagle_Walk"));
+    BeagleRun=LoadObject<UAnimSequence>(nullptr,TEXT("/Game/MegaIsland/People/Fauna/A_Beagle_Run"));
     BeagleIdle=LoadObject<UAnimSequence>(nullptr,TEXT("/Game/MegaIsland/People/Fauna/A_Beagle_Idle"));
     if (!Mesh || !BeagleWalk || !BeagleIdle) return;
-    for (FVector2D Centre : {FVector2D(-178.,-109.),FVector2D(212.,69.),FVector2D(-272.,-93.)})
+    for (FVector2D Centre : {FVector2D(-178.,-109.),FVector2D(212.,69.),FVector2D(-272.,-93.),FVector2D(118.,-167.)})
     {
         auto& Dog=Beagles.AddDefaulted_GetRef();
         Dog.Centre=Centre;
@@ -59,26 +60,35 @@ void ASailingMegaIsland::AdvanceFauna(const ASailingYachtPawn& Yacht,float Dt)
             continue;
         }
         const FVector2D Heading(-5.2*FMath::Sin(Dog.Phase),3.4*FMath::Cos(Dog.Phase));
-        const FVector Feet=At(Place,Z+.035);
-        bool bWalk=FMath::Fmod(CityTime+Dog.Centre.X*.04+30.,13.)>2.6;
-        const FVector Ahead=Feet+FVector(Heading.GetSafeNormal()*64.,28.);
+        FVector Feet=At(Place,Z+.035);
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(MeridianFauna),true);
+        Query.AddIgnoredComponent(Dog.Body);
+        const FCollisionObjectQueryParams Static(ECC_WorldStatic);
+        FHitResult Ground;
+        if (GetWorld()->LineTraceSingleByObjectType(Ground,Feet+FVector(0,0,50.),Feet-FVector(0,0,35.),Static,Query) &&
+            Ground.ImpactNormal.Z>.65)
+            Feet.Z=Ground.ImpactPoint.Z+2.;
+        const double Cycle=FMath::Fmod(CityTime+Dog.Centre.X*.04+40.,23.);
+        bool bMove=Cycle>4.;
+        const bool bRun=BeagleRun && Cycle>13. && Cycle<18.;
+        const double Speed=bRun ? 2.5 : .91;
+        const FVector Ahead=Feet+FVector(Heading.GetSafeNormal()*(45.+Speed*22.),28.);
         if (Yacht.Explorer().Mode()==ESkipperMode::Shore &&
-            FVector::DistSquared(Ahead,Yacht.Explorer().ShoreFooting())<FMath::Square(80.)) bWalk=false;
-        if (bWalk)
-            bWalk=!Residents.ContainsByPredicate([&](const FResident& R)
+            FVector::DistSquared(Ahead,Yacht.Explorer().ShoreFooting())<FMath::Square(80.)) bMove=false;
+        if (bMove)
+            bMove=!Residents.ContainsByPredicate([&](const FResident& R)
             {
                 return R.Agent!=INDEX_NONE && FVector::DistSquared(Ahead,At(Walkers[R.Agent].Position))<FMath::Square(82.);
             });
-        if (bWalk)
+        if (bMove)
         {
-            const FCollisionQueryParams Query(SCENE_QUERY_STAT(MeridianFauna),true,this);
-            bWalk=!GetWorld()->SweepTestByObjectType(Feet+FVector(0.,0.,31.),Ahead,FQuat::Identity,
-                FCollisionObjectQueryParams(ECC_WorldStatic),FCollisionShape::MakeSphere(25.),Query);
+            bMove=!GetWorld()->SweepTestByObjectType(Feet+FVector(0.,0.,31.),Ahead,FQuat::Identity,
+                Static,FCollisionShape::MakeSphere(21.),Query);
         }
-        if (bWalk) Dog.Phase=FMath::Fmod(Dog.Phase+Dt*.91/Heading.Size(),UE_DOUBLE_TWO_PI);
+        if (bMove) Dog.Phase=FMath::Fmod(Dog.Phase+Dt*Speed/Heading.Size(),UE_DOUBLE_TWO_PI);
         Dog.Mesh->SetWorldLocationAndRotation(Feet+FVector(0.,0.,Dog.FootOffset),
             FRotator(0.,FVector(Heading,0.).Rotation().Yaw-90.,0.));
-        auto* Animation=(bWalk ? BeagleWalk : BeagleIdle).Get();
+        auto* Animation=(bMove ? (bRun ? BeagleRun : BeagleWalk) : BeagleIdle).Get();
         auto* Player=Dog.Mesh->GetSingleNodeInstance();
         if (!Player || Player->GetCurrentAsset()!=Animation) Dog.Mesh->PlayAnimation(Animation,true);
         if (!Dog.Mesh->IsVisible())

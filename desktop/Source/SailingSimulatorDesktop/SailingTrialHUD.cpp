@@ -56,6 +56,41 @@ struct FHelmPainter
             Loc::Font(Bold ? TEXT("Bold") : TEXT("Regular"), Size), Color, MaxWidth);
     }
 };
+
+void DrawDamageVignette(UCanvas& Canvas, FVector2D Size, float Opacity)
+{
+    if (Opacity<=0.f) return;
+    constexpr int32 Segments=24;
+    const FVector2D Center=Size*.5;
+    const auto Point=[Center](int32 Segment,double Radius)
+    {
+        const double Angle=UE_DOUBLE_TWO_PI*Segment/Segments;
+        const FVector2D Direction(FMath::Cos(Angle),FMath::Sin(Angle));
+        return Center*(FVector2D(1.,1.)+Direction*FMath::Lerp(.64,1./Direction.GetAbsMax(),Radius));
+    };
+    const FLinearColor Edge(.72f,.011f,.024f,Opacity), Clear=Edge.CopyWithNewOpacity(0.f);
+    const FLinearColor Mid=Edge.CopyWithNewOpacity(Opacity*.32f);
+    const auto Triangle=[](FVector2D A,FVector2D B,FVector2D C,FLinearColor Start,FLinearColor End,bool bTwoOuter)
+    {
+        FCanvasUVTri Tri{};
+        Tri.V0_Pos=A; Tri.V1_Pos=B; Tri.V2_Pos=C;
+        Tri.V0_Color=Start; Tri.V1_Color=bTwoOuter ? End : Start; Tri.V2_Color=End;
+        return Tri;
+    };
+    TArray<FCanvasUVTri> Gradient;
+    Gradient.Reserve(Segments*4);
+    for (int32 I=0; I<Segments; ++I)
+    {
+        const FVector2D A=Point(I,0.), B=Point(I+1,0.);
+        const FVector2D C=Point(I,.62), D=Point(I+1,.62);
+        const FVector2D E=Point(I,1.), F=Point(I+1,1.);
+        Gradient.Add(Triangle(A,B,D,Clear,Mid,false));
+        Gradient.Add(Triangle(A,D,C,Clear,Mid,true));
+        Gradient.Add(Triangle(C,D,F,Mid,Edge,false));
+        Gradient.Add(Triangle(C,F,E,Mid,Edge,true));
+    }
+    Canvas.K2_DrawTriangle(nullptr,MoveTemp(Gradient));
+}
 }
 
 ASailingTrialHUD::ASailingTrialHUD()
@@ -113,6 +148,7 @@ void ASailingTrialHUD::DrawHUD()
 
     const ESailingPanel Open = Player->GetPanel();
     const USailingExplorer& Explorer = Yacht->Explorer();
+    DrawDamageVignette(*Canvas,{ScreenWidth,ScreenHeight},Explorer.DamageVignette());
     const auto* City=Yacht->Meridian();
     if (Open==ESailingPanel::Meridian && City)
     {
@@ -178,14 +214,23 @@ void ASailingTrialHUD::DrawHUD()
     const FString Notice = Player->NoticeText();
     if (const float Fade=Explorer.RecoveryFade(); Fade>0.f)
         DrawRect(FLinearColor(0.f,0.f,0.f,Fade),0.,0.,ScreenWidth,ScreenHeight);
-    const float Health=Explorer.HealthFraction(), HealthX=ScreenWidth-174.f, HealthY=Explorer.Away() ? 16.f : 52.f;
-    Paint.Box(ETile::Card,HealthX,HealthY,158,36,8);
+    constexpr float BarWidth=78.f*1.75f, VitalsWidth=BarWidth+96.f;
+    const float HealthX=ScreenWidth-VitalsWidth-16.f, HealthY=Explorer.Away() ? 16.f : 52.f;
+    Paint.Box(ETile::Card,HealthX,HealthY,VitalsWidth,55,8);
     const FLinearColor HealthTint=FLinearColor(.90f,.31f,.24f);
     DrawRect(HealthTint,HealthX+12,HealthY+15,10,2);
     DrawRect(HealthTint,HealthX+16,HealthY+11,2,10);
-    DrawRect(FLinearColor(.15f,.19f,.20f),HealthX+30,HealthY+13,78,6);
-    DrawRect(HealthTint,HealthX+30,HealthY+13,78*Health,6);
-    Paint.Label(FString::Printf(TEXT("%d%%"),FMath::RoundToInt(Health*100)),HealthX+116,HealthY+8,12,Muted,true,34);
+    const auto Vital=[&](float Y,float Amount,FLinearColor Tint)
+    {
+        DrawRect(FLinearColor(.15f,.19f,.20f),HealthX+50,Y+5,BarWidth,6);
+        DrawRect(Tint,HealthX+50,Y+5,BarWidth*Amount,6);
+        Paint.Label(FString::Printf(TEXT("%d%%"),FMath::RoundToInt(Amount*100)),
+            HealthX+58+BarWidth,Y,12,Muted,true,34);
+    };
+    Vital(HealthY+8,Explorer.HealthFraction(),HealthTint);
+    const FLinearColor AirTint(.35f,.78f,.96f);
+    Paint.Label(TEXT("Air"),HealthX+12,HealthY+30,10,AirTint,true,34);
+    Vital(HealthY+28,Explorer.AirFraction(),AirTint);
     if (Explorer.Incapacitated()) return;
     if (!Notice.IsEmpty())
     {
@@ -227,46 +272,17 @@ void ASailingTrialHUD::DrawHUD()
         if (City && (Explorer.Mode()==ESkipperMode::Shore || Explorer.Mode()==ESkipperMode::RoadCar ||
                      Explorer.Mode()==ESkipperMode::SurveyCraft) &&
             Sailing::Meridian::LocalXY(Yacht->WorldFocus()).SizeSquared()<FMath::Square(880.))
-            FSailingChart::DrawMeridianInset(*this,*Canvas,{ScreenWidth-170.,ScreenHeight-170.},*Yacht);
-        const TCHAR* Mode = TEXT("On deck");
-        switch (Explorer.Mode())
-        {
-        case ESkipperMode::Leap:
-            Mode = TEXT("Over the side");
-            break;
-        case ESkipperMode::Swim:
-            Mode = Explorer.DepthM() > .5f ? TEXT("Diving") : TEXT("Swimming");
-            break;
-        case ESkipperMode::Shore:
-            Mode = TEXT("Ashore");
-            break;
-        case ESkipperMode::Gangway:
-            Mode = TEXT("On the gangway");
-            break;
-        case ESkipperMode::PierLadder:
-            Mode = TEXT("On the pier ladder");
-            break;
-        case ESkipperMode::PierMantle:
-            Mode = TEXT("Climbing onto the pier");
-            break;
-        case ESkipperMode::RoadCar:
-            Mode = TEXT("Driving");
-            break;
-        case ESkipperMode::SurveyCraft:
-            Mode = City && City->SubmergedCraft() ? TEXT("Research submersible") : TEXT("Survey drone");
-            break;
-        default:
-            break;
-        }
-        Paint.Box(ETile::Card, 16, 16, 228, 78);
-        Paint.Label(Mode, 28, 22, 18, FLinearColor::White, true);
+            FSailingChart::DrawMeridianInset(*this,*Canvas,{16.,ScreenHeight-221.},*Yacht);
         if (City && Explorer.Mode()==ESkipperMode::RoadCar)
-            Paint.Label(Loc::Format(TEXT("{0} km/h"),{FMath::RoundToInt(City->RoadSpeedKph())}),28,53,24,Accent,true);
+        {
+            Paint.Box(ETile::Card,16,16,134,42);
+            Paint.Label(Loc::Format(TEXT("{0} km/h"),{FMath::RoundToInt(City->RoadSpeedKph())}),28,22,22,Accent,true);
+        }
         else if (Explorer.Mode()==ESkipperMode::SurveyCraft)
-            Paint.Label(Loc::Format(TEXT("{0} m"),{FMath::RoundToInt(Explorer.GetComponentLocation().Z*.01)}),28,53,22,Accent,true);
-        else Paint.Label(Loc::Format(TEXT("{0} {1} m   ·   {2} {3}%"),
-            {Loc::String(TEXT("Depth")), FString::Printf(TEXT("%.1f"), Explorer.DepthM()),
-                Loc::String(TEXT("Air")), FMath::RoundToInt(Explorer.AirFraction() * 100)}),28,60,13,Muted,false,204);
+        {
+            Paint.Box(ETile::Card,16,16,134,42);
+            Paint.Label(Loc::Format(TEXT("{0} m"),{FMath::RoundToInt(Explorer.GetComponentLocation().Z*.01)}),28,22,22,Accent,true);
+        }
         Paint.Box(ETile::Card, 16, ScreenHeight - 55, 388, 39);
         const TCHAR* Actions = Explorer.Mode()==ESkipperMode::SurveyCraft ? TEXT("WASD   Pilot     Space / C   Elevation     Q   Chart") : Explorer.Mode()==ESkipperMode::RoadCar ? TEXT("WASD   Drive     E   Leave car     T   Back to helm") : Explorer.Mode() == ESkipperMode::Swim
             ? TEXT("C / Ctrl   Dive     Space   Rise     T   Back to helm     H   Controls")

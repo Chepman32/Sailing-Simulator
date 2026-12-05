@@ -227,7 +227,7 @@ bool ASailingMegaIsland::ExplorerAction(ASailingYachtPawn& Yacht, USailingWallet
         CarPosition=Economy->State.CarLandingCm;
         CarYaw=Economy->State.LandedYaw;
         PlayerCarSize={4.58,1.99,2.01};
-        CarMaxSpeed=13.; CarSlope=.55;
+        CarMaxSpeed=13.*.7; CarSlope=.55;
         CarSpeed=0; RoadCheckpoint=INDEX_NONE; bDriving=true;
         Explorer.DriveView(CarPosition,CarYaw);
         return true;

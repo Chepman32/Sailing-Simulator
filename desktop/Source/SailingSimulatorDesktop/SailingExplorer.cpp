@@ -209,6 +209,7 @@ void USailingExplorer::Return()
     if (auto* Ski = Ride.Get()) Ski->SetRidden(false);
     Ride.Reset();
     State = ESkipperMode::Helm;
+    bTrafficFall = false;
     ClearInput();
     if (Torch) Torch->SetVisibility(false);
     Depth = 0;
@@ -343,6 +344,8 @@ void USailingExplorer::EnterWater(const ASailingYachtPawn& Yacht, FVector Eye, F
 {
     Injure(FMath::SmoothStep(1470.f,2400.f,Impact));
     State = ESkipperMode::Swim;
+    bTrafficFall = false;
+    StrokePhase=StrokeEffort=0.f;
     Velocity = EntryVelocity;
     bFloating = true;
     bSurfaceSwim = false;
@@ -440,12 +443,25 @@ void USailingExplorer::StepSwim(const ASailingYachtPawn& Yacht, float Dt)
             Next.Z+=FMath::Max(0.,(RestZ-Next.Z)*Ceiling.Time-.25);
         else Next.Z=RestZ;
     }
+    const double Progress=FVector::DotProduct(Next-Old,Target.GetSafeNormal());
+    if (EntryGlide<=0.f && PendingImpact<=0.f && Target.SizeSquared()>FMath::Square(24.) && Progress>24.*Dt)
+    {
+        StrokeEffort=FMath::SmoothStep(24.,420.,Progress/Dt);
+        StrokePhase+=Dt/FMath::Lerp(.98f,.54f,StrokeEffort);
+        if (StrokePhase>=1.f)
+        {
+            StrokePhase-=1.f;
+            ++SwimStrokes;
+        }
+    }
+    else StrokePhase=.82f;
     SetWorldLocation(Next);
     if (PendingImpact > 0 && Velocity.Z < 0 && Next.Z <= WaterAt(Yacht, Next) + EntryContactCm) Splash(Yacht, Next);
 }
 
 void USailingExplorer::StandAt(FVector Footing, FVector WalkingVelocity)
 {
+    bTrafficFall = false;
     GroundSupport.Reset();
     Feet = Footing;
     Velocity = WalkingVelocity;
@@ -610,13 +626,13 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
 void USailingExplorer::Advance(ASailingYachtPawn& Yacht, float Dt)
 {
     if (bFrozen) return;
+    SinceInjury+=Dt;
     if (Incapacitated())
     {
         AdvanceRecovery(Yacht,Dt);
         UpdateSkipperBody(Yacht);
         return;
     }
-    SinceInjury+=Dt;
     if (SinceInjury>2.2f) Health=FMath::Min(1.f,Health+.03f*Dt);
     if (Traversal!=ETraversal::Packed && State!=ESkipperMode::Shore) PackTraversal();
     if (!Away()) return;
@@ -695,6 +711,7 @@ void USailingExplorer::Advance(ASailingYachtPawn& Yacht, float Dt)
         if (BreathTime >= BreathInterval)
         {
             BreathTime -= BreathInterval;
+            ++SwimBreaths;
             Yacht.EntryBubbles().Exhale(Yacht, Eye, FRotator(Pitch,Yaw,0), Velocity);
         }
     }

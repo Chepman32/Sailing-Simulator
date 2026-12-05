@@ -82,12 +82,27 @@ public:
             Key(EKeys::Enter);
             Check(TEXT("Selecting a language stays on the same page"), EPage::Language);
             Key(EKeys::Escape);
-            Player->OpenPausePage(EPage::Exit);
+            Player->OpenPausePage(EPage::Controls);
+            Check(TEXT("Mouse sensitivity is in the Controls page"), EPage::Controls);
             break;
         case 9:
+        {
+            const float Original=Player->MouseSensitivity();
+            Player->SetMouseSensitivity(1.f);
+            Key(EKeys::Right);
+            Test.TestTrue(TEXT("The sensitivity slider responds to keyboard input"), Player->MouseSensitivity()>1.f);
+            Photo(TEXT("controls.png"));
+            Player->SetMouseSensitivity(Original);
+            break;
+        }
+        case 10:
+            Key(EKeys::Escape);
+            Player->OpenPausePage(EPage::Exit);
+            break;
+        case 11:
             Photo(TEXT("exit.png"));
             break;
-        case 10:
+        case 12:
             Key(EKeys::Enter);
             Check(TEXT("The initial exit action returns to the voyage"), EPage::Menu);
             Player->ResumeFromPause();

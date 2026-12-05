@@ -340,7 +340,8 @@ void ASailingMegaIsland::BuildLife()
         Mesh->SetCastShadow(true);
         const FVector Size=Name==TEXT("Bus") ? FVector(10.8,2.55,3.28) :
             Name==TEXT("Van") ? FVector(5.05,1.98,2.19) : FVector(4.73,1.84,1.49);
-        Cars.Add({Mesh,Path,Paths[Path].Length*(I+.25)/13.,0,Size});
+        const double Pace=Name==TEXT("Bus") ? .70 : Name==TEXT("Van") ? .86 : 1.;
+        Cars.Add({Mesh,Path,Paths[Path].Length*(I+.25)/13.,0,Size,false,Pace});
     }
     // Deliveries circle the unpaved apron between the warehouses and the container stacks.
     if (auto* Delivery=MovingMesh(TEXT("Van"),NAME_None,false))
@@ -355,7 +356,7 @@ void ASailingMegaIsland::BuildLife()
         Paths.AddDefaulted_GetRef().Build({TEXT("Freight apron"),Stops,UE_ARRAY_COUNT(Stops),3.2,false,true},0.);
         Delivery->SetCastShadow(true);
         Delivery->SetVisibility(false);
-        Cars.Add({Delivery,Path,0.,0.,{4.85,1.96,2.22},true});
+        Cars.Add({Delivery,Path,0.,0.,{4.85,1.96,2.22},true,.86});
     }
     StreamPerformances();
     BuildFauna();
@@ -367,7 +368,7 @@ void ASailingMegaIsland::AnimateResident(FResident& R,FWalker& Agent,bool bWalk)
         Agent.GreetingUntil>CityTime ? EPerformance::Welcome :
         Agent.Job==EPerformance::Workshop || Agent.Job==EPerformance::Counter ? Agent.Job : EPerformance::Wait;
     const bool bNewAction=Agent.Action!=Action;
-    const bool bReselect=bNewAction || (Action==EPerformance::Walk && Agent.NextPhrase<=CityTime);
+    const bool bReselect=bNewAction || (R.Role<FullPerformanceCast && Action==EPerformance::Walk && Agent.NextPhrase<=CityTime);
     if (bReselect)
     {
         Agent.Take=Action==EPerformance::Wait ? 0 : NextPerformance(R.Agent,Action,Agent.Repertoire[int32(Action)]++);
@@ -546,7 +547,7 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
         return;
     }
     auto& Explorer=Yacht.Explorer();
-    const bool bPedestrian=Explorer.Mode()==ESkipperMode::Shore;
+    const bool bPedestrian=Explorer.Mode()==ESkipperMode::Shore && !Explorer.Incapacitated();
     const FVector PlayerFeet=Explorer.ShoreFooting();
     const TOptional<FVector> WalkerObstacle=bPedestrian ? TOptional<FVector>(PlayerFeet) : TOptional<FVector>();
     if (CityTime>=NextLifeUpdate)
@@ -645,7 +646,6 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
         const bool bNear=FVector::DistSquared(Focus,R.Mesh->GetComponentLocation())<FMath::Square(3900.);
         MovePedestrian(R.Agent,Dt,WalkerObstacle,true);
         const FVector Goal=At(Agent.Position)+FVector(0,0,R.FootOffset+R.FloorOffset);
-        AnimateResident(R,Agent,Agent.Pace>.28);
         const FVector Facing=Agent.TalkUntil>CityTime ? Focus-Goal : Agent.Direction;
         const FRotator Turn(0,Facing.Rotation().Yaw-90.,0);
         if (auto* Motion=Cast<USailingCrowdMotion>(R.Mesh->GetAnimInstance()))
@@ -695,6 +695,9 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
                     FVector::DistSquared(Old,Other.Mesh->GetComponentLocation())<FMath::Square(200.) &&
                     ReachesPedestrian(Old-FootOffset,Next-FootOffset,Other.Mesh->GetComponentLocation()-FVector(0,0,Other.FootOffset));
             });
+        AnimateResident(R,Agent,!bHeld && Agent.Pace>.28);
+        const int32 Detail=FVector::DistSquared(Focus,Old)<FMath::Square(2200.) ? 1 : 0;
+        if (R.Mesh->GetForcedLOD()!=Detail) R.Mesh->SetForcedLOD(Detail);
         R.Mesh->SetWorldLocationAndRotation(bHeld ? Old : Next,
             FMath::RInterpTo(R.Mesh->GetComponentRotation(),Turn,Dt,10.));
         if (!R.Mesh->IsVisible() && R.Playing)
@@ -717,11 +720,20 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
         const double Side=FVector::CrossProduct(Direction.GetSafeNormal2D(),ToPlayer).Z;
         const bool bRiding=bPedestrian && Explorer.StandingOn(*C.Mesh);
         const bool bInLane=bPedestrian && !bRiding && ToPlayer.Z+1.74>0. && ToPlayer.Z<C.Size.Z-.14 &&
-            FMath::Abs(Side)<C.Size.Y*.5+.32 && Along>-(C.Size.X*.5+.24);
+            FMath::Abs(Side)<C.Size.Y*.5+.32 && Along>=0.;
         const double Clearance=bInLane ? FMath::Max(0.,Along-C.Size.X*.5-.32) : DBL_MAX;
         constexpr double Brake=8.8;
         const double StoppingRoom=.7+C.Speed*.24+FMath::Square(C.Speed)/(2.*Brake);
-        const bool bYield=Clearance<StoppingRoom;
+        const bool bEncounter=Clearance<=20.;
+        constexpr double PlayerBuffer=1.;
+        const double Room=FMath::Max(0.,Clearance-PlayerBuffer);
+        if (bEncounter && !C.bPlayerEncounter)
+        {
+            C.bYieldToPlayer=Clearance>10.+UE_KINDA_SMALL_NUMBER || C.Speed<.8;
+            C.PlayerBrake=FMath::Square(C.Speed)/(2.*FMath::Max(1.,Room));
+        }
+        C.bPlayerEncounter=bEncounter;
+        const bool bYield=bEncounter && C.bYieldToPlayer;
         bool bStop=false;
         for (int32 I=0; I<UE_ARRAY_COUNT(BoulevardCrossings); ++I)
         {
@@ -741,8 +753,9 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
         FVector Bend;
         Road.At(C.Distance+FMath::Max(9.,C.Speed*.8),Bend);
         const double Straight=FMath::SmoothStep(.43,.99,FVector::DotProduct(Direction,Bend));
+        const double Urban=1.-FMath::SmoothStep(0.,100.,FMath::Max(FMath::Abs(P.X)-440.,FMath::Abs(P.Y+55.)-195.));
         const double Cruise=FMath::Lerp(7.5,USailingExplorer::SprintSpeedCmS*.03,Straight);
-        double TrafficPace=C.bLoose ? FMath::Min(Cruise,8.6) : Cruise;
+        double TrafficPace=.7*C.TypePace*(C.bLoose ? FMath::Min(Cruise,8.6) : Cruise*FMath::Lerp(1.,.80,Urban));
         for (const FCar& Other : Cars)
         {
             if (&Other==&C || !Other.Mesh->IsVisible()) continue;
@@ -752,12 +765,22 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
             const double Buffer=.5*(C.Size.X+Other.Size.X)+2.0;
             TrafficPace=FMath::Min(TrafficPace,FMath::Sqrt(FMath::Square(Other.Speed)+2.*Brake*FMath::Max(0.,Ahead-Buffer)));
         }
-        C.Speed=FMath::FInterpConstantTo(C.Speed,bYield || bStop || bAhead ? 0. : TrafficPace,Dt,
-            bYield || bStop || bAhead || C.Speed>TrafficPace ? Brake : 4.6);
-        if (bInLane && C.Speed>3.3 && Along>0. && Clearance<=C.Speed*Dt+.12)
-            Explorer.Injure(FMath::Clamp(float(C.Speed*.055),.12f,.65f));
-        C.Distance+=FMath::Min(C.Speed*Dt,Clearance);
-        if (Clearance<=C.Speed*Dt) C.Speed=0.;
+        if (bYield)
+            TrafficPace=FMath::Min3(TrafficPace,C.Speed,FMath::Sqrt(2.*C.PlayerBrake*Room));
+        const double Target=bStop || bAhead ? 0. : TrafficPace;
+        const double Deceleration=bYield ? FMath::Max(Brake,C.PlayerBrake) : Brake;
+        C.Speed=FMath::FInterpConstantTo(C.Speed,Target,Dt,C.Speed>Target ? Deceleration : 4.6);
+        const double Travel=C.Speed*Dt;
+        if (bEncounter && !bYield && C.Speed>=.8 && Clearance<=Travel)
+        {
+            Explorer.HitByTraffic(float(C.Speed));
+            C.bYieldToPlayer=true;
+        }
+        C.Distance+=bYield ? FMath::Min(Travel,Room) : Travel;
+        if (bYield && Room<=Travel) C.Speed=0.;
+        FVector Next=Road.At(C.Distance,Direction);
+        if (C.bLoose) Next.Z=SampleCoast(OriginM+FVector2D(Next)).GroundM+.059;
+        const FVector Destination=At(Next);
         const bool bVisible=bRiding || Range<FMath::Square(36000.);
         const bool bWasVisible=C.Mesh->IsVisible();
         if (!bVisible)
@@ -767,7 +790,7 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
             continue;
         }
         const FTransform Before=C.Mesh->GetComponentTransform();
-        C.Mesh->SetWorldTransform(VehiclePose(*C.Mesh,Car,C.Size,Direction.Rotation()));
+        C.Mesh->SetWorldTransform(VehiclePose(*C.Mesh,Destination,C.Size,Direction.Rotation()));
         if (bRiding) Explorer.CarryOnStreet(Before,C.Mesh->GetComponentTransform());
         if (!bWasVisible)
         {
@@ -784,10 +807,10 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
         }
         if (HarbourFX)
         {
-            HarbourFX->WheelTrail(Car,Direction,C.Speed,C.bLoose,Dt);
+            HarbourFX->WheelTrail(Destination,Direction,C.Speed,C.bLoose,Dt);
             const FVector Across=FVector::CrossProduct(FVector::UpVector,Direction);
-            const FVector Tailpipe=Car-Direction*(C.Size.X*48.)+Across*(C.Size.Y*29.)+FVector(0,0,C.Size.Z>2.5 ? 79. : 28.);
-            HarbourFX->Exhaust(Tailpipe,Direction,C.Speed,Dt);
+            const FVector Tailpipe=Destination-Direction*(C.Size.X*50.)+Across*(C.Size.Y*29.)+FVector(0,0,C.Size.Z>2.5 ? 79. : 28.);
+            HarbourFX->Exhaust(*C.Mesh,Tailpipe,Direction,C.Speed,Dt);
         }
     }
 }
@@ -796,7 +819,7 @@ void ASailingMegaIsland::AdvanceCar(ASailingYachtPawn& Yacht, float Dt)
 {
     const float Step=FMath::Min(.045f,Dt);
     const double Gas=CarInput.X;
-    CarSpeed=FMath::FInterpConstantTo(CarSpeed,Gas>=0 ? Gas*CarMaxSpeed : Gas*4.,Step,Gas==0 ? 3.3 : 5.0);
+    CarSpeed=FMath::FInterpConstantTo(CarSpeed,Gas>=0 ? Gas*CarMaxSpeed : Gas*2.8,Step,Gas==0 ? 3.3 : 5.0);
     CarYaw=FRotator::NormalizeAxis(CarYaw+CarInput.Y*FMath::Clamp(CarSpeed*8.,-37.,68.)*Step);
     FVector Next=CarPosition+FRotator(0,CarYaw,0).Vector()*CarSpeed*100.*Step;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(MeridianRoadCar),true,&Yacht);
@@ -820,7 +843,7 @@ void ASailingMegaIsland::AdvanceCar(ASailingYachtPawn& Yacht, float Dt)
         const bool bLoose=Ground.GetComponent()->ComponentHasTag(TEXT("MeridianEarth"));
         const FVector Direction=Q.GetForwardVector()*FMath::Sign(CarSpeed);
         HarbourFX->WheelTrail(CarPosition,Direction,FMath::Abs(CarSpeed),bLoose,Step);
-        HarbourFX->Exhaust(CarPosition-Q.GetForwardVector()*(PlayerCarSize.X*47.)+Q.GetRightVector()*(PlayerCarSize.Y*29.)+
+        HarbourFX->Exhaust(*PlayerCar,CarPosition-Q.GetForwardVector()*(PlayerCarSize.X*50.)+Q.GetRightVector()*(PlayerCarSize.Y*29.)+
             FVector(0.,0.,32.),Q.GetForwardVector(),FMath::Abs(CarSpeed),Step);
     }
     Yacht.Explorer().DriveView(CarPosition,CarYaw);

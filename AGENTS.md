@@ -6,6 +6,10 @@ Sailing Simulator Pro has two playable runtimes. The native desktop game is the 
 
 Use the codebase-memory graph to find symbols, trace callers, and read focused source snippets. Index this checkout if it has no graph. Use repository files directly for configuration, documentation, generated layouts, and working-tree changes the graph lacks.
 
+## Finding 3D models
+
+When the user asks you to find 3D models for Sailing Simulator Pro, look only for high-poly rigged source models with a file or source archive size of 100–500 MB. Exclude low-poly models. Select models with photorealistic materials. Verify polygon detail, the rig, source size, and the material maps needed for the surface, such as base color, normal, roughness, and metallic, before selecting a model. In the target runtime, check that reflections, roughness, and shadows match the real surfaces under scene lighting.
+
 ## Desktop game (Unreal Engine)
 
 The desktop source of truth is [SailingSimulatorDesktop.uproject](desktop/SailingSimulatorDesktop.uproject), with Unreal Engine 5.8 (5.8.4 in the [desktop guide](desktop/README.md)). The playable default map is `CoralPass`. `SeaTrial` remains available for development. Desktop packaging targets Apple Silicon macOS. The numbered sections below describe the browser runtime unless they explicitly name desktop.

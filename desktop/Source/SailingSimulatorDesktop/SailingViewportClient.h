@@ -19,6 +19,7 @@ public:
     void DetachViewportClient() override;
     void FinalizeViews(FSceneViewFamily* Family, const TMap<ULocalPlayer*, FSceneView*>& PlayerViews) override;
     float FramesPerSecond() const { return DisplayFPS; }
+    bool IsStartupLoading() const { return StartupOverlay.IsValid(); }
     FIntPoint RenderResolution() const { return RequestedResolution; }
     void SetRenderResolution(FIntPoint Size);
     bool OffersShadingBudget() const;

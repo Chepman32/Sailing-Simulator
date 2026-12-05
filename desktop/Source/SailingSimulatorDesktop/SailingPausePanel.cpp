@@ -6,7 +6,10 @@
 #include "SailingTrial.h"
 #include "SailingVoyageSound.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Rendering/DrawElements.h"
+#include "Widgets/Input/SSlider.h"
 #include "Widgets/Layout/SDPIScaler.h"
+#include "Widgets/SLeafWidget.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
@@ -20,6 +23,23 @@ using Sailing::PauseArt::EIcon;
 using Sailing::PauseArt::Icon;
 using EPage = ESailingPausePage;
 
+class SSailingPauseCursor final : public SLeafWidget
+{
+public:
+    SLATE_BEGIN_ARGS(SSailingPauseCursor) {}
+    SLATE_END_ARGS()
+    void Construct(const FArguments&) {}
+    FVector2D ComputeDesiredSize(float) const override { return {38,38}; }
+    int32 OnPaint(const FPaintArgs&,const FGeometry& Geometry,const FSlateRect&,FSlateWindowElementList& Out,
+        int32 Layer,const FWidgetStyle&,bool) const override
+    {
+        const TArray<FVector2f> Arrow={{19,19},{19,34},{23,29},{28,35},{30,33},{25,27},{31,27},{19,19}};
+        FSlateDrawElement::MakeLines(Out,Layer,Geometry.ToPaintGeometry(),Arrow,ESlateDrawEffect::None,Night,true,4.f);
+        FSlateDrawElement::MakeLines(Out,Layer+1,Geometry.ToPaintGeometry(),Arrow,ESlateDrawEffect::None,Seafoam,true,2.f);
+        return Layer+1;
+    }
+};
+
 const TCHAR* Title(EPage Page)
 {
     switch (Page)
@@ -27,6 +47,7 @@ const TCHAR* Title(EPage Page)
     case EPage::Graphics: return TEXT("Graphics settings");
     case EPage::Sound: return TEXT("Sound settings");
     case EPage::Music: return TEXT("My music");
+    case EPage::Controls: return TEXT("Controls");
     case EPage::Language: return TEXT("Language");
     case EPage::Exit: return TEXT("Exit this voyage?");
     default: return TEXT("Voyage overview");
@@ -77,6 +98,7 @@ public:
         const TCHAR* Waters = Yacht && Yacht->HasCoralCoast() ? TEXT("Coral Pass") : TEXT("Sea trial");
         static const FSlateRoundedBoxBrush Shell(Night, 9.f, Rule, 1.f);
         const auto Rail = Navigation();
+        CursorArt = SNew(SSailingPauseCursor);
         const auto Sound = MakeSailingSoundPage(*Owner, LibraryButton);
         ChildSlot[SNew(SDPIScaler).DPIScale_Lambda([this] { return MenuScale(); })[SNew(SOverlay)
             + SOverlay::Slot()
@@ -121,7 +143,8 @@ public:
                                             + SWidgetSwitcher::Slot()[SNullWidget::NullWidget]
 #endif
                                             + SWidgetSwitcher::Slot()[LanguagePage()]
-                                            + SWidgetSwitcher::Slot()[ExitPage()]]]]]]
+                                            + SWidgetSwitcher::Slot()[ExitPage()]
+                                            + SWidgetSwitcher::Slot()[ControlsPage()]]]]]]
                         + SVerticalBox::Slot().AutoHeight()[Divider()]
                         + SVerticalBox::Slot().AutoHeight().Padding(14,6)[Footer()]]]]
             + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(12)
@@ -144,6 +167,11 @@ public:
     FCursorReply OnCursorQuery(const FGeometry&, const FPointerEvent&) const override
     {
         return FCursorReply::Cursor(EMouseCursor::Default);
+    }
+
+    TOptional<TSharedRef<SWidget>> OnMapCursor(const FCursorReply&) const override
+    {
+        return CursorArt.ToSharedRef();
     }
 
     FReply OnFocusReceived(const FGeometry&, const FFocusEvent& Event) override
@@ -174,6 +202,7 @@ public:
 
 private:
     TWeakObjectPtr<ASailingPlayerController> Player;
+    TSharedPtr<SWidget> CursorArt;
     TMap<EPage,TSharedPtr<SWidget>> Links;
     TMap<FString,TSharedPtr<SWidget>> LanguageButtons;
     TSharedPtr<SWidget> Resume, Cancel, LibraryButton;
@@ -278,6 +307,7 @@ private:
         Add(EPage::Sound, EIcon::Sound, TEXT("Sound"), TAttribute<FText>::CreateLambda([this] {
             return Loc::Text(Player.IsValid() && Player->Sound().Enabled() ? TEXT("On") : TEXT("Off"));
         }));
+        Add(EPage::Controls, EIcon::Controls, TEXT("Controls"));
         Add(EPage::Language, EIcon::Language, TEXT("Language"), TAttribute<FText>::CreateLambda([] {
             return FText::FromString(Loc::ActiveLanguage().Name);
         }));
@@ -285,6 +315,27 @@ private:
         Add(EPage::Exit, EIcon::Exit, TEXT("Exit"));
         return SNew(SScrollBox).ScrollWhenFocusChanges(EScrollWhenFocusChanges::InstantScroll)
             + SScrollBox::Slot().VAlign(VAlign_Fill).FillSize(1)[Rows];
+    }
+
+    TSharedRef<SWidget> ControlsPage()
+    {
+        static const FSliderStyle Slider=FSliderStyle(FCoreStyle::Get().GetWidgetStyle<FSliderStyle>("Slider"))
+            .SetNormalThumbImage(FSlateRoundedBoxBrush(Ink,7.f,FVector2f(14,14)))
+            .SetHoveredThumbImage(FSlateRoundedBoxBrush(Ink,8.f,FVector2f(16,16)));
+        const auto Value=[this] { return Player.IsValid() ? Player->MouseSensitivity() : 1.f; };
+        return SNew(SVerticalBox)
+            + SVerticalBox::Slot().AutoHeight()[Type(Localized(TEXT("Mouse sensitivity")),15,Ink,true)]
+            + SVerticalBox::Slot().AutoHeight().Padding(0,10)
+            [SNew(SHorizontalBox)
+                + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+                [SNew(SBox).HeightOverride(30)
+                    [SNew(SSlider).Style(&Slider).AccessibleText(Localized(TEXT("Mouse sensitivity")))
+                    .FlowDirectionPreference(EFlowDirectionPreference::LeftToRight).Value_Lambda(Value)
+                    .MinValue(ASailingPlayerController::MinMouseSensitivity).MaxValue(ASailingPlayerController::MaxMouseSensitivity)
+                    .StepSize(.05f).RequiresControllerLock(false).SliderBarColor(Seafoam).SliderHandleColor(Ink)
+                    .OnValueChanged_Lambda([this](float Scale) { if (Player.IsValid()) Player->SetMouseSensitivity(Scale); })]]
+                + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16,0,0,0)
+                [Type(TAttribute<FText>::CreateLambda([Value] { return FText::AsPercent(Value()); }),14,Seafoam,true)]];
     }
 
     TSharedRef<SWidget> LanguagePage()

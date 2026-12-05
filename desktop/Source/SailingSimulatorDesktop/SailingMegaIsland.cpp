@@ -92,6 +92,9 @@ UHierarchicalInstancedStaticMeshComponent* ASailingMegaIsland::Batch(FName Name,
         Name==TEXT("Apartment") || Name==TEXT("TownHall") || Name==TEXT("Warehouse") ||
         Material==TEXT("Window") || Material.ToString().StartsWith(TEXT("sky_"))) SkylineShells.Add(Instances);
     if (auto* Surface=Finish(Material)) Instances->SetMaterial(0,Surface);
+    if (Name==TEXT("StreetLamp"))
+        if (const int32 Lens=Mesh->GetMaterialIndex(TEXT("streetlamp_1")); Lens!=INDEX_NONE)
+            Instances->SetMaterial(Lens,Finish(TEXT("LightWarm")));
     if (bExplorerObstacle && !bSolid) Sailing::SetExplorerObstacle(*Instances);
     else Instances->SetCollisionProfileName(bSolid ? TEXT("BlockAll") : TEXT("NoCollision"));
     Instances->SetCanEverAffectNavigation(false);
@@ -194,6 +197,9 @@ void ASailingMegaIsland::StreamDistricts()
     Props->SetMobility(EComponentMobility::Static);
     Props->bAutoRebuildTreeOnInstanceChanges=false;
     Props->SetStaticMesh(Mesh);
+    if (ToShow->Model==TEXT("StreetLamp"))
+        if (const int32 Lens=Mesh->GetMaterialIndex(TEXT("streetlamp_1")); Lens!=INDEX_NONE)
+            Props->SetMaterial(Lens,Finish(TEXT("LightWarm")));
     Sailing::SetExplorerObstacle(*Props);
     Props->SetCanEverAffectNavigation(false);
     Props->SetCastShadow(true);
@@ -611,7 +617,6 @@ void ASailingMegaIsland::Districts()
             const FVector D=(P-Road.Points[I-1]).GetSafeNormal2D();
             P+=FVector::CrossProduct(FVector::UpVector,D)*(Road.Width*.5+(Road.bWalk ? .45 : 1.97));
             Model(TEXT("StreetLamp"),P+FVector(0,0,.15),{.93,1.15,4.95},D.Rotation().Yaw,false,24000);
-            Box(TEXT("LightWarm"),P+FVector(0,0,4.72),{.28,.28,.16},false,0,26000);
             if (I%3==0 && P.Z>3.) Model(TEXT("Bench"),P+D*3.,{2.0,.68,.91},D.Rotation().Yaw,false,14000);
         }
     }
