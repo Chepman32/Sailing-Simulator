@@ -1,4 +1,4 @@
-"""Run the real Mac player in the city street and the port office, with sound."""
+"""Run the real Mac player at an island pier and market, with sound."""
 
 import csv
 import json
@@ -16,14 +16,14 @@ def exercise(app):
     sandbox_temp = Path.home() / "Library/Containers" / info["CFBundleIdentifier"] / "Data/tmp"
     sandbox_temp.mkdir(parents=True, exist_ok=True)
 
-    for scene in ("street", "office"):
+    for scene in ("pier", "market"):
         with tempfile.TemporaryDirectory(dir=sandbox_temp, prefix="meridian-player-") as folder:
             subprocess.run([
                 str(executable), "/Game/Maps/CoralPass", "-unattended", "-nocrashreports",
                 "-NoSplash", "-NoTrace", "-RenderOffscreen", "-windowed", "-ForceRes",
                 "-ResX=960", "-ResY=600", "-UseFixedTimeStep", "-FPS=30",
                 "-SailingMeridianVolatile", "-SailingHideHUD", "-SailingWeather=day",
-                f"-SailingWaterView=meridian-{scene}", f"-SailingWaterFrames={folder}",
+                f"-SailingWaterView=island-{scene}", f"-SailingWaterFrames={folder}",
                 "-SailingCaptureNative", "-SailingWaterJpeg", "-SailingWaterFrameCount=12",
             ], check=True, timeout=240)
             capture = Path(folder)

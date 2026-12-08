@@ -253,7 +253,7 @@ void ASailingYachtPawn::BeginPlay()
 {
     Super::BeginPlay();
     bCoralPass = GetWorld()->GetMapName().EndsWith(TEXT("CoralPass"));
-    if (bCoralPass && !Sailing::Meridian::CoastTexels().IsEmpty())
+    if (bCoralPass)
     {
         City=GetWorld()->SpawnActor<ASailingMegaIsland>(Sailing::Meridian::At(FVector2D::ZeroVector),FRotator::ZeroRotator);
         if (City) City->Build();
@@ -1360,12 +1360,11 @@ ASailingTrialMode::ASailingTrialMode()
 void ASailingTrialMode::RestartPlayer(AController* NewPlayer)
 {
     using namespace Sailing::Meridian;
-    if (IsValid(NewPlayer) && GetWorld()->GetMapName().EndsWith(TEXT("CoralPass")) && !CoastTexels().IsEmpty())
+    if (IsValid(NewPlayer) && GetWorld()->GetMapName().EndsWith(TEXT("CoralPass")))
     {
-        // Inside the entrance, on the dredged approach to the player berths.
-        const FVector2D Channel = Approach[7];
-        const FVector2D Course = Approach[8] - Channel;
-        RestartPlayerAtTransform(NewPlayer, FTransform(FVector(Course,0.).Rotation(),At(Channel,.14)));
+        const FVector2D Pier=Sailing::Islands::FirstStop(EMeridianService::Port).Pier();
+        const FVector2D Start=Pier-FVector2D(53.,69.);
+        RestartPlayerAtTransform(NewPlayer,FTransform(FVector(Pier-Start,0.).Rotation(),At(Start,.14)));
         return;
     }
     Super::RestartPlayer(NewPlayer);

@@ -417,25 +417,16 @@ void USailingViewportClient::UpdateWaterView()
     const bool PierMantle=WaterView==TEXT("meridian-mantle");
     const bool PierSwim=WaterView==TEXT("meridian-underpier");
     const bool FirstPlayable=WaterView==TEXT("first-playable");
-    const bool MeridianApproach=WaterView==TEXT("meridian-approach"), MeridianMarina=WaterView==TEXT("meridian-marina");
-    const bool MeridianMotoryacht=WaterView==TEXT("meridian-motoryacht");
-    const bool MeridianHorizon=WaterView==TEXT("meridian-horizon");
-    const bool MeridianGlass=WaterView==TEXT("meridian-glass");
-    const bool MeridianFacade=WaterView==TEXT("meridian-facade");
-    const bool MeridianBay=WaterView==TEXT("meridian-bay"), MeridianQuays=WaterView==TEXT("meridian-quays");
-    const bool MeridianBoardwalk=WaterView==TEXT("meridian-boardwalk");
-    const bool MeridianSea=MeridianApproach || MeridianMarina || MeridianHorizon || MeridianGlass ||
-        MeridianFacade || MeridianBay || MeridianQuays || MeridianBoardwalk || MeridianMotoryacht;
+    const bool Overview=WaterView==TEXT("island-overview") || WaterView==TEXT("meridian-horizon");
+    const bool Landmark=WaterView==TEXT("island-landmark") || WaterView==TEXT("meridian-facade");
+    const bool IslandView=Overview || Landmark || WaterView==TEXT("island-pier") || WaterView==TEXT("meridian-marina");
+    const auto& Port=Sailing::Islands::FirstStop(EMeridianService::Port);
+    const auto& Market=Sailing::Islands::FirstStop(EMeridianService::Market);
+    const auto& Tower=Sailing::Islands::FirstStop(EMeridianService::Gallery);
     struct FStreetView { const TCHAR* Name; FVector2D Local; float Yaw, Pitch; };
     static const FStreetView Streets[]={
-        {TEXT("meridian-street"),{119,-181},79.f,2.5f}, {TEXT("meridian-office"),{-318,-269.8},120.f,0.f},
-        {TEXT("meridian-yard"),{-342.6,-221.1},53.f,-6.f}, {TEXT("meridian-fire"),{-271.8,-90.35},28.f,-10.f},
-        {TEXT("meridian-lounge"),{-267.,-78.6},75.f,0.f},
-        {TEXT("meridian-rain"),{114,-98},61.f,-5.f}, {TEXT("meridian-dust"),{-8,-328},138.f,-4.f},
-        {TEXT("meridian-crosswalk"),{132.,-93.},144.f,-15.f}, {TEXT("meridian-lawn"),{108.,-177.},87.f,-18.f},
-        {TEXT("meridian-conversation"),{129.,-175.5},110.f,-4.f},
-        {TEXT("meridian-footbridge"),{353.,-274.},68.f,2.f},
-        {TEXT("meridian-market-skyline"),{-231.,-103.},-33.f,31.f}
+        {TEXT("island-market"),FVector2D(Market.Counter())+FVector2D(-2.9,-5.5),63.f,-2.f},
+        {TEXT("island-office"),FVector2D(Port.Counter())+FVector2D(-3.,-6.),63.f,0.f}
     };
     struct FBedView { const TCHAR* Name; FVector2D Eye, Look; double Standoff; bool bMeridian; };
     static const FBedView BedViews[]={
@@ -506,11 +497,11 @@ void USailingViewportClient::UpdateWaterView()
             using namespace Sailing::Meridian;
             Yacht->ToggleExplorer();
             auto& Explorer=Yacht->Explorer();
-            const FVector2D XY=PierClimb ? FVector2D(BerthU[6]+QuayLadderRightM,QuayV-1.49) :
-                PierMantle ? FVector2D(BerthU[6]+5.5,QuayV-PontoonOuterSetbackM-.96) :
-                FVector2D(BerthU[4]-12.5,QuayV-PontoonOuterSetbackM+1.20);
+            const auto Head=Port.Pier();
+            const FVector2D XY=Head+(PierClimb ? FVector2D(12.49,0.) :
+                PierMantle ? FVector2D(5.5,-Sailing::Islands::PierHalfWidth-.96) : FVector2D(5.,-5.));
             Explorer.Arrive(*Yacht,At(XY,Yacht->SurfaceHeightM(OriginM+XY)-(PierSwim ? 1.10 : 0.)),false);
-            Explorer.Yaw=PierSwim ? 0. : 90.;
+            Explorer.Yaw=PierClimb ? 180. : 90.;
             Explorer.Pitch=PierSwim ? 0. : 4.;
             Explorer.Look(0.,0.);
             if (PierSwim) Explorer.bFloating=false;
@@ -551,16 +542,11 @@ void USailingViewportClient::UpdateWaterView()
                 Start=ReefSlope ? FVector(1300,5400,35) : FVector(-54100,23500,35);
             if (BedView)
                 Start=FVector((BedView->Eye+(BedView->bMeridian ? Sailing::Meridian::OriginM : FVector2D::ZeroVector))*100.,25.);
-            if (MeridianSea)
+            if (IslandView)
             {
-                const FVector2D BerthView=MeridianApproach ? FVector2D(-303,-584) :
-                    MeridianMotoryacht ? FVector2D(-329,-381) : FVector2D(-260,-414);
-                Start=Sailing::Meridian::At(MeridianHorizon ? FVector2D(1040,-1350) : MeridianGlass ? FVector2D(580,-650) :
-                    MeridianBay ? FVector2D(430,-716) : MeridianQuays ? FVector2D(-484,-512) :
-                    MeridianBoardwalk ? FVector2D(245,-604) : BerthView,.15);
-                if (MeridianHorizon) WaterCamera->GetCameraComponent()->SetFieldOfView(43.f);
-                Heading=FRotator(0.,90.,0.);
-                SurgeCmS=0;
+                Start=Sailing::Meridian::At((Landmark ? Tower : Port).Pier()-FVector2D(34.,29.),.15);
+                Heading=FRotator(0.,60.,0.);
+                SurgeCmS=Throttle=0.;
             }
             if (ShoreApproach)
             {
@@ -598,7 +584,7 @@ void USailingViewportClient::UpdateWaterView()
             auto* Body=CastChecked<UPrimitiveComponent>(Yacht->GetRootComponent());
             Body->SetPhysicsLinearVelocity(FVector(SurgeCmS,0,0));
             Yacht->SetEngineRunning(!CoastView && !AircraftView && !MooredView && !Shark && !Dolphin && !Whale && !Waterline && !SailOrbit &&
-                !MeridianSea && WaterView!=TEXT("sail"));
+                !IslandView && WaterView!=TEXT("sail"));
             Yacht->SetThrottle(Yacht->ReadHelm().bEngineOn ? Throttle : 0);
             Player->SetViewTarget(WaterCamera.Get());
         }
@@ -842,41 +828,25 @@ void USailingViewportClient::UpdateWaterView()
             Eye={194,-151,9};
             Aim=FMath::Lerp(Center,FVector(224,-122,1.4),.18)+FVector(0,0,1.2);
         }
-        if (MeridianSea)
+        if (IslandView)
         {
             using namespace Sailing::Meridian;
-            Eye=At(MeridianApproach ? FVector2D(-429,-673) : FVector2D(-280,-490),MeridianApproach ? 12. : 8.)*.01;
-            Aim=At(MeridianApproach ? FVector2D(38,-102) : FVector2D(-180,-257),MeridianApproach ? 56. : 22.)*.01;
-            if (MeridianMotoryacht)
+            const auto& Cay=Landmark ? Tower : Port;
+            const auto Head=Cay.Pier();
+            if (Overview)
             {
-                Eye=At({-347.,-365.},3.9)*.01;
-                Aim=At({-362.5,-350.5},1.65)*.01;
+                Eye=At(Port.Centre+FVector2D(-680.,-405.),415.)*.01;
+                Aim=At(FVector2D(40.,260.),0.)*.01;
             }
-            else if (MeridianHorizon || MeridianGlass)
+            else if (Landmark)
             {
-                const FVector2D Start=MeridianHorizon ? FVector2D(1040,-1350) : FVector2D(580,-650);
-                // Track broadside over water so the reflected sun travels across the curved crowns.
-                const double Track=FMath::Clamp(double(Age)-1.,0.,18.);
-                Eye=At(Start+FVector2D(Track*2.2,Track*.45),MeridianHorizon ? 5.2 : 7.4)*.01;
-                Aim=At(FVector2D(125.,-95.),MeridianHorizon ? 53. : 67.)*.01;
+                Eye=At(Head+FVector2D(-115.,-130.),28.)*.01;
+                Aim=At(Cay.Centre,57.)*.01;
             }
-            else if (MeridianFacade)
+            else
             {
-                const double Track=FMath::Clamp(double(Age)-8.,0.,8.);
-                Eye=At({21.-Track*3.1,-94.+Track*2.},21.)*.01;
-                Aim=At({70.,-28.},53.)*.01;
-            }
-            else if (MeridianBoardwalk)
-            {
-                const double Drift=FMath::Sin(Age*.12)*1.6;
-                Eye=At({265.+Drift,-592.},7.4)*.01;
-                Aim=At({171.,-174.},32.)*.01;
-            }
-            else if (MeridianBay || MeridianQuays)
-            {
-                const double Track=FMath::Clamp(double(Age)-1.,0.,20.)*1.6;
-                Eye=At((MeridianBay ? FVector2D(430,-716) : FVector2D(-484,-512))+FVector2D(Track,0.),MeridianBay ? 45. : 34.)*.01;
-                Aim=At(MeridianBay ? FVector2D(135,-132) : FVector2D(5.,-137),MeridianBay ? 33. : 38.)*.01;
+                Eye=At(Head+FVector2D(-26.,-25.),6.8)*.01;
+                Aim=At(Head+FVector2D(1.,19.),2.2)*.01;
             }
         }
         WaterCamera->SetActorLocationAndRotation(Eye*100,(Aim-Eye).Rotation());

@@ -80,6 +80,34 @@ void ASailingPlayerController::ActivateInventory(ASailingYachtPawn& Yacht)
     else if (Item == EItem::Buoy) NameMarker(Yacht);
     else SellSelection(false);
 }
+void ASailingPlayerController::CraftInventory(ASailingYachtPawn& Yacht)
+{
+    if (Panel!=ESailingPanel::Gear || !bCatalogue || Yacht.Explorer().Incapacitated()) return;
+    auto* Bag=GetGameInstance()->GetSubsystem<USailingWallet>();
+    if (!Bag) return;
+    auto* Island=Yacht.Meridian();
+    if (Island) Island->InitFieldCollection(*Bag);
+    TArray<int32> Before;
+    const int64 Balance=Bag->Balance();
+    if (Island) Bag->ReadSnapshot(Before);
+    const auto Item=SelectedGear();
+    switch (Bag->Craft(Item))
+    {
+    case ESailingCraftResult::Crafted:
+        if (Island && !Island->SaveFieldInventory(*Bag))
+        {
+            Bag->RestoreSnapshot(Balance,Before);
+            Notice(InventoryLoc::String(TEXT("Could not save. Materials were not spent.")));
+            return;
+        }
+        Notice(InventoryLoc::Format(TEXT("Crafted: {0}"),{InventoryLoc::String(Get(Item).Name)}));
+        return;
+    case ESailingCraftResult::MissingMaterials: Notice(InventoryLoc::String(TEXT("Not enough materials"))); return;
+    case ESailingCraftResult::NoSpace: Notice(InventoryLoc::String(TEXT("Inventory full"))); return;
+    default: return;
+    }
+}
+
 void ASailingPlayerController::SellSelection(bool bStack)
 {
     if (Panel != ESailingPanel::Gear || bCatalogue) return;

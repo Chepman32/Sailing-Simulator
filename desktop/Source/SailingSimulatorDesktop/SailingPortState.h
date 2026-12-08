@@ -31,6 +31,11 @@ struct FSailingPortProgress
     UPROPERTY() int32 Visited=0;
     UPROPERTY() int32 RareFinds=0;
     UPROPERTY() int32 Recovered=0;
+    UPROPERTY() int32 PhoneOrders=0;
+    UPROPERTY() uint32 FieldJournal=0;
+    UPROPERTY() int32 PaidSurveyPairs=0;
+    UPROPERTY() TArray<FIntVector> CollectedArtifactSites;
+    UPROPERTY() bool bSurveyPhone=false;
     UPROPERTY() int32 ManualRoutes=0;
     UPROPERTY() int32 LicensedRoutes=0;
     UPROPERTY() int32 Runs=0;

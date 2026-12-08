@@ -27,7 +27,7 @@ namespace
 {
 constexpr double ResidentRadius=29., ResidentHalfHeight=84.;
 constexpr double PedestrianClearance=ResidentRadius+24.;
-constexpr int32 ResidentsPerModel=16;
+constexpr int32 ResidentsPerModel=3;
 
 bool ReachesPedestrian(FVector From,FVector To,FVector Feet)
 {
@@ -147,144 +147,6 @@ void ASailingMegaIsland::ConnectFootpaths(int32 Count)
 void ASailingMegaIsland::BuildLife()
 {
     bLifeBuilt=true;
-    const auto PedestrianPath=[&](const FRoad& Road, double Side) {
-        return Road.bWalk ? Side*Road.Width*.19 : Side*(Road.Width*.5+1.20);
-    };
-    for (const auto& Road : Roads)
-        for (double Side : {-1.,1.})
-        {
-            auto& Path=Paths.AddDefaulted_GetRef();
-            Path.Build(Road,PedestrianPath(Road,Side),Side<0);
-            Path.HalfWidth=Road.bWalk ? FMath::Clamp(Road.Width*.28,.50,1.34) : 1.18;
-            if (Road.bWalk && !Path.bLoop)
-            {
-                const auto EndsAtDoor=[&](const FVector& End) {
-                    return Doors.ContainsByPredicate([&](const auto& Door) {
-                        return FVector::DistSquared2D(End,Door.CenterCm*.01)<FMath::Square(1.35);
-                    });
-                };
-                // Turn the crowd back on the walkway and keep the entrance clear.
-                const double Setback=FMath::Min(3.2,Path.Length*.2);
-                Path.StartDistance=EndsAtDoor(Path.Points[0]) ? Setback : 0.;
-                Path.Length-=Path.StartDistance+(EndsAtDoor(Path.Points.Last()) ? Setback : 0.);
-            }
-        }
-    const FVector Market[]={{-201,-144,9.02},{-156,-144,9.02},{-155,-110,9.02},{-202,-110,9.02},{-201,-144,9.02}};
-    const FVector Square[]={{185,44,12.02},{238,44,12.02},{239,81,12.02},{185,81,12.02},{185,44,12.02}};
-    Paths.AddDefaulted_GetRef().Build({TEXT("Market lane"),Market,UE_ARRAY_COUNT(Market),2.,true,true},0.);
-    Paths.AddDefaulted_GetRef().Build({TEXT("Square lane"),Square,UE_ARRAY_COUNT(Square),2.,true,true},0.);
-    for (int32 I=0; I<UE_ARRAY_COUNT(BoulevardCrossings); ++I)
-    {
-        const auto Gate=StreetCrossing(I);
-        const FVector2D Along(-Gate.Across.Y,Gate.Across.X);
-        for (double Side : {-1.,1.})
-        {
-            const FVector2D C=Gate.Centre+Side*.60*Along;
-            const FVector2D XY[]={C-8.75*Gate.Across+Side*23.*Along,C-8.75*Gate.Across,
-                C+8.75*Gate.Across,C+8.75*Gate.Across-Side*23.*Along};
-            FVector PointsM[UE_ARRAY_COUNT(XY)];
-            for (int32 J=0; J<UE_ARRAY_COUNT(XY); ++J) PointsM[J]=FVector(XY[J],SampleCoast(OriginM+XY[J]).GroundM+.02);
-            auto& Path=Paths.AddDefaulted_GetRef();
-            Path.Build({TEXT("Pedestrian crossing"),PointsM,UE_ARRAY_COUNT(PointsM),2.6,true,false},0.,Side<0.);
-            Path.Crossing=I;
-            Path.HalfWidth=.71;
-        }
-    }
-    const int32 WalkPathCount=Paths.Num();
-    ConnectFootpaths(WalkPathCount);
-    FRandomStream Schedule(23181);
-    for (int32 I=0; I<345; ++I)
-    {
-        const int32 Path=I<250 ? I%WalkPathCount : I%3 ? WalkPathCount-6+I%6 : 2+I%2;
-        Walkers.Add({Path,Schedule.FRandRange(0.,Paths[Path].Length),Schedule.FRandRange(.97,1.47)});
-    }
-    TArray<int32> Counts,Starts;
-    Counts.Init(0,WalkPathCount);
-    Starts.Init(0,WalkPathCount);
-    for (const auto& W : Walkers) ++Counts[W.Path];
-    for (auto& W : Walkers)
-    {
-        const auto& Path=Paths[W.Path];
-        const double Span=Path.Length*(Path.bLoop ? 1. : 2.);
-        W.Phase=Span*(Starts[W.Path]++ + Schedule.FRandRange(.13,.85))/Counts[W.Path];
-        W.Offset=W.LaneOffset=Schedule.FRandRange(-.28,.34);
-        W.Position=Path.At(W.Phase,W.Direction);
-        W.Position+=FVector::CrossProduct(FVector::UpVector,W.Direction).GetSafeNormal2D()*W.Offset;
-        W.Pace=W.Speed;
-        W.ChangeRouteAfter=Schedule.FRandRange(3.,24.);
-    }
-    // A short stagger and different stride rates let pairs share a pavement.
-    for (int32 I=0; I<96; ++I)
-    {
-        auto& Lead=Walkers[I];
-        const auto& Path=Paths[Lead.Path];
-        if (Path.Crossing!=INDEX_NONE || Path.HalfWidth<.92 || Lead.Partner!=INDEX_NONE || I%3!=0) continue;
-        const FWalker Partner=Lead;
-        auto& Companion=Walkers.Add_GetRef(Partner);
-        Companion.Partner=I;
-        Companion.bFollower=true;
-        Companion.Phase=FMath::Max(0.,Companion.Phase-.76);
-        Companion.LaneOffset=Companion.Offset=-.42;
-        Companion.Position=Path.At(Companion.Phase,Companion.Direction)+
-            FVector::CrossProduct(FVector::UpVector,Companion.Direction).GetSafeNormal2D()*Companion.Offset;
-        Walkers[I].Partner=Walkers.Num()-1;
-        Walkers[I].LaneOffset=.43;
-    }
-    // Meetings stay in open pockets beside the flow of foot traffic.
-    const struct { FVector2D Centre; int32 Count; } MeetingPlaces[]={
-        {{127.,-171.},3},{{100.,-146.},2},{{133.,-102.},2},{{99.,47.},3},
-        {{-197.,-145.},2},{{-164.,-119.},3},{{194.,66.},3},{{231.,75.},2},
-        {{-276.,-245.},2},{{-310.,-283.},3},{{358.,-308.},3},{{465.,-257.},2}};
-    for (const auto& Stop : MeetingPlaces)
-    {
-        const int32 Group=Gatherings.Num();
-        Gatherings.Add({Walkers.Num(),Stop.Count,Schedule.FRandRange(0.,27.)});
-        const double Angle=Schedule.FRandRange(0.,360.);
-        for (int32 Seat=0; Seat<Stop.Count; ++Seat)
-        {
-            FWalker& Guest=Walkers.AddDefaulted_GetRef();
-            const FVector2D Out=FVector2D(1.,0.).GetRotated(Angle+Seat*(360./Stop.Count));
-            const FVector2D P=Stop.Centre+Out*(Stop.Count==2 ? .69 : .83);
-            const double Z=SampleCoast(OriginM+P).GroundM;
-            FHitResult Ground;
-            const FCollisionQueryParams Query(SCENE_QUERY_STAT(MeridianMeeting),true);
-            const bool bGround=GetWorld()->LineTraceSingleByChannel(Ground,At(P,Z+1.8),At(P,Z-1.),ECC_Visibility,Query)
-                && Ground.ImpactNormal.Z>.72;
-            Guest.Path=INDEX_NONE;
-            Guest.Gathering=Group;
-            Guest.Position=FVector(P,bGround ? Ground.ImpactPoint.Z*.01 : Z);
-            Guest.Direction=FVector(-Out,0.);
-            Guest.Speed=0.;
-        }
-    }
-    for (const auto& Site : Buildings)
-    {
-        const FStringView Id(Site.Id);
-        if (Site.SkylineMesh || Id==TEXT("town-hall") || Id==TEXT("hotel-sails")) continue;
-        FWalker& Clerk=Walkers.AddDefaulted_GetRef();
-        Clerk.Path=INDEX_NONE;
-        Clerk.Position=FVector(Site.Center+FVector2D(0.,Site.Size.Y*.18+1.15),SampleCoast(OriginM+Site.Center).GroundM+.13);
-        Clerk.Direction=FVector(0,-1,0);
-        Clerk.Speed=0.;
-        Clerk.Job=Id==TEXT("boat-yard") || Id==TEXT("island-garage") ? EPerformance::Workshop : EPerformance::Counter;
-        // Leave the entrance, counter and lift path clear. Patrons face a companion.
-        if (Id==TEXT("passage-gallery") || Id==TEXT("quay-lounge") || Id==TEXT("meridian-tower"))
-        {
-            const int32 Pairs=Id==TEXT("quay-lounge") ? 2 : 1;
-            for (int32 Pair=0;Pair<Pairs;++Pair)
-                for (int32 Side=0;Side<2;++Side)
-                {
-                    const FVector2D Spot=Site.Center+FVector2D((Pair ? -.24 : .23)*Site.Size.X,Site.Size.Y*-.18+(Side ? .95 : -.95));
-                    FWalker& Guest=Walkers.AddDefaulted_GetRef();
-                    Guest.Path=INDEX_NONE;
-                    Guest.Position=FVector(Spot,FMath::Max(1.05,SampleCoast(OriginM+Site.Center).GroundM+.03)+.10);
-                    Guest.Direction=FVector(0,Side ? -1 : 1,0);
-                    Guest.Speed=0.;
-                    Guest.Job=Id==TEXT("quay-lounge") && Pair==1 ? EPerformance::Dance : EPerformance::Converse;
-                }
-        }
-    }
-    FRandomStream Appearances(74041);
     TArray<int32> Roles;
     for (int32 RoleIndex=0;RoleIndex<StreetPersonCount;++RoleIndex)
     {
@@ -325,41 +187,8 @@ void ASailingMegaIsland::BuildLife()
         }
     }
     if (!Roles.IsEmpty())
-        for (auto& Agent : Walkers) Agent.Appearance=Roles[Appearances.RandRange(0,Roles.Num()-1)];
-    for (int32 I=0; I<12; ++I)
-    {
-        const int32 Road=I<8 ? 0 : I<10 ? 1 : 2;
-        const bool bReverse=I%2==1;
-        const int32 Path=Paths.Num();
-        Paths.AddDefaulted_GetRef().Build(Roads[Road],bReverse ? -1.68 : 1.68,bReverse);
-        const FName Name=I%5==0 ? TEXT("Bus") : I%3==0 ? TEXT("Van") : TEXT("Taxi");
-        auto* Mesh=MovingMesh(Name,NAME_None,false);
-        if (!Mesh) continue;
-        Sailing::SetExplorerObstacle(*Mesh,false);
-        Mesh->SetVisibility(false);
-        Mesh->SetCastShadow(true);
-        const FVector Size=Name==TEXT("Bus") ? FVector(10.8,2.55,3.28) :
-            Name==TEXT("Van") ? FVector(5.05,1.98,2.19) : FVector(4.73,1.84,1.49);
-        const double Pace=Name==TEXT("Bus") ? .70 : Name==TEXT("Van") ? .86 : 1.;
-        Cars.Add({Mesh,Path,Paths[Path].Length*(I+.25)/13.,0,Size,false,Pace});
-    }
-    // Deliveries circle the unpaved apron between the warehouses and the container stacks.
-    if (auto* Delivery=MovingMesh(TEXT("Van"),NAME_None,false))
-    {
-        Sailing::SetExplorerObstacle(*Delivery,false);
-        const FVector2D Loop[]={{-74.,-318.},{64.,-318.},{74.,-323.},{74.,-335.},
-            {65.,-341.},{-69.,-341.},{-80.,-335.},{-80.,-324.},{-74.,-318.}};
-        FVector Stops[UE_ARRAY_COUNT(Loop)];
-        for (int32 J=0; J<UE_ARRAY_COUNT(Loop); ++J)
-            Stops[J]=FVector(Loop[J],SampleCoast(OriginM+Loop[J]).GroundM-.16);
-        const int32 Path=Paths.Num();
-        Paths.AddDefaulted_GetRef().Build({TEXT("Freight apron"),Stops,UE_ARRAY_COUNT(Stops),3.2,false,true},0.);
-        Delivery->SetCastShadow(true);
-        Delivery->SetVisibility(false);
-        Cars.Add({Delivery,Path,0.,0.,{4.85,1.96,2.22},true,.86});
-    }
+        for (int32 I=0; I<Walkers.Num(); ++I) Walkers[I].Appearance=Roles[I%Roles.Num()];
     StreamPerformances();
-    BuildFauna();
 }
 
 void ASailingMegaIsland::AnimateResident(FResident& R,FWalker& Agent,bool bWalk)
@@ -531,21 +360,6 @@ void ASailingMegaIsland::MovePedestrian(int32 Index,double Dt,const TOptional<FV
 void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
 {
     const FVector Focus=Yacht.WorldFocus();
-    if (LastWorldFocus.SizeSquared()>FMath::Square(900.))
-    {
-        for (auto& R : Residents) if (R.Agent!=INDEX_NONE)
-        {
-            R.Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            R.Mesh->SetComponentTickEnabled(false);
-            R.Mesh->SetVisibility(false); R.Agent=INDEX_NONE; R.Playing=nullptr;
-        }
-        for (auto& C : Cars) if (C.Mesh->IsQueryCollisionEnabled() || C.Mesh->IsVisible())
-        {
-            C.Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            C.Mesh->SetVisibility(false);
-        }
-        return;
-    }
     auto& Explorer=Yacht.Explorer();
     const bool bPedestrian=Explorer.Mode()==ESkipperMode::Shore && !Explorer.Incapacitated();
     const FVector PlayerFeet=Explorer.ShoreFooting();
@@ -860,19 +674,12 @@ FMeridianSoundLevels ASailingMegaIsland::SoundAt(FVector WorldCm) const
 {
     FMeridianSoundLevels Sound;
     const FVector Eye(LocalXY(WorldCm),WorldCm.Z*.01);
-    if (Eye.SizeSquared2D()>FMath::Square(810.) || Eye.Z<-.5) return Sound;
+    if (Eye.Z<-.5) return Sound;
     const auto Near=[&](const FVector& Source,double Range) {
         return float(1.-FMath::SmoothStep(Range*.09,Range,FVector::Dist(Eye,Source)));
     };
     Sound.Enclosure=UnderRoof(WorldCm) ? 1.f : 0.f;
     const float Outdoor=1.f-.76f*Sound.Enclosure;
-    Sound.Machinery=Outdoor*Near(FVector(0,-324,6),290.);
-    Sound.Welding=HarbourFX ? Outdoor*Near(FVector(WeldingBench,6.7),32.)*HarbourFX->WeldingPower() : 0.f;
-    for (const auto& P : Braziers)
-        Sound.Fire=FMath::Max(Sound.Fire,Outdoor*Near(FVector(P,SampleCoast(OriginM+P).GroundM+1.),9.));
-    for (const auto& Car : Cars)
-        if (Car.Mesh->IsVisible() && Car.Speed>1.)
-            Sound.Tyres=FMath::Max(Sound.Tyres,Outdoor*float(FMath::Min(Car.Speed/8.,1.))*Near((Car.Mesh->Bounds.Origin-GetActorLocation())*.01,34.));
     for (const auto& Person : Residents)
         if (Person.Agent>=0) Sound.Crowd+=Near(Walkers[Person.Agent].Position,16.)*.105f;
     Sound.Crowd=FMath::Min(1.f,Sound.Crowd);
@@ -883,7 +690,8 @@ FMeridianSoundLevels ASailingMegaIsland::SoundAt(FVector WorldCm) const
 void ASailingMegaIsland::AdvanceTradeBoat(const ASailingYachtPawn& Yacht,int32 Slot,double Cycle,bool bOnRoute)
 {
     auto& TradeBoat=TradeBoats[Slot];
-    const bool bVisible=LastWorldFocus.SizeSquared()<FMath::Square(800.) && (!bOnRoute || Cycle<.22 || Cycle>.78);
+    const FVector2D Yard=Sailing::Islands::FirstStop(EMeridianService::Yard).Pier();
+    const bool bVisible=bOnRoute && FVector2D::DistSquared(LastWorldFocus,Yard)<FMath::Square(480.) && (Cycle<.22 || Cycle>.78);
     if (!bVisible)
     {
         if (TradeBoat && TradeBoat->IsVisible())
@@ -899,13 +707,8 @@ void ASailingMegaIsland::AdvanceTradeBoat(const ASailingYachtPawn& Yacht,int32 S
         if (TradeBoat) Sailing::SetExplorerObstacle(*TradeBoat,false);
     }
     if (!TradeBoat) return;
-    // The service fleet ties between the east-side ladders and turns beyond the pier tip.
-    constexpr double DockY[]={-316.5,-324.,-338.5,-346.};
-    const double DockX=EastVisitorPierX+VisitorPierWidthM*.5+2.4;
-    const FVector2D SeaLaneOffset(Slot*3.7,Slot*-7.);
-    const FVector2D Lane[]={{DockX,DockY[Slot]},{DockX,-368.-Slot*4.},
-        FVector2D(-164.,-379.)+SeaLaneOffset,FVector2D(-217.,-407.)+SeaLaneOffset,
-        FVector2D(-253.,-483.)+SeaLaneOffset,FVector2D(-258.,-544.)+SeaLaneOffset,FVector2D(-270.,-706.)+SeaLaneOffset};
+    const FVector2D Start=Yard+FVector2D(-16.-Slot*9.,4.3);
+    const FVector2D Lane[]={Start,Start+FVector2D(-51.,2.),Yard+FVector2D(-95.,-39.),Yard+FVector2D(-128.,-140.)};
     const double Outward=bOnRoute ? FMath::Clamp(FMath::Min(Cycle,1.-Cycle)/.22,0.,1.) : 0.;
     const double Along=Outward*(UE_ARRAY_COUNT(Lane)-1);
     const int32 I=FMath::Min(int32(Along),int32(UE_ARRAY_COUNT(Lane)-2));
@@ -956,9 +759,7 @@ void ASailingMegaIsland::Advance(ASailingYachtPawn& Yacht, float Dt)
         for (int32 I=0; I<CrossingSignals.Num(); ++I)
             if (CrossingSignals[I]) CrossingSignals[I]->SetVisibility(PedestrianGreen(I/4,CityTime)==(I%2==1));
     }
-    if (!bLifeBuilt && LastWorldFocus.SizeSquared()<FMath::Square(850.)) BuildLife();
     if (bLifeBuilt) AdvanceLife(Yacht,Dt);
-    if (bLifeBuilt) AdvanceFauna(Yacht,Dt);
     if (!LoungeStageCm.IsNearlyZero())
     {
         const bool bNear=FVector::DistSquared(Yacht.WorldFocus(),LoungeStageCm)<FMath::Square(2200.);

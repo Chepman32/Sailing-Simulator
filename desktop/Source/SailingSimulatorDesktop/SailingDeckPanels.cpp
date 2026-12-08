@@ -200,6 +200,31 @@ void DrawDetail(const FDeckPainter& P, const ASailingPlayerController& Player, c
     }
     else P.Text(Prices(Entry), X, Y, 18, Amber, true);
     Y += 42;
+    if (Browse && RecipeFor(Item))
+    {
+        TArray<FIngredient> Missing;
+        const auto Craft=Player.Wallet().PreviewCraft(Item,&Missing);
+        P.Button(TEXT("CraftGear"),TEXT("Craft one · C"),X,Y,W,43,
+            Craft==ESailingCraftResult::Crafted && !Diver.Incapacitated(),true);
+        Y+=51;
+        if (Craft==ESailingCraftResult::MissingMaterials)
+        {
+            TArray<FString> Labels;
+            const auto DisplayPart=[](EItem Input,int32 Units) {
+                return FString::Printf(TEXT("%s ×%d"),*Loc::String(Get(Input).Name),Units);
+            };
+            for (const auto& Part : Missing)
+            {
+                FString Label=DisplayPart(Part.Item,Part.Units);
+                if (Part.Alternative!=EItem::None)
+                    Label=Loc::Format(TEXT("{0} or {1}"),{Label,DisplayPart(Part.Alternative,Part.AlternativeUnits)});
+                Labels.Add(MoveTemp(Label));
+            }
+            Y=P.Paragraph(Loc::Format(TEXT("Missing: {0}"),{FString::Join(Labels,TEXT(", "))}),X,Y,W,14,Muted)+9;
+        }
+        else if (Craft==ESailingCraftResult::NoSpace)
+            Y=P.Paragraph(TEXT("Inventory full"),X,Y,W,14,Muted)+9;
+    }
     const FString Action = PrimaryAction(Item, Browse, Diver);
     if (!Action.IsEmpty())
     {
@@ -294,7 +319,7 @@ void DrawGear(const FDeckPainter& P, const ASailingPlayerController& Player, con
     if (Player.AimedMarker(Yacht))
         P.Button(TEXT("RecoverMarker"), TEXT("Recover buoy · B"), DetailX + 24, Bottom - 57, Right - DetailX - 48, 40,
             !Player.IsPaused() && Player.Wallet().RoomFor(EItem::Buoy) != INDEX_NONE);
-    P.Text(Browse ? TEXT("Arrows   Select     Enter   Buy     1   Back to hold") :
+    P.Text(Browse ? TEXT("Arrows   Select     C   Craft     Enter   Buy     1   Back") :
         TEXT("Arrows   Select     Enter   Action     X   Sell one     Shift+X   Sell stack"),
         Left, Size.Y - 42, 14, Muted, false, Right - Left - 256.);
     P.Text(Player.NoticeText(), Right - 230., Size.Y - 42, 14, Accent, false, 230.);

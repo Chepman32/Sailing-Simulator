@@ -1,23 +1,32 @@
 #include "SailingIslandCoast.h"
 
-#include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
+#include "SailingArchipelago.h"
 
 namespace Sailing::Meridian
 {
 TConstArrayView<FFloat16Color> CoastTexels()
 {
     static const TArray<FFloat16Color> Stored=[] {
-        TArray<uint8> Bytes;
         TArray<FFloat16Color> Field;
-        const FString Path = FPaths::ProjectContentDir()/TEXT("MegaIsland/Data/CoastField.rgba16");
-        constexpr int32 Count = FieldWidth*FieldWidth;
-        if (FFileHelper::LoadFileToArray(Bytes,*Path) && Bytes.Num() == Count*sizeof(FFloat16Color))
+        Field.Init(FFloat16Color(FLinearColor(-36.,1000.,1.,0.)),FieldWidth*FieldWidth);
+        for (const auto& Cay : Islands::Cays())
         {
-            Field.SetNumUninitialized(Count);
-            FMemory::Memcpy(Field.GetData(),Bytes.GetData(),Bytes.Num());
+            // Rasterize only the island and its shoaling band into the shared CPU/GPU survey.
+            const FVector2D Reach=Cay.Radii*(1.36*(1.+110./Cay.Radii.GetMin()));
+            const FVector2D Low=(Cay.Centre-Reach-FVector2D(FieldFirstM))/FieldCellM;
+            const FVector2D High=(Cay.Centre+Reach-FVector2D(FieldFirstM))/FieldCellM;
+            const int32 MaxX=FMath::Min(FieldWidth-1,FMath::CeilToInt(High.X));
+            const int32 MaxY=FMath::Min(FieldWidth-1,FMath::CeilToInt(High.Y));
+            for (int32 Y=FMath::Max(0,FMath::FloorToInt(Low.Y)); Y<=MaxY; ++Y)
+                for (int32 X=FMath::Max(0,FMath::FloorToInt(Low.X)); X<=MaxX; ++X)
+                {
+                    const FVector2D Local=FVector2D(FieldFirstM)+FVector2D(X,Y)*FieldCellM;
+                    const double Distance=Cay.Distance(Local);
+                    auto& Texel=Field[Y*FieldWidth+X];
+                    if (Distance<110. && Distance<Texel.G.GetFloat())
+                        Texel=FFloat16Color(FLinearColor(Cay.Height(Local,Distance),Distance,1.,1.));
+                }
         }
-        else UE_LOG(LogTemp, Error, TEXT("Meridian Island coastal field is missing or corrupt: %s"),*Path);
         return Field;
     }();
     return Stored;
@@ -88,14 +97,7 @@ bool Sailing::InPortWater(FVector2D WorldM, double MarginM)
         InReach(WorldM,{388.,6.},{435.,-104.},47.)) return true;
 
     const FVector2D P = WorldM-OriginM;
-    const auto InBox = [&](double W, double E, double S, double N)
-    {
-        return P.X >= W-MarginM && P.X <= E+MarginM && P.Y >= S-MarginM && P.Y <= N+MarginM;
-    };
-    // Enclose both breakwaters, the pontoons and the independently dredged cargo dock.
-    if (InBox(Breakwaters[0].Start.X,Breakwaters[1].End.X,Breakwaters[0].End.Y,QuayV+4.) ||
-        InBox(-120.,120.,-553.,-380.)) return true;
-    if (InReach(P,{0.,-630.},{0.,-535.},68.)) return true;
-    // Only the final buoyed legs are port waters. The route originates offshore.
-    return InReach(P,Approach[4],Approach[5],37.) || InReach(P,Approach[5],Approach[6],37.);
+    for (const auto& Cay : Islands::Cays())
+        if (Cay.HasPier() && InReach(P,Cay.Pier()-FVector2D(0.,24.),Cay.Pier()+FVector2D(0.,18.),17.)) return true;
+    return false;
 }

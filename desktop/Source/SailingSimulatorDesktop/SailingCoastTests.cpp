@@ -23,6 +23,7 @@
 #include "SailingChart.h"
 #include "SailingExplorer.h"
 #include "SailingIslandCoast.h"
+#include "SailingArchipelago.h"
 #include "SailingMegaIsland.h"
 #include "SailingPortState.h"
 #include "SailingWallet.h"
@@ -654,8 +655,8 @@ bool FSharksOutsidePortsTest::RunTest(const FString&)
         Hull->SetPhysicsLinearVelocity(Velocity);
     };
     using namespace Sailing::Meridian;
-    const FVector Stations[]={At({-258.,-565.},.25),At({-260.,-516.},.25),At({-259.,-365.},.25),
-        At({-290.,-306.},.25),At({27.,-426.},.25),FVector(40100.,-4260.,25.),FVector(43700.,-14400.,25.)};
+    TArray<FVector> Stations={FVector(40100.,-4260.,25.),FVector(43700.,-14400.,25.)};
+    for (const auto& Cay : Sailing::Islands::Cays()) if (Cay.HasPier()) Stations.Add(At(Cay.Pier(),.25));
     for (const FVector Point : Stations)
     {
         TestTrue(TEXT("The basin or buoyed approach is reserved"),Sailing::InPortWater(FVector2D(Point)*.01));

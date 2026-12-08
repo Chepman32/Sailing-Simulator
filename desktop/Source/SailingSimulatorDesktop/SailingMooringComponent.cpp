@@ -1,6 +1,7 @@
 #include "SailingMooringComponent.h"
 
 #include "SailingIslandCoast.h"
+#include "SailingArchipelago.h"
 #include "SailingPhysics.h"
 
 namespace Sailing
@@ -47,8 +48,8 @@ namespace Meridian
 {
 FVector2D BerthCenter(int32 Index)
 {
-    check(Index>=0 && Index<UE_ARRAY_COUNT(BerthU));
-    return OriginM+FVector2D(BerthU[Index],QuayV-BerthSetbackM);
+    const auto& Cay=Islands::Cays()[Index];
+    return OriginM+Cay.Pier()-FVector2D(0.,Islands::PierHalfWidth+3.42);
 }
 
 bool CanMoor(FVector2D Position, FVector2D Heading, FVector2D Velocity, int32 Berth)

@@ -17,7 +17,11 @@ namespace
 const FVector CargoSlot(-1120.,0.,219.);
 const FVector Davit(-825.,265.,230.);
 const FVector Gangway(-1560.,365.,219.);
-const FVector2D Penthouse(190.,-84.);
+FVector PenthouseBase()
+{
+    const auto& Site=Sailing::Islands::FirstStop(EMeridianService::Tower);
+    return FVector(Site.Centre,Site.TowerHeights().Y+Site.TowerSize.Z+.45);
+}
 constexpr double LiftDuration=5.8;
 const FVector OffroadSize(4.58,1.99,2.01);
 
@@ -57,7 +61,7 @@ TOptional<FVector> QuayLanding(const ASailingJetSki& Ship,const ASailingYachtPaw
 
 bool ASailingMegaIsland::ExpeditionAtQuay() const
 {
-    return Expedition && Expedition->CanDismount() && FVector2D::Distance(LocalXY(Expedition->GetActorLocation()),{29.,-399.4})<35.;
+    return Expedition && Expedition->CanDismount() && FVector2D::Distance(LocalXY(Expedition->GetActorLocation()),Sailing::Islands::ExpeditionBerth())<35.;
 }
 
 bool ASailingMegaIsland::NearFlightDeck(const USailingExplorer& Explorer) const
@@ -198,9 +202,8 @@ void ASailingMegaIsland::AdvanceFleet(ASailingYachtPawn& Yacht,float Seconds)
 FString ASailingMegaIsland::EnterPenthouse(ASailingYachtPawn& Yacht)
 {
     if (!bPenthouseBuilt || Yacht.Explorer().Mode()!=ESkipperMode::Shore) return {};
-    const double Z=SampleCoast(OriginM+FVector2D(183,-51)).GroundM+142.16;
-    Yacht.Explorer().Arrive(Yacht,At(Penthouse+FVector2D(0,2.0),Z),true);
-    return TEXT("Meridian penthouse");
+    Yacht.Explorer().Arrive(Yacht,At(PenthouseBase()+FVector(0,2.,.05)),true);
+    return TEXT("Signal Cay penthouse");
 }
 
 void ASailingMegaIsland::BuildInvestments()
@@ -208,21 +211,21 @@ void ASailingMegaIsland::BuildInvestments()
     if (!Economy) return;
     const auto& P=Economy->State;
     if (P.CompanyShares==BuiltShares && bResortBuilt==P.bResort && bPenthouseBuilt==P.bPenthouse) return;
-    const double Office=SampleCoast(OriginM+FVector2D(-322,-265)).GroundM;
+    const FVector2D Office=Sailing::Islands::FirstStop(EMeridianService::Port).Rim(-1.15,-7.);
     for (int32 I=BuiltShares; I<P.CompanyShares; ++I)
     {
-        const FVector Here(-331.+I*5.4,-274.37,Office+6.22);
-        Box(TEXT("Blue"),Here,{4.80,.20,1.95});
-        Box(TEXT("Yellow"),Here+FVector(0,-.13,-.76),{4.5,.07,.12});
-        Sign(FString::Printf(TEXT("ML / %02d"),I+1),Here+FVector(0,-.17,.11),.39);
+        const FVector2D Place=Office+FVector2D(I*1.4,0.);
+        const FVector Here(Place,SampleCoast(OriginM+Place).GroundM+.75);
+        Box(TEXT("Timber"),Here,{1.25,.15,1.5},true);
+        Sign(FString::Printf(TEXT("ML / %02d"),I+1),Here+FVector(0,-.10,.1),.19);
     }
     BuiltShares=P.CompanyShares;
     if (P.bResort && !bResortBuilt)
     {
-        const FVector2D Centre(587.,-239.);
+        const FVector2D Centre=Sailing::Islands::FirstStop(EMeridianService::Lounge).Rim(.3,-16.);
         const double Z=SampleCoast(OriginM+Centre).GroundM+.27;
         Box(TEXT("Timber"),FVector(Centre,Z-.12),{22.,11.,.24},true);
-        Bar(TEXT("Timber"),FVector(Centre+FVector2D(0.,5.5),Z),FVector(584.,-231.,SampleCoast(OriginM+FVector2D(584,-231)).GroundM+.15),3.4,.16,true);
+        Bar(TEXT("Timber"),FVector(Centre+FVector2D(0.,5.5),Z),FVector(Centre+FVector2D(-3.,8.),SampleCoast(OriginM+Centre+FVector2D(-3.,8.)).GroundM+.15),3.4,.16,true);
         for (int32 I=0; I<4; ++I)
         {
             const FVector Place(Centre+FVector2D(-8.6+I*5.7,.0),Z+.03);
@@ -231,7 +234,7 @@ void ASailingMegaIsland::BuildInvestments()
             Box(TEXT("Timber"),Place+FVector(0,0,1.20),{.11,.11,2.4},true);
         }
         Sign(TEXT("EAST BEACH CLUB"),FVector(Centre+FVector2D(0.,-5.35),Z+.73),.61);
-        const FVector2D Pad(596.,-225.);
+        const FVector2D Pad=Centre+FVector2D(9.,14.);
         const double DeckZ=SampleCoast(OriginM+Pad).GroundM+.38;
         Box(TEXT("Concrete"),FVector(Pad,DeckZ-.17),{13.,12.,.34},true);
         for (double Side : {-1.,1.})
@@ -242,8 +245,7 @@ void ASailingMegaIsland::BuildInvestments()
     }
     if (P.bPenthouse && !bPenthouseBuilt)
     {
-        const double Z=SampleCoast(OriginM+FVector2D(183,-51)).GroundM+142.11;
-        const FVector Base(Penthouse,Z);
+        const FVector Base=PenthouseBase();
         Box(TEXT("Marble"),Base-FVector(0,0,.13),{14.,11.,.28},true);
         Box(TEXT("White"),Base+FVector(0,-.7,3.46),{14.4,9.7,.32},true);
         for (double X : {-3.5,3.5})
@@ -258,7 +260,8 @@ void ASailingMegaIsland::BuildInvestments()
         InteriorVolumes.Emplace(Base+FVector(-6.8,-5.3,0.),Base+FVector(6.8,4.1,3.3));
         const FVector Return=Base+FVector(0,3.,1.28);
         Box(TEXT("LightWarm"),Return+FVector(0,.16,-.56),{.47,.22,.44});
-        Points.Add({At(Return),At({183.+29.*.31,-51.+27.*.23-.75},Z-142.11+.09),EUse::Lift});
+        const FVector2D Landing=Sailing::Islands::FirstStop(EMeridianService::Tower).Rim(-1.62,-10.);
+        Points.Add({At(Return),At(Landing,SampleCoast(OriginM+Landing).GroundM+.04),EUse::Lift});
         bPenthouseBuilt=true;
     }
     for (const auto& Entry : Batches) Entry.Value->BuildTreeIfOutdated(false,true);

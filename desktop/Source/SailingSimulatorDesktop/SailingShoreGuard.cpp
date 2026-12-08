@@ -1,5 +1,6 @@
 #include "SailingShoreGuard.h"
 #include "SailingIslandCoast.h"
+#include "SailingArchipelago.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
@@ -26,32 +27,19 @@ FVector2D OffsetFromSegment(FVector2D Offset, FVector2D Segment, double InverseL
 
 FShoreMap::FShoreMap(UWorld& World)
 {
-    if (World.GetMapName().EndsWith(TEXT("CoralPass")) && !Meridian::CoastTexels().IsEmpty())
-    {
-        TArray<FVector2D> Coast;
-        for (const FVector2D P : Meridian::KeelCoast) Coast.Add(Meridian::OriginM+P);
-        AddBarrier(Barriers,Coast,true);
-        Coast.Reset();
-        for (const FVector2D P : Meridian::Coast) Coast.Add(Meridian::OriginM+P);
-        AddBarrier(Shorelines,Coast);
-        for (const auto& Part : Meridian::Breakwaters)
+    if (World.GetMapName().EndsWith(TEXT("CoralPass")))
+        for (const auto& Cay : Islands::Cays())
         {
-            const auto Rim = Meridian::BreakwaterRim(Part);
-            AddBarrier(Barriers,Rim);
+            TArray<FVector2D> Rim, Shoal;
+            for (int32 I=0; I<96; ++I)
+            {
+                const double Angle=I*UE_TWO_PI/96.;
+                Rim.Add(Meridian::OriginM+Cay.Rim(Angle));
+                Shoal.Add(Meridian::OriginM+Cay.Rim(Angle,10.));
+            }
+            AddBarrier(Barriers,Shoal);
             AddBarrier(Shorelines,Rim);
         }
-        // Treat the enclosed water as part of the port. The line between the two mole tips is its entrance.
-        const auto& West = Meridian::Breakwaters[0];
-        const auto& East = Meridian::Breakwaters[1];
-        Coast.Reset();
-        for (const FVector2D P : {FVector2D(West.Start.X,Meridian::QuayV), West.Start, West.End,
-                                  East.Start, East.End, FVector2D(East.End.X,Meridian::QuayV)})
-            Coast.Add(Meridian::OriginM+P);
-        AddBarrier(Shorelines,Coast);
-        for (int32 I=0; I<5; ++I)
-            for (double Side : {-1.,1.})
-                WaterObstacles.Add({Meridian::OriginM + Meridian::ChannelBuoy(I,Side),.85});
-    }
     for (TActorIterator<AStaticMeshActor> It(&World); It; ++It)
     {
         UStaticMeshComponent* Mesh = It->GetStaticMeshComponent();

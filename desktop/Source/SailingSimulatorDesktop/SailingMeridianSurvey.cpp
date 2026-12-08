@@ -15,9 +15,9 @@ TOptional<FVector2D> ASailingMegaIsland::ResearchLocation() const
     if (!Economy || Economy->State.SurveyStage!=1) return {};
     switch (Economy->State.SurveyChapter)
     {
-    case 0: return OriginM+FVector2D(-288,-514);
-    case 1: return OriginM+FVector2D(8,-409);
-    case 2: return OriginM+FVector2D(27,558);
+    case 0: return OriginM+Sailing::Islands::FirstStop(EMeridianService::Port).Pier();
+    case 1: return OriginM+Sailing::Islands::ExpeditionBerth()-FVector2D(0.,25.);
+    case 2: return OriginM+Sailing::Islands::FirstStop(EMeridianService::Tower).Rim(1.6,-16.);
     // The south reef drops to ten metres here, with launch clearance around the station.
     case 3: return Outposts[0].Position+FVector2D(8,-18);
     default: return {};
@@ -31,6 +31,12 @@ bool ASailingMegaIsland::CanSurveyHere() const
     const FVector Position=SurveyPosition*.01;
     if (FVector2D::DistSquared(FVector2D(Position),*Site)>FMath::Square(bSubsea ? 26. : 34.)) return false;
     if (bSubsea) return Position.Z<=(Economy->State.SurveyChapter==1 ? -6. : -2.);
+    if (Economy->State.SurveyChapter==2)
+    {
+        const auto& Spire=Sailing::Islands::FirstStop(EMeridianService::Tower);
+        const double Base=Spire.TowerHeights().Y;
+        return Position.Z>=Base+Spire.TowerSize.Z*.35 && Position.Z<=Base+Spire.TowerSize.Z*.9;
+    }
     const double Above=Position.Z-FMath::Max(0.,SampleCoast(*Site).GroundM);
     return Above>=5. && Above<=55.;
 }
@@ -70,9 +76,9 @@ FString ASailingMegaIsland::LaunchSurvey(ASailingYachtPawn& Yacht,bool bSubmersi
 {
     const auto Operator=Yacht.Explorer().Mode();
     if (SurveyCraft || (Operator!=ESkipperMode::Deck && Operator!=ESkipperMode::Shore)) return {};
-    const FVector2D Harbour=bSubmersible ? FVector2D(-343,-340) : FVector2D(-340,-225);
+    const FVector2D Harbour=Sailing::Islands::NearestPier(LocalXY(Yacht.WorldFocus())).Pier()+FVector2D(16.,-16.);
     FVector Start=Operator==ESkipperMode::Deck ? Yacht.GetActorTransform().TransformPosition(FVector(270., bSubmersible ? 810. : -560.,310.)) :
-        At(Harbour,SampleCoast(OriginM+Harbour).GroundM+4.);
+        At(Harbour,4.);
     const bool FlightDeck=!bSubmersible && NearFlightDeck(Yacht.Explorer());
     if (FlightDeck) Start=Expedition->GetActorTransform().TransformPositionNoScale({1120.,0.,708.});
     const double Surface=Yacht.SurfaceHeightM(FVector2D(Start)*.01)*100.;
@@ -132,7 +138,7 @@ void ASailingMegaIsland::AdvanceSurvey(ASailingYachtPawn& Yacht,float Seconds)
         FHitResult Land;
         const bool bLand=GetWorld()->LineTraceSingleByChannel(Land,SurveyPosition,SurveyPosition-FVector(0,0,700.),ECC_Visibility,Trace) && Land.ImpactPoint.Z>Surface;
         if (bLand) Ground=Land.ImpactPoint;
-        if (!bLand || Land.GetComponent()->ComponentHasTag(TEXT("MeridianEarth")))
+        if (!bLand || Land.GetComponent()->ComponentHasTag(TEXT("IslandTerrain")))
             HarbourFX->RotorWash(Ground,(SurveyPosition.Z-Ground.Z)*.01,!bLand,Dt);
     }
     const FVector Size=bSubsea ? FVector(3.3,1.85,1.58) : FVector(1.26,1.12,.36);

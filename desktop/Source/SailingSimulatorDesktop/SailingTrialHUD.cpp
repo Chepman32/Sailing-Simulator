@@ -150,6 +150,25 @@ void ASailingTrialHUD::DrawHUD()
     const USailingExplorer& Explorer = Yacht->Explorer();
     DrawDamageVignette(*Canvas,{ScreenWidth,ScreenHeight},Explorer.DamageVignette());
     const auto* City=Yacht->Meridian();
+    if (Open==ESailingPanel::Phone && City)
+    {
+        const int32 Page=Player->GetPhonePage();
+        const auto Rows=City->PhoneRows(Page,Player->Wallet());
+        const float W=FMath::Min(ScreenWidth-24.,620.), H=194.+Rows.Num()*42.;
+        const float X=(ScreenWidth-W)*.5f, Y=FMath::Max(8.f,(ScreenHeight-H)*.5f);
+        Paint.Box(ETile::Card,X,Y,W,H);
+        Paint.Label(City->PhoneHeading(Page),X+18,Y+15,22,FLinearColor::White,true,W-165);
+        Paint.Label(Loc::Format(TEXT("{0} coins"),{Player->Coins()}),X+W-138,Y+20,14,Accent,true,122);
+        const TCHAR* Tabs[]={TEXT("1  Orders"),TEXT("2  Collection"),TEXT("3  Store")};
+        const float TabW=(W-44.f)/3.f;
+        for (int32 I=0; I<3; ++I)
+            DrawButton(FName(TEXT("PhonePage"),I+1),Tabs[I],X+18+I*(TabW+4.f),Y+52,TabW);
+        for (int32 I=0; I<Rows.Num(); ++I)
+            DrawButton(FName(TEXT("PhoneAction"),I+1),FString::Printf(TEXT("%d  %s"),I+4,*Rows[I]),X+18,Y+96+I*42.,W-36);
+        Paint.Label(Page==1 ? Player->CollectionHint() : Player->NoticeText(),X+20,Y+100+Rows.Num()*42.,13,Accent,false,W-40);
+        DrawButton(TEXT("Close"),TEXT("Close · I / Esc"),X+18,Y+H-47,144);
+        return;
+    }
     if (Open==ESailingPanel::Meridian && City)
     {
         const auto Service=Player->MeridianService();
@@ -243,6 +262,8 @@ void ASailingTrialHUD::DrawHUD()
         FCanvasShapedTextItem Item({X, 151}, Glyphs, FLinearColor::White);
         Canvas->DrawItem(Item);
     }
+    if (City)
+        Paint.Label(TEXT("I  Phone"),16,ScreenHeight-92,12,Muted,false,104);
     if (Player->ChartView().HasWaypoint())
     {
         const float X = (ScreenWidth - 270) * .5f;
@@ -271,7 +292,7 @@ void ASailingTrialHUD::DrawHUD()
     {
         if (City && (Explorer.Mode()==ESkipperMode::Shore || Explorer.Mode()==ESkipperMode::RoadCar ||
                      Explorer.Mode()==ESkipperMode::SurveyCraft) &&
-            Sailing::Meridian::LocalXY(Yacht->WorldFocus()).SizeSquared()<FMath::Square(880.))
+            Sailing::Meridian::SampleCoast(FVector2D(Yacht->WorldFocus())*.01).Coverage>.5)
             FSailingChart::DrawMeridianInset(*this,*Canvas,{16.,ScreenHeight-221.},*Yacht);
         if (City && Explorer.Mode()==ESkipperMode::RoadCar)
         {

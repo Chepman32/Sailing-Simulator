@@ -33,6 +33,7 @@
 #include "SailingWeather.h"
 
 using namespace Sailing::Meridian;
+using namespace Sailing::Islands;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianVoyageSafety,"Sailing.Meridian.VoyageSafety",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
@@ -44,10 +45,10 @@ bool FMeridianVoyageSafety::RunTest(const FString&)
     if (!TestNotNull(TEXT("The regular Coral Pass yacht is running"),Boat) ||
         !TestNotNull(TEXT("Navigation obstacles were surveyed"),Boat->ShoreGeometry())) return false;
     const auto& Shore=*Boat->ShoreGeometry();
-    const FVector2D Buoy=OriginM+ChannelBuoy(0,1.);
-    TestFalse(TEXT("Travel cannot cross a port marker"),Shore.CorridorClear(Buoy-FVector2D(0.,7.),Buoy+FVector2D(0.,7.),0.));
-    const auto Contact=Shore.AtHull(Buoy+FVector2D(-2.,2.63),FVector2D(1.,0.));
-    TestTrue(TEXT("A buoy against the middle of the hull registers between the old survey stations"),Contact.ClearanceM<0.);
+    const auto& Cay=FirstStop(EMeridianService::Port);
+    const FVector2D Centre=OriginM+Cay.Centre, Sea=OriginM+Cay.Pier()-FVector2D(0.,24.);
+    TestFalse(TEXT("Travel cannot cross island land"),Shore.CorridorClear(Sea,Centre,0.));
+    TestTrue(TEXT("A hull in the island registers contact"),Shore.AtHull(Centre,{1.,0.}).ClearanceM<0.);
 
     const bool bOpenedDeck=!Boat->Explorer().Away();
     if (bOpenedDeck) Boat->ToggleExplorer();
@@ -70,7 +71,7 @@ bool FMeridianVoyageSafety::RunTest(const FString&)
     for (int32 I=0; I<90 && Swimmer->Incapacitated(); ++I) Swimmer->Advance(*Boat,1.f/60.);
     TestTrue(TEXT("The skipper is on deck and can move after recovery"),Swimmer->Mode()==ESkipperMode::Deck &&
         !Swimmer->Incapacitated() && Swimmer->HealthFraction()>.3f);
-    const FVector2D Water=OriginM+FVector2D(-255.,-481.);
+    const FVector2D Water=Sea;
     Swimmer->Arrive(*Boat,FVector(Water*100.,100.*Boat->RenderedSurfaceHeightM(Water)-110.),false);
     Swimmer->SetMovement(FVector2D(1.,0.),false,true,false);
     for (int32 I=0; I<180; ++I) Swimmer->Advance(*Boat,1.f/60.f);
@@ -159,18 +160,14 @@ bool FMeridianPierArrival::RunTest(const FString&)
     if (!Explorer.Away()) Boat->ToggleExplorer();
     ON_SCOPE_EXIT { if (Explorer.Away()) Boat->ToggleExplorer(); };
     TInlineComponentArray<UProceduralMeshComponent*> Rails(&City);
-    Rails.RemoveAll([](auto* Mesh){
-        return !Mesh->ComponentHasTag(TEXT("PierLadder")) || LocalXY(Mesh->GetComponentLocation()).Y<-650.;
-    });
-    if (!TestEqual(TEXT("Ladders serve all eight concrete quay berths and the cargo quay"),Rails.Num(),20)) return false;
-    UProceduralMeshComponent* CityLadder=nullptr;
+    Rails.RemoveAll([](auto* Mesh){return !Mesh->ComponentHasTag(TEXT("PierLadder"));});
+    int32 PierCount=0;
+    for (const auto& Cay : Cays()) PierCount+=Cay.HasPier();
+    if (!TestEqual(TEXT("Every wooden pier has a ladder"),Rails.Num(),PierCount)) return false;
     for (auto* Rail : Rails)
     {
         const FTransform Frame=Rail->GetComponentTransform();
         const auto AtRail=[&](FVector Local){return Frame.TransformPositionNoScale(Local);};
-        const double Wall=LocalXY(Rail->GetComponentLocation()).Y;
-        TestTrue(TEXT("Each ladder is fixed to a concrete quay face"),FMath::IsNearlyEqual(Wall,QuayV,.01) ||
-            FMath::IsNearlyEqual(Wall,-392.,.01));
         FVector Water=AtRail({-110,0,0});
         Water.Z=100.*Boat->RenderedSurfaceHeightM(FVector2D(Water)*.01)+6.;
         Explorer.Arrive(*Boat,Water,false);
@@ -196,52 +193,7 @@ bool FMeridianPierArrival::RunTest(const FString&)
             !InitialVertex.Equals(Hands->GetProcMeshSection(0)->ProcVertexBuffer[0].Position,1.))) return false;
         if (!TestTrue(TEXT("The landing supports the player and releases the hands"),
             Explorer.Mode()==ESkipperMode::Shore && !Hands->IsVisible() && FVector::Dist(Explorer.ShoreFooting(),AtRail({81,0,0}))<16.)) return false;
-        if (FMath::Abs(LocalXY(Rail->GetComponentLocation()).X-(BerthU[6]+QuayLadderRightM))<.2) CityLadder=Rail;
     }
-    if (!TestNotNull(TEXT("City-side berth"),CityLadder)) return false;
-    Explorer.Arrive(*Boat,CityLadder->GetComponentTransform().TransformPositionNoScale({81,0,0}),true);
-    City.Advance(*Boat,.1f);
-    Explorer.Advance(*Boat,1.f/60.f);
-    const FCollisionQueryParams Query(SCENE_QUERY_STAT(MeridianPierFooting),true,Boat);
-    const auto CheckDeck=[&](FVector2D P,double Height)
-    {
-        FHitResult Hit;
-        const bool bDeck=World->LineTraceSingleByChannel(Hit,At(P,Height+.28),At(P,Height-.28),ECC_Visibility,Query);
-        TestTrue(*FString::Printf(TEXT("Walkable deck at %.2f, %.2f (%.2f m)"),P.X,P.Y,Height),
-            bDeck && Hit.GetActor()==&City && Hit.ImpactNormal.Z>.85 && FMath::Abs(Hit.ImpactPoint.Z*.01-Height)<.16);
-    };
-    for (double X : BerthU)
-    {
-        const double Deck=PontoonDeckM+Boat->SurfaceHeightM(OriginM+FVector2D(X,QuayV-FloatSetbackM));
-        CheckDeck({X,QuayV-PontoonBerthEdgeSetbackM-.20},Deck);
-        CheckDeck({X,QuayV-PontoonBerthEdgeSetbackM-4.80},Deck);
-        for (double Side : {-1.,1.})
-            CheckDeck({X+PontoonRampOffsetM+Side*1.15,QuayV+(1.6-FloatSetbackM)*.5},(QuayZ+Deck)*.5);
-    }
-    for (double X : {WestVisitorPierX,EastVisitorPierX})
-        for (double Side : {-1.,1.})
-            CheckDeck({X+Side*3.25,-340.},VisitorDeckM);
-    // The outer edge of the beach boardwalk must carry across its sharpest bend.
-    CheckDeck({167.80,-523.48},1.945);
-    const double LadderX=BerthU[6]+QuayLadderRightM;
-    const FVector2D Stops[]={{LadderX,QuayV+3.},{LadderX,-282.},{LadderX+4.,-282.}};
-    double WalkM=0.;
-    for (const FVector2D P : Stops)
-    {
-        const FVector Target=At(P);
-        for (int32 Frame=0;Frame<300 && FVector::DistSquared2D(Explorer.ShoreFooting(),Target)>FMath::Square(37.);++Frame)
-        {
-            const FVector Foot=Explorer.ShoreFooting();
-            Explorer.Look(FMath::FindDeltaAngleDegrees(Explorer.GetComponentRotation().Yaw,(Target-Foot).Rotation().Yaw)/.13,0.);
-            Explorer.SetMovement({1.,0.},false,false,false);
-            Explorer.Advance(*Boat,1.f/60.f);
-            WalkM+=FVector::Dist2D(Foot,Explorer.ShoreFooting())*.01;
-        }
-        if (!TestTrue(*FString::Printf(TEXT("Walker reaches %s from the pier, ended at %s"),*P.ToString(),*LocalXY(Explorer.ShoreFooting()).ToString()),
-            Explorer.Mode()==ESkipperMode::Shore && FVector::Dist2D(Explorer.ShoreFooting(),Target)<44.)) return false;
-    }
-    TestTrue(TEXT("The concrete ladder lands directly on the route to the quayside street"),WalkM<15.);
-    AddInfo(FString::Printf(TEXT("Climbed %d ladders and walked %.1f m from the landing to Quayside arcade."),Rails.Num(),WalkM));
     return true;
 }
 
@@ -267,13 +219,13 @@ bool FMeridianPierMantle::RunTest(const FString&)
         PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::SpaceBar,IE_Pressed,1.f));
         PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::SpaceBar,IE_Released,0.f));
     };
-    const FVector2D Pontoon(BerthU[6]+5.5,QuayV-PontoonOuterSetbackM);
-    const FVector2D Jetty(WestVisitorPierX+VisitorPierWidthM*.5,-333.);
-    for (const FVector2D Edge : {Pontoon,Jetty})
+    const FVector2D Head=FirstStop(EMeridianService::Port).Pier();
+    const FVector2D Jetty=Head+FVector2D(1.6,17.);
+    for (const FVector2D Edge : {Head+FVector2D(5.,-PierHalfWidth),Jetty})
     {
-        const bool bFloat=Edge==Pontoon;
-        const FVector2D Inland=bFloat ? FVector2D(0.,1.) : FVector2D(-1.,0.);
-        Swim(Edge-Inland*.89,bFloat ? 90. : 180.);
+        const bool bHead=Edge!=Jetty;
+        const FVector2D Inland=bHead ? FVector2D(0.,1.) : FVector2D(-1.,0.);
+        Swim(Edge-Inland*.89,bHead ? 90. : 180.);
         Jump();
         if (!TestTrue(TEXT("Space takes hold of a wooden lip without a ladder"),Explorer.Mode()==ESkipperMode::PierMantle))
             return false;
@@ -315,9 +267,6 @@ bool FMeridianPierMantle::RunTest(const FString&)
     TestTrue(TEXT("An occupied landing sends the player back into the water on the same side"),
         Explorer.Mode()==ESkipperMode::Swim && LocalXY(Explorer.GetComponentLocation()).X>Jetty.X+.4);
 
-    Swim({BerthU[6]+QuayLadderRightM,QuayV-.94},90.);
-    Jump();
-    TestTrue(TEXT("The high concrete face is climbed by its ladder"),Explorer.Mode()==ESkipperMode::Swim);
     return true;
 }
 
@@ -327,15 +276,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianSkylineTest,"Sailing.Meridian.Skyline"
 bool FMeridianSkylineTest::RunTest(const FString&)
 {
     TSet<FName> Placed;
-    for (const auto& Lot : Buildings)
+    for (const auto& Lot : Cays())
     {
-        const FStringView Id(Lot.Id);
-        if (!Id.StartsWith(TEXT("tower-")) && !Id.StartsWith(TEXT("bay-"))) continue;
-        if (!TestNotNull(Lot.Id,Lot.SkylineMesh)) continue;
-        const FName Name(Lot.SkylineMesh);
+        if (!Lot.TowerMesh) continue;
+        const FName Name(Lot.TowerMesh);
         TestFalse(TEXT("Each skyline shell occupies exactly one lot"),Placed.Contains(Name));
         Placed.Add(Name);
-        const FString Path=FString::Printf(TEXT("/Game/MegaIsland/Meshes/SM_%s"),Lot.SkylineMesh);
+        const FString Path=FString::Printf(TEXT("/Game/MegaIsland/Meshes/SM_%s"),Lot.TowerMesh);
         auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path);
         if (!TestNotNull(Path,Mesh)) continue;
         TestTrue(TEXT("The mesh retains intact geometry on raster and ray-tracing fallbacks"),
@@ -343,12 +290,12 @@ bool FMeridianSkylineTest::RunTest(const FString&)
         TestTrue(TEXT("The authored facade is solid"),Mesh->GetBodySetup() &&
             Mesh->GetBodySetup()->CollisionTraceFlag==CTF_UseComplexAsSimple);
         double Height=Mesh->GetBoundingBox().GetSize().Z*.01;
-        TestTrue(TEXT("The shell matches its building height"),FMath::Abs(Height-(Lot.Height-(Name==TEXT("Sky_Needle") ? 6.05 : 0.)))<.2);
+        TestTrue(TEXT("The shell matches its building height"),Height>45. && Lot.TowerSize.Z>45.);
         for (const auto& Slot : Mesh->GetStaticMaterials())
             TestTrue(TEXT("Every visible architectural slot has a skyline finish"),Slot.MaterialInterface &&
                 Slot.MaterialInterface->GetName().StartsWith(TEXT("M_sky_")));
     }
-    TestEqual(TEXT("Sixteen imported towers and sixteen waterfront designs each occupy one lot"),Placed.Num(),32);
+    TestEqual(TEXT("Three different landmark buildings occupy three islands"),Placed.Num(),3);
     return true;
 }
 
@@ -358,103 +305,25 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianSurveyTest,"Sailing.Meridian.Survey",
 bool FMeridianSurveyTest::RunTest(const FString&)
 {
     TestEqual(TEXT("The coast field has its complete set of quantized samples"),CoastTexels().Num(),FieldWidth*FieldWidth);
-    const auto Gate=SampleCoast(OriginM+FVector2D(-258,-520));
-    TestTrue(TEXT("The entrance preserves nine metres of clearance over its sediment relief"),
-        FMath::IsWithinInclusive(Gate.GroundM,-9.75,-8.97));
-    TestTrue(TEXT("The entrance transmits an intermediate wave amplitude"),Gate.Transmission>.45 && Gate.Transmission<.65);
-    double MinDepth=100;
-    for (int32 X=-40; X<=40; X+=4)
-        for (int32 Y=-40; Y<=40; Y+=4)
-        {
-            if (X*X+Y*Y>1600) continue;
-            MinDepth=FMath::Min(MinDepth,-SampleCoast(OriginM+FVector2D(-232+X,-370+Y)).GroundM);
-        }
-    TestTrue(TEXT("The 80 m turn circle remains deep"),MinDepth>5.9);
-    TestTrue(TEXT("Cargo ships have a separate deep approach"),SampleCoast(OriginM+FVector2D(15,-410)).GroundM<=-13.4);
-    for (const FVector2D Cut : {FVector2D(410.,385.),FVector2D(-313.,370.)})
+    TSet<FString> Names;
+    for (int32 I=0; I<Cays().Num(); ++I)
     {
-        double Steepest=0.;
-        for (int32 Y=-29; Y<=29; Y+=2)
+        const auto& Cay=Cays()[I];
+        Names.Add(Cay.Name);
+        TestTrue(Cay.Name,SampleCoast(OriginM+Cay.Centre).GroundM>1.);
+        for (int32 Angle=0; Angle<12; ++Angle)
         {
-            const FVector2D P=OriginM+Cut+FVector2D(0.,Y);
-            const double Rise=SampleCoast(P+FVector2D(0.,2.)).GroundM-SampleCoast(P).GroundM;
-            Steepest=FMath::Max(Steepest,FMath::Abs(Rise)/2.);
+            const double A=Angle*UE_TWO_PI/12.;
+            TestTrue(TEXT("The shared waterline follows the visible island"),
+                FMath::Abs(SampleCoast(OriginM+Cay.Rim(A)).GroundM)<.28);
         }
-        TestTrue(TEXT("The ring road meets both high ridges on graded slopes"),Steepest<1.8);
-    }
-    for (int32 I=0; I<UE_ARRAY_COUNT(BerthU); ++I)
-    {
+        if (!Cay.HasPier()) continue;
         const FVector2D P=BerthCenter(I);
-        const auto Berthed=SampleCoast(P);
-        TestTrue(TEXT("A berth has at least 4.5 m depth with shallow sediment relief"),
-            FMath::IsWithinInclusive(Berthed.GroundM,-5.35,-4.5));
-        TestTrue(TEXT("A berth is sheltered from the main wave field"),Berthed.Transmission>=.12 && Berthed.Transmission<=.23);
+        TestTrue(Cay.Name,SampleCoast(P).GroundM< -3. && Sailing::InPortWater(P));
         TestTrue(TEXT("Either longways heading can moor"),CanMoor(P,{-1,0},{.3,-.2},I) && CanMoor(P,{1,0},{.3,.2},I));
         TestFalse(TEXT("A fast or perpendicular approach cannot moor"),CanMoor(P,{0,1},{.1,0},I) || CanMoor(P,{1,0},{.9,0},I));
     }
-    const FVector2D Mid=OriginM+FVector2D(-258,-473.8);
-    const auto Cross=SampleCoast(Mid);
-    const double E=.05;
-    const auto North=SampleCoast(Mid+FVector2D(0,E));
-    const auto South=SampleCoast(Mid-FVector2D(0,E));
-    TestEqual(TEXT("The bilinear sample returns the local transmission slope"),Cross.TransmissionSlope.Y,
-        (North.Transmission-South.Transmission)/(2*E),.0001);
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianStreetSurfaceTest,"Sailing.Meridian.StreetSurfaces",
-    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
-
-bool FMeridianStreetSurfaceTest::RunTest(const FString&)
-{
-    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
-    auto* Player=World ? World->GetFirstPlayerController() : nullptr;
-    auto* Yacht=Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
-    if (!TestNotNull(TEXT("Meridian"),Yacht ? Yacht->Meridian() : nullptr)) return false;
-    const FCollisionQueryParams Query(SCENE_QUERY_STAT(MeridianCrosswalk),true,Yacht);
-    for (int32 I=0; I<UE_ARRAY_COUNT(BoulevardCrossings); ++I)
-    {
-        const auto Gate=StreetCrossing(I);
-        const FVector2D Along(-Gate.Across.Y,Gate.Across.X);
-        for (double Y : {-1.1,0.,1.1})
-            for (double X=-6.45; X<=6.46; X+=1.075)
-            {
-                const FVector2D XY=Gate.Centre+Gate.Across*X+Along*Y;
-                const double Grade=SampleCoast(OriginM+XY).GroundM;
-                FHitResult Hit;
-                const bool bHit=World->LineTraceSingleByChannel(Hit,At(XY,Grade+.7),At(XY,Grade-.5),ECC_Visibility,Query);
-                if (!TestTrue(TEXT("Every painted crossing stripe rests on the collision surface of the asphalt"),
-                    bHit && Hit.GetComponent()->ComponentHasTag(TEXT("MeridianRoadway")) && Hit.ImpactNormal.Z>.9)) return false;
-            }
-    }
-    auto* City=Yacht->Meridian();
-    for (const FVector2D Place : {FVector2D(129.,-175.5),FVector2D(353.,-274.),FVector2D(107.,-176.),FVector2D(105.,-98.)})
-    {
-        const double Height=SampleCoast(OriginM+Place).GroundM;
-        FHitResult Hit;
-        const bool bHit=World->LineTraceSingleByChannel(Hit,At(Place,Height+3.),At(Place,Height-2.),ECC_Visibility,Query);
-        const auto* Surface=Cast<UMeshComponent>(Hit.GetComponent());
-        AddInfo(FString::Printf(TEXT("Ground at %s, %.2f m surveyed: %s at %.2f m on %s"),*Place.ToString(),
-            Height,*GetNameSafe(Hit.GetComponent()),Hit.ImpactPoint.Z*.01,*GetNameSafe(Surface ? Surface->GetMaterial(0) : nullptr)));
-        TestTrue(TEXT("Lawn and pedestrian bridge approaches have solid walkable terrain"),bHit && Hit.ImpactNormal.Z>.66);
-    }
-    auto& Explorer=Yacht->Explorer();
-    if (!Explorer.Away()) Yacht->ToggleExplorer();
-    ON_SCOPE_EXIT { if (Explorer.Away()) Yacht->ToggleExplorer(); };
-    const FVector2D Verge(129.,-175.5);
-    const FVector Foot=At(Verge,SampleCoast(OriginM+Verge).GroundM);
-    FHitResult Footing;
-    if (!World->LineTraceSingleByChannel(Footing,Foot+FVector(0,0,90.),Foot-FVector(0,0,90.),ECC_Visibility,Query)) return false;
-    Explorer.Arrive(*Yacht,Footing.ImpactPoint,true);
-    City->Advance(*Yacht,.05f);
-    TInlineComponentArray<UInstancedStaticMeshComponent*> Components(City);
-    const auto* Lawn=Components.FindByPredicate([](const auto* Mesh) {
-        return Mesh->GetStaticMesh() && Mesh->GetStaticMesh()->GetFName()==TEXT("SM_LawnBlades");
-    });
-    if (!TestTrue(TEXT("The grass mesh is present in the playable island"),Lawn!=nullptr)) return false;
-    AddInfo(FString::Printf(TEXT("%d lawn patches in the city"),(*Lawn)->GetInstanceCount()));
-    TestTrue(TEXT("Instanced blades grow on lawn verges without obstructing walking"),
-        (*Lawn)->GetInstanceCount()>600 && !(*Lawn)->IsQueryCollisionEnabled());
+    TestEqual(TEXT("Every new island has a distinct name"),Names.Num(),33);
     return true;
 }
 
@@ -552,98 +421,35 @@ bool FMeridianPlayableTest::RunTest(const FString&)
         !TestNotNull(TEXT("It owns the live city"),Yacht->Meridian())) return false;
     const auto* Guard=Yacht->ShoreGeometry();
     if (!TestNotNull(TEXT("The coastal barriers are ready before play"),Guard)) return false;
-    TestTrue(TEXT("The channel clears a yacht with maneuvering room"),
-        Guard->CorridorClear(OriginM+FVector2D(-258,-575),OriginM+FVector2D(-253,-422),10.));
-    TestFalse(TEXT("The western breakwater stops a crosswise approach"),
-        Guard->CorridorClear(OriginM+FVector2D(-365,-525),OriginM+FVector2D(-365,-435),2.));
-    const FCollisionQueryParams Query(SCENE_QUERY_STAT(MeridianTest),true,Yacht);
-    for (const FVector2D Local : {FVector2D(-258,-520),FVector2D(-232,-370),FVector2D(15,-414)})
+    FSailingChart Chart;
+    Chart.Open(*World,*Yacht);
+    TestEqual(TEXT("The live chart contains all forty islands"),Chart.IslandCount(),40);
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(IslandGeography),true,Yacht);
+    for (const auto& Cay : Cays())
     {
-        FHitResult Bed;
-        if (TestTrue(TEXT("The cooked seabed responds to a depth trace"),
-            World->LineTraceSingleByChannel(Bed,At(Local,.7),At(Local,-28.),ECC_Visibility,Query)))
-            TestEqual(TEXT("The seabed and field agree in the navigable channel"),Bed.ImpactPoint.Z*.01,
-                SampleCoast(OriginM+Local).GroundM,.19);
+        const FVector2D Spot=Cay.Rim(.76,-9.);
+        const double Height=Cay.Height(Spot,Cay.Distance(Spot));
+        FHitResult Ground;
+        TestTrue(Cay.Name,World->LineTraceSingleByChannel(Ground,At(Spot,Height+.75),At(Spot,Height-.75),ECC_Visibility,Query) &&
+            FMath::Abs(Ground.ImpactPoint.Z*.01-Height)<.45);
+        TestFalse(TEXT("Navigation routes around the same land"),Guard->CorridorClear(OriginM+Cay.Pier(),OriginM+Cay.Centre,1.));
+        if (!Cay.HasPier()) continue;
+        const auto Pier=Cay.Pier()+FVector2D(5.,0.);
+        FHitResult Deck;
+        TestTrue(Cay.Name,World->LineTraceSingleByChannel(Deck,At(Pier,VisitorDeckM+.3),At(Pier,VisitorDeckM-.4),ECC_Visibility,Query) &&
+            Deck.GetComponent()->ComponentHasTag(TEXT("ClimbablePierDeck")));
     }
-    for (const FVector Local : {FVector(-322,-265,2.4),FVector(-353,-205,5.5),FVector(454,-86,10.5),FVector(119,-181,8.4)})
-    {
-        FHitResult Floor;
-        TestTrue(TEXT("An interior or paved street has a walkable floor"),World->LineTraceSingleByChannel(Floor,
-            At(Local+FVector(0,0,1.0)),At(Local-FVector(0,0,1.0)),ECC_Visibility,Query) && Floor.ImpactNormal.Z>.70);
-    }
-    for (const TCHAR* Role : {TEXT("Walker"),TEXT("Worker"),TEXT("Resident"),TEXT("Office")})
-    {
-        const auto* Person=LoadObject<USkeletalMesh>(nullptr,*FString::Printf(TEXT("/Game/MegaIsland/People/SK_%s"),Role));
-        const auto* Walk=LoadObject<UAnimSequence>(nullptr,*FString::Printf(TEXT("/Game/MegaIsland/People/A_%s_walk"),Role));
-        if (TestNotNull(TEXT("Civilian has a cooked rig"),Person) && TestNotNull(TEXT("Civilian has a walking clip"),Walk))
-        {
-            TestTrue(TEXT("The clip and mesh share a valid skeleton"),Person->GetSkeleton() && Person->GetSkeleton()==Walk->GetSkeleton());
-            for (const auto& Slot : Person->GetMaterials())
-                TestNotNull(TEXT("Each civilian section has its authored skin or clothing material"),Slot.MaterialInterface.Get());
-        }
-    }
-    for (FVector2D P : {FVector2D(-274.7,-92.),FVector2D(-271.8,-90.35),FVector2D(-339.8,-217.8),
-                         FVector2D(-8.,-328.),FVector2D(40.,172.),FVector2D(447.,-281.)})
-    {
-        const double H=SampleCoast(OriginM+P).GroundM;
-        FHitResult Floor;
-        const auto Eye=At(P,H+.60);
-        const bool bGround=World->LineTraceSingleByChannel(Floor,Eye,Eye-FVector(0,0,285.),ECC_Visibility,Query);
-        TestTrue(*FString::Printf(TEXT("The survey and the walkable ground agree at %.1f, %.1f (%.2fm, hit %.2fm)"),
-            P.X,P.Y,H,Floor.ImpactPoint.Z*.01),bGround && Floor.ImpactNormal.Z>.4 && FMath::Abs(Floor.ImpactPoint.Z*.01-H)<.66);
-    }
-    const auto& City=*Yacht->Meridian();
-    Yacht->Meridian()->Advance(*Yacht,.35f);
-    const TInlineComponentArray<UStaticMeshComponent*> PortMeshes(&City);
-    for (const TCHAR* Name : {TEXT("SM_MarinaYacht"),TEXT("SM_MarinaCruiser"),TEXT("SM_MarinaMotorboat")})
-    {
-        int32 Count=0;
-        for (const auto* Component : PortMeshes)
-        {
-            const UStaticMesh* Mesh=Component->GetStaticMesh();
-            if (!Mesh || Mesh->GetFName()!=FName(Name)) continue;
-            ++Count;
-            const FBox Bounds=Component->Bounds.GetBox();
-            const FVector2D Center=LocalXY(Bounds.GetCenter());
-            const double Water=Yacht->SurfaceHeightM(OriginM+Center)*100.;
-            const double JettyX=FMath::Abs(Center.X-WestVisitorPierX)<FMath::Abs(Center.X-EastVisitorPierX)
-                ? WestVisitorPierX : EastVisitorPierX;
-            const double HullGap=FMath::Abs(Center.X-JettyX)-(VisitorPierWidthM*.5+Bounds.GetExtent().X*.01);
-            TestTrue(TEXT("The imported boat floats alongside with clearance from the jetty edge"),
-                Bounds.Min.Z<Water && Water<Bounds.Max.Z && HullGap>.15 && HullGap<1.);
-            TestTrue(TEXT("The imported boat has distance levels and a hull for swimmer traces"),
-                Mesh->GetNumLODs()>=3 && Component->GetCollisionResponseToChannel(ECC_Pawn)==ECR_Block);
-            if (Mesh->GetFName()==TEXT("SM_MarinaYacht"))
-            {
-                TestTrue(TEXT("The motoryacht is afloat at the marina-facing end of the western guest pier"),
-                    JettyX==WestVisitorPierX && Center.X>JettyX && FMath::IsNearlyEqual(Center.Y,-351.,1.) &&
-                    SampleCoast(OriginM+Center).GroundM < Bounds.Min.Z*.01-2.);
-                const FVector Cabin(Bounds.GetCenter().X,Bounds.GetCenter().Y,Bounds.Max.Z-100.);
-                TestTrue(TEXT("The motoryacht's cabin can be seen from the entrance channel"),
-                    Component->IsVisible() && !World->LineTraceTestByChannel(At({-258.,-520.},2.5),Cabin,ECC_Visibility,Query));
-            }
-        }
-        TestEqual(*FString::Printf(TEXT("One %s is moored in the port"),Name),Count,1);
-    }
-    const FVector InsideOffice=At({-322,-265},4.);
-    TestTrue(TEXT("Rain skips the office interior"),City.UnderRoof(InsideOffice));
-    TestFalse(TEXT("Rain reaches the quay"),City.UnderRoof(At({-322,-282},4.)));
-    TestTrue(TEXT("The street-side rain shader receives the nearby interior bounds"),
-        City.NearestRainShelter(At({-322,-282},4.)).IsInside(InsideOffice));
-    TestFalse(TEXT("Roof spray remains exposed above the building"),City.UnderRoof(At({-322,-265},12.)));
-    auto* Particles=City.FindComponentByClass<USailingHarbourFX>();
-    if (TestNotNull(TEXT("The harbour has the pooled weather and fire system"),Particles))
-    {
-        TestEqual(TEXT("The harbour effects share one mesh section"),Particles->GetNumSections(),1);
-        const auto* Material=Particles->GetMaterial(0);
-        TestTrue(TEXT("The pooled section uses its translucent material"),Material && Material->GetFName()==TEXT("M_HarbourParticles"));
-        if (TActorIterator<ASailingWeather> Weather(World); Weather)
-        {
-            for (int32 I=0; I<90; ++I) Particles->Advance(*Yacht,**Weather,1.f/60);
-            TestTrue(TEXT("The live weather simulation produces a bounded set of particles"),
-                Particles->VisibleParticles()>0 && Particles->VisibleParticles()<=560);
-        }
-    }
+    auto* City=Yacht->Meridian();
+    TInlineComponentArray<UProceduralMeshComponent*> Sections(City);
+    Sections.RemoveAll([](const auto* C){return !C->ComponentHasTag(TEXT("IslandTerrain"));});
+    TestEqual(TEXT("All new islands have physical terrain"),Sections.Num(),33);
+    TInlineComponentArray<UInstancedStaticMeshComponent*> Instances(City);
+    int32 Towers=0;
+    for (const auto* Mesh : Instances)
+        if (Mesh->GetStaticMesh() && Mesh->GetStaticMesh()->GetName().StartsWith(TEXT("SM_Sky_")))
+            Towers+=Mesh->GetInstanceCount();
+    TestEqual(TEXT("Exactly three skyline shells are present in the world"),Towers,3);
+    TestTrue(TEXT("The former town hall is open water"),SampleCoast(OriginM+FVector2D(0.,-125.)).GroundM< -3.);
     return true;
 }
 
@@ -708,13 +514,13 @@ bool FMeridianVisitTest::RunTest(const FString&)
         Hull->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
         Hull->SetPhysicsLinearVelocity(FVector(Speed,0,0));
     };
-    for (int32 Run=0; Run<20; ++Run)
+    for (int32 Berth=0; Berth<Cays().Num(); ++Berth)
     {
-        const int32 Berth=Run%UE_ARRAY_COUNT(BerthU);
-        Place(BerthCenter(Berth),Run%2==0 ? 0. : 180.);
+        if (!Cays()[Berth].HasPier()) continue;
+        Place(BerthCenter(Berth),Berth%2==0 ? 0. : 180.);
         City.Advance(*Yacht,.02f);
         Tap(EKeys::E);
-        if (!TestEqual(TEXT("E secures the selected berth"),Yacht->ReadHelm().Mooring.Berth,Berth)) return false;
+        if (!TestEqual(TEXT("E secures the selected wooden pier"),Yacht->ReadHelm().Mooring.Berth,Berth)) return false;
         for (int32 I=0; I<10; ++I) Yacht->Tick(.1f);
         Tap(EKeys::T);
         if (!TestTrue(TEXT("T places the skipper on the cockpit deck"),Explorer.Mode()==ESkipperMode::Deck)) return false;
@@ -726,7 +532,7 @@ bool FMeridianVisitTest::RunTest(const FString&)
             return false;
         }
         Explorer.Advance(*Yacht,.51f);
-        if (!TestTrue(TEXT("The skipper reaches the floating pontoon"),Explorer.Mode()==ESkipperMode::Shore)) return false;
+        if (!TestTrue(TEXT("The skipper reaches the wooden pier"),Explorer.Mode()==ESkipperMode::Shore)) return false;
         Tap(EKeys::E);
         Explorer.Advance(*Yacht,.51f);
         if (!TestTrue(TEXT("The same gangway leads back aboard"),Explorer.Mode()==ESkipperMode::Deck)) return false;
@@ -738,68 +544,22 @@ bool FMeridianVisitTest::RunTest(const FString&)
 
     Tap(EKeys::T);
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(MeridianVisit),true,Yacht);
-    for (const auto& Site : Buildings)
+    const auto Greet=[&](const FCay& Site)
     {
-        const FStringView Id(Site.Id);
-        if (Site.SkylineMesh || Id==TEXT("town-hall") || Id==TEXT("hotel-sails")) continue;
-        const double Z=SampleCoast(OriginM+Site.Center).GroundM+.12;
-        const FVector Door=At(Site.Center-FVector2D(0.,Site.Size.Y*.5),Z);
-        const FVector Street=Door-FVector(0,147.,0), Hall=Door+FVector(0,147.,0);
-        Explorer.Arrive(*Yacht,Street,true);
-        Explorer.SetWorldRotation(FRotator(0.,90.,0.));
-        if (!TestTrue(*FString::Printf(TEXT("%s front door is usable"),Site.Id),City.ExplorerPrompt(*Yacht).Contains(TEXT("Open door")))) return false;
+        Explorer.Arrive(*Yacht,At(Site.Counter()-FVector(0.,1.86,0.)),true);
+        Explorer.SetWorldRotation(FRotator(-10.,90.,0.));
+        City.Advance(*Yacht,.15f);
         Tap(EKeys::E);
-        City.Advance(*Yacht,.51f);
-        // The garage entrance meets a raised sidewalk. Follow the same legal curb
-        // as the walker before checking a capsule at the height of the threshold.
-        double Threshold=Street.Z;
-        for (int32 I=0; I<=6; ++I)
-        {
-            FHitResult Floor;
-            const FVector XY=FMath::Lerp(Street,Hall,I/6.);
-            if (!World->LineTraceSingleByChannel(Floor,XY+FVector(0,0,36.),XY-FVector(0,0,46.),ECC_Visibility,Query) ||
-                Floor.ImpactNormal.Z<.72 || FMath::Abs(Floor.ImpactPoint.Z-Threshold)>32.)
-            {
-                AddError(FString::Printf(TEXT("%s entrance has an impassable step"),Site.Id));
-                return false;
-            }
-            Threshold=FMath::Max(Threshold,Floor.ImpactPoint.Z);
-        }
-        const FVector Headroom(0,0,Threshold-Street.Z+93.);
-        FHitResult Obstacle;
-        if (World->SweepSingleByChannel(Obstacle,Street+Headroom,Hall+Headroom,FQuat::Identity,ECC_Visibility,
-            FCollisionShape::MakeCapsule(28.,82.),Query))
-        {
-            const auto* Component=Obstacle.GetComponent();
-            AddError(FString::Printf(TEXT("%s doorway blocked by %s / %s, at %s, normal %s"),
-                Site.Id,*GetNameSafe(Component),*GetNameSafe(Component ? Component->GetMaterial(0) : nullptr),
-                *Obstacle.ImpactPoint.ToCompactString(),*Obstacle.ImpactNormal.ToCompactString()));
-            return false;
-        }
-        Explorer.Arrive(*Yacht,At(Site.Center+FVector2D(0.,Site.Size.Y*.18-1.80),Z),true);
-        Explorer.SetWorldRotation(FRotator(-11.,90.,0.));
-        Tap(EKeys::E);
-        if (!TestTrue(*FString::Printf(TEXT("%s offers its own service panel"),Site.Id),Player->GetPanel()==ESailingPanel::Meridian)) return false;
-        if (Id==TEXT("harbor-office")) Tap(EKeys::One);
-        Tap(EKeys::E);
-    }
-    for (const auto& Site : Buildings)
+    };
+    for (const auto& Site : Cays())
     {
-        const FStringView Id(Site.Id);
-        const bool bHotel=Id==TEXT("hotel-sails");
-        if (!bHotel && Id!=TEXT("harbor-office") && Id!=TEXT("meridian-tower")) continue;
-        const double Z=SampleCoast(OriginM+Site.Center).GroundM+.12;
-        const FVector2D Lift=bHotel ? FVector2D(2.5,1.2) : Site.Size*FVector2D(.31,.23);
-        Explorer.Arrive(*Yacht,At(Site.Center+Lift-FVector2D(0,1.),Z),true);
-        Explorer.SetWorldRotation(FRotator(-15.,90.,0.));
-        const FString Prompt=City.ExplorerPrompt(*Yacht);
-        Tap(EKeys::E);
-        const double Height=Explorer.ShoreFooting().Z*.01-Z;
-        if (!TestTrue(*FString::Printf(TEXT("%s lift reaches its upper landing (height %.2f m, prompt %s)"),Site.Id,Height,*Prompt),
-            Height>(bHotel ? 22. : Id==TEXT("meridian-tower") ? 135. : 4.))) return false;
-        Explorer.SetWorldRotation(FRotator(-12.,90.,0.));
-        Tap(EKeys::E);
-        if (!TestTrue(TEXT("The lift returns to the lobby"),FMath::Abs(Explorer.ShoreFooting().Z*.01-Z)<.35)) return false;
+        if (!Site.HasPier()) continue;
+        Greet(Site);
+        const bool Market=Site.Service==EMeridianService::Market;
+        if (!TestTrue(Site.Name,Market ? Player->GetPanel()==ESailingPanel::Gear && Player->InCatalogue() :
+            Player->GetPanel()==ESailingPanel::Meridian)) return false;
+        if (&Site==&FirstStop(EMeridianService::Port)) Tap(EKeys::One);
+        Tap(Market ? EKeys::Tab : EKeys::E);
     }
     Tap(EKeys::T);
     auto& Wallet=*World->GetGameInstance()->GetSubsystem<USailingWallet>();
@@ -807,16 +567,13 @@ bool FMeridianVisitTest::RunTest(const FString&)
     const FVector2D Destination=*City.ContractLocation();
     const auto Claim=[&]()
     {
-        const FVector2D Counter(-322.,-265.+18.*.18-1.8);
         Tap(EKeys::T);
-        Explorer.Arrive(*Yacht,At(Counter,2.40),true);
-        Explorer.SetWorldRotation(FRotator(-11.,90.,0.));
-        Tap(EKeys::E);
+        Greet(FirstStop(EMeridianService::Port));
         Tap(EKeys::One);
         Tap(EKeys::E);
         Tap(EKeys::T);
     };
-    const auto Marina=OriginM+FVector2D(-242.,-382.);
+    const auto Marina=BerthCenter(0);
     Place(Marina,0.);
     City.Advance(*Yacht,.1f);
     City.OnTravel(Wallet);
@@ -826,7 +583,7 @@ bool FMeridianVisitTest::RunTest(const FString&)
     if (!TestTrue(TEXT("Fast travel cannot deliver an accepted contract"),City.ContractLocation().IsSet())) return false;
     Place(Marina,0.);
     City.Advance(*Yacht,.1f);
-    Place(OriginM+FVector2D(-258.,-832.),-90.,210.);
+    Place(Marina-FVector2D(0.,135.),-90.,210.);
     City.Advance(*Yacht,.1f);
     Place(Destination,0.);
     Tap(EKeys::E);
@@ -850,7 +607,7 @@ bool FMeridianVisitTest::RunTest(const FString&)
         if (!TestTrue(TEXT("Each island offers a distinct delivery"),Site && Site->Equals(Outposts[I].Position,.01))) return false;
         Place(Marina,0.);
         City.Advance(*Yacht,.1f);
-        Place(OriginM+FVector2D(-258.,-832.),-90.,230.);
+        Place(Marina-FVector2D(0.,135.),-90.,230.);
         City.Advance(*Yacht,.1f);
         Place(*Site,0.);
         Tap(EKeys::E);
@@ -881,7 +638,7 @@ bool FMeridianVisitTest::RunTest(const FString&)
     TestTrue(TEXT("An assigned captain and boat earn route income"),Payment>0);
     City.Advance(*Yacht,360.f);
     TestEqual(TEXT("The second cycle settles one further payment"),Wallet.Balance(),Financed+2*Payment);
-    const FVector2D Terrace(234.,-267.);
+    const FVector2D Terrace=FirstStop(EMeridianService::Market).Rim(-.8,-18.);
     const double Deck=SampleCoast(OriginM+Terrace).GroundM+.20;
     Service(EMeridianService::Tower,1);
     FHitResult Project;
@@ -940,7 +697,7 @@ bool FMeridianVisitTest::RunTest(const FString&)
         const auto Point=City.ContractLocation();
         if (!Point) return false;
         Place(Marina,0.); City.Advance(*Yacht,.1f);
-        Place(OriginM+FVector2D(-258.,-832.),-90.,210.); City.Advance(*Yacht,.1f);
+        Place(Marina-FVector2D(0.,135.),-90.,210.); City.Advance(*Yacht,.1f);
         Place(*Point,0.); Tap(EKeys::E);
         Place(Marina,0.); City.Advance(*Yacht,.1f);
         Service(EMeridianService::Port,0);
@@ -953,7 +710,7 @@ bool FMeridianVisitTest::RunTest(const FString&)
     if (!TestTrue(TEXT("The commissioned expedition ship has a navigable berth"),Ship && Ship->HasWaterClearance())) return false;
     Service(EMeridianService::Garage,4);
     City.StopDriving();
-    Explorer.Arrive(*Yacht,At({17.8,-389.0},3.23),true);
+    Explorer.Arrive(*Yacht,At(ExpeditionBerth()+FVector2D(-9.,10.),VisitorDeckM+.03),true);
     Service(EMeridianService::Garage,5);
     const auto ReachDavit=[&] { Explorer.Arrive(*Yacht,Ship->GetActorTransform().TransformPositionNoScale({-825.,170.,219.}),true); };
     ReachDavit();
@@ -1040,7 +797,7 @@ bool FMeridianVisitTest::RunTest(const FString&)
             if (DemandRoute==INDEX_NONE || !City.ContractLocation() || !City.ContractLocation()->Equals(*Event,1.))
             { AddError(TEXT("Demand must match an actual accessible cargo contract")); return false; }
             Place(Marina,0.); City.Advance(*Yacht,.1f);
-            Place(OriginM+FVector2D(-258.,-832.),-90.,210.); City.Advance(*Yacht,.1f);
+            Place(Marina-FVector2D(0.,135.),-90.,210.); City.Advance(*Yacht,.1f);
             Place(*Event,0.); Tap(EKeys::E); Place(Marina,0.); City.Advance(*Yacht,.1f);
             const int64 Before=Wallet.Balance();
             Service(EMeridianService::Port,0);

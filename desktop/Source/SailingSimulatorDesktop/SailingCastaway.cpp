@@ -35,16 +35,10 @@ ASailingCastaway::ASailingCastaway()
 void ASailingCastaway::BeginPlay()
 {
     Super::BeginPlay();
-    RestYaw = GetActorRotation().Yaw;
-    const FVector Feet = GetActorLocation();
-    FHitResult Beach;
-    if (GetWorld()->LineTraceSingleByChannel(Beach, Feet + FVector(0, 0, 80.), Feet - FVector(0, 0, 80.),
-            ECC_Visibility, FCollisionQueryParams(SCENE_QUERY_STAT(CastawayBeach), true, this)))
-        SetActorLocation(Beach.ImpactPoint);
-    if (const auto* Mesh = Figure->GetSkeletalMeshAsset())
-        Figure->SetRelativeLocation(FVector(0, 0, -Mesh->GetBounds().GetBox().Min.Z));
-    if (auto* Motion = Cast<USailingCrowdMotion>(Figure->GetAnimInstance()); Motion && Idle)
-        Motion->Perform(*Idle, false, 1.f, 0.f, 0.f);
+    SetActorHiddenInGame(true);
+    SetActorEnableCollision(false);
+    SetActorTickEnabled(false);
+
 }
 
 void ASailingCastaway::Tick(float Dt)

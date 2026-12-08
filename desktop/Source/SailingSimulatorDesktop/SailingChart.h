@@ -21,7 +21,7 @@ struct FSailingChart
     ASailingDiveBuoy* NearbyBuoy(const ASailingYachtPawn& Yacht) const;
     void RecoverBuoy(ASailingDiveBuoy& Buoy);
     void SetWaypoint(FVector2D PositionM, const ASailingYachtPawn& Yacht);
-    void ClearWaypoint() { Waypoint.Reset(); Landing.Reset(); }
+    void ClearWaypoint() { Waypoint.Reset(); Landing.Reset(); PinnedSurvey=INDEX_NONE; }
     void RefreshArrival(const ASailingYachtPawn& Yacht) { if (Waypoint) RefreshArrivalAt(*Waypoint,Yacht); }
     const TOptional<FVector>& Arrival() const { return Landing; }
     void BreakTrack() { bBreakNext = true; }
@@ -42,12 +42,13 @@ private:
     struct FMark { FString Name; FVector2D Position; };
     bool bSurveyed = false;
     bool bWreckMarked = false;
-    void UpdateWreckMark(const ASailingYachtPawn& Yacht);
+    void RefreshDiscoveries(const ASailingYachtPawn& Yacht);
     void RefreshArrivalAt(FVector2D Pin, const ASailingYachtPawn& Yacht);
     TOptional<FVector2D> Waypoint;
     TOptional<FVector> Landing;
     bool bBreakNext = false;
     FString WaypointName;
+    int32 PinnedSurvey=INDEX_NONE;
     TArray<FIsland> Land;
     TArray<FMark> Marks;
     TArray<TWeakObjectPtr<ASailingDiveBuoy>> Buoys;

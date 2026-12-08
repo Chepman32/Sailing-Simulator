@@ -4,7 +4,9 @@
 #include "GameFramework/Actor.h"
 #include "SailingCitySound.h"
 #include "SailingIslandCoast.h"
+#include "SailingArchipelago.h"
 #include "SailingCrowdMotion.h"
+#include "SailingCargo.h"
 #include "SailingMegaIsland.generated.h"
 
 class ASailingYachtPawn;
@@ -25,9 +27,6 @@ class USkeletalMeshComponent;
 class UStaticMeshComponent;
 class UTextRenderComponent;
 struct FStreamableHandle;
-
-UENUM()
-enum class EMeridianService : uint8 { Port, Yard, Gallery, Lounge, Garage, Tower };
 
 UCLASS()
 class ASailingMegaIsland final : public AActor
@@ -54,6 +53,13 @@ public:
     int32 PendingDistricts(FVector2D CameraM, double LookAheadM=0.) const;
     void OnTravel(USailingWallet& Wallet);
     FString PortStatus() const;
+    void InitFieldCollection(USailingWallet& Wallet) { LoadEconomy(Wallet); }
+    bool IsArtifactSiteTaken(const FIntVector& Site) const;
+    bool SaveFieldInventory(USailingWallet& Wallet);
+    bool CollectFieldFind(USailingWallet& Wallet,Sailing::Cargo::EItem Item,const FIntVector* Site,int32& Credits);
+    FString PhoneHeading(int32 Page) const;
+    TArray<FString> PhoneRows(int32 Page, const USailingWallet& Wallet) const;
+    FString PhoneAction(int32 Page, int32 Index, USailingWallet& Wallet);
     FString ServiceName(EMeridianService Service) const;
     TArray<FString> ServiceActions(EMeridianService Service, const USailingWallet& Wallet) const;
     FString ServiceAction(EMeridianService Service, int32 Index, ASailingYachtPawn& Yacht, USailingWallet& Wallet);
@@ -80,6 +86,8 @@ private:
     friend class FMeridianStreetLifeTest;
     friend class FMeridianTrafficTest;
     friend class FPirateDiscoveryTest;
+    friend class FSailingPhoneTest;
+    friend class FSailingFieldWalk;
 #endif
     friend class USailingMeridianAudio;
     UPROPERTY() TObjectPtr<class USailingMeridianAudio> Audio;
@@ -179,6 +187,10 @@ private:
     UStaticMeshComponent* MovingMesh(FName Name, FName FinishName, bool bSolid);
     void Sign(const FString& Text, FVector Local, float Size, double Yaw=-90.);
     void MountCeilingLamp(FVector Ceiling, double RadiusCm);
+    void BuildIsland(const Sailing::Islands::FCay& Cay, int32 Index);
+    void PopulateBeach(const TArray<FVector>& Trail,int32 Count);
+    void PopulateOriginalIslands();
+    void BuildIslandBoatLines();
     void Terrain();
     void BuildRoads();
     void BuildLawns();

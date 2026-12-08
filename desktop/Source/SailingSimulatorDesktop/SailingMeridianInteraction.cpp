@@ -18,11 +18,13 @@ namespace
 int32 ClosestBerth(const ASailingYachtPawn& Yacht)
 {
     const FVector2D P=LocalXY(Yacht.GetActorLocation());
-    if (P.Y<QuayV-21. || P.Y>QuayV+1. || P.X<BerthU[0]-14. || P.X>BerthU[UE_ARRAY_COUNT(BerthU)-1]+14.) return INDEX_NONE;
-    int32 Berth=0;
-    for (int32 I=1; I<UE_ARRAY_COUNT(BerthU); ++I)
-        if (FMath::Abs(P.X-BerthU[I])<FMath::Abs(P.X-BerthU[Berth])) Berth=I;
-    return Berth;
+    const auto Cays=Sailing::Islands::Cays();
+    for (int32 I=0; I<Cays.Num(); ++I)
+    {
+        const FVector2D Offset=P-Cays[I].Pier();
+        if (Cays[I].HasPier() && FMath::Abs(Offset.X)<14. && Offset.Y<1. && Offset.Y>-22.) return I;
+    }
+    return INDEX_NONE;
 }
 
 bool BerthReady(const ASailingYachtPawn& Yacht, int32 Berth)
@@ -42,12 +44,12 @@ bool GangwayEndpoints(const ASailingYachtPawn& Yacht, FVector& Deck, FVector& Pi
 {
     const auto& Lines=Yacht.ReadHelm().Mooring;
     if (!Lines.Active() || Lines.Strength<.8 || Lines.bReleasing) return false;
-    Deck=FVector(-428.,Lines.Bow.X>0. ? -241. : 241.,118.);
+    Deck=FVector(-428.,Lines.Bow.X>0. ? 241. : -241.,118.);
     Deck.Z=Yacht.DeckFloor(Deck,136.);
     const FVector WorldDeck=Yacht.GetActorTransform().TransformPosition(Deck);
-    const double X=FMath::Clamp(LocalXY(WorldDeck).X,BerthU[Lines.Berth]-8.7,BerthU[Lines.Berth]+8.7);
-    const double Heave=Yacht.SurfaceHeightM(OriginM+FVector2D(BerthU[Lines.Berth],QuayV-FloatSetbackM));
-    Pier=At({X,QuayV-PontoonBerthEdgeSetbackM-.27},PontoonDeckM+Heave);
+    const FVector2D Head=Sailing::Islands::Cays()[Lines.Berth].Pier();
+    const double X=FMath::Clamp(LocalXY(WorldDeck).X,Head.X-9.,Head.X+9.);
+    Pier=At({X,Head.Y-Sailing::Islands::PierHalfWidth+.23},VisitorDeckM);
     const auto& Explorer=Yacht.Explorer();
     if (Explorer.Mode()!=ESkipperMode::Deck && Explorer.Mode()!=ESkipperMode::Shore) return false;
     const FVector Feet=Explorer.Mode()==ESkipperMode::Deck ? Yacht.GetActorTransform().TransformPosition(Explorer.ShoreFooting()) : Explorer.ShoreFooting();
@@ -89,7 +91,7 @@ FString ASailingMegaIsland::HelmPrompt(const ASailingYachtPawn& Yacht) const
                 return TEXT("T   Enter the water   ·   E at a pier ladder");
         return {};
     }
-    if (BerthReady(Yacht,Berth)) return Sailing::Localization::Format(TEXT("E   Moor at {0}"),{FString::Printf(TEXT("M%02d"),Berth+1)});
+    if (BerthReady(Yacht,Berth)) return Sailing::Localization::Format(TEXT("E   Moor at {0}"),{Sailing::Localization::String(Sailing::Islands::Cays()[Berth].Name)});
     return TEXT("Moor parallel below 1.3 kn   ·   T to swim to a pier ladder");
 }
 
@@ -125,7 +127,6 @@ TOptional<int32> ASailingMegaIsland::NearbyPoint(const USailingExplorer& Explore
 {
     if (Explorer.Mode()!=ESkipperMode::Shore) return {};
     const FVector Eye=Explorer.GetComponentLocation();
-    if (LocalXY(Eye).SizeSquared()>FMath::Square(830.)) return {};
     double Best=FMath::Square(220.);
     int32 Choice=INDEX_NONE;
     const FVector Forward=Explorer.GetForwardVector();
@@ -289,8 +290,8 @@ bool ASailingMegaIsland::ExplorerAction(ASailingYachtPawn& Yacht, USailingWallet
         if (Walkers[I].TalkUntil<=CityTime) Walkers[I].GreetingUntil=CityTime+2.45;
         Audio->Event(Walkers[I].TalkUntil>CityTime ? TEXT("NPC_Acknowledge") : TEXT("NPC_Greet"),At(Walkers[I].Position)+FVector(0,0,152.),.43f);
         Walkers[I].TalkUntil=CityTime+4.;
-        const TCHAR* Sayings[]={TEXT("The harbour office has work for visiting crews."),TEXT("The park trail climbs behind the boulevard."),
-            TEXT("The Sails Hotel roof looks right over the bay."),TEXT("The boatyard can fit a sonar for the outer cays.")};
+        const TCHAR* Sayings[]={TEXT("The harbour office has work for visiting crews."),TEXT("Look for a wooden landing to trade ashore."),
+            TEXT("You can see Signal Cay by its tall spire."),TEXT("The boatyard can fit a sonar for the outer cays.")};
         Notice=Sayings[I%UE_ARRAY_COUNT(Sayings)];
         return true;
     }
@@ -300,7 +301,7 @@ bool ASailingMegaIsland::ExplorerAction(ASailingYachtPawn& Yacht, USailingWallet
 bool ASailingMegaIsland::AtService(FVector Position) const
 {
     for (const auto& Point : Points)
-        if (Point.Kind==EUse::Service && (Point.Service==EMeridianService::Port || Point.Service==EMeridianService::Yard) &&
-            FVector::DistSquared(Point.Location,Position)<FMath::Square(190.)) return true;
+        if (Point.Kind==EUse::Service && (Point.Service==EMeridianService::Port || Point.Service==EMeridianService::Yard || Point.Service==EMeridianService::Market) &&
+            FVector::DistSquared(Point.Location,Position)<FMath::Square(280.)) return true;
     return false;
 }

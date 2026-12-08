@@ -213,7 +213,7 @@ void ASailingMegaIsland::StreamDistricts()
 
 bool ASailingMegaIsland::ArrivalSceneryReady() const
 {
-    return CityTime>0. && (LastWorldFocus.SizeSquared()>=FMath::Square(850.) || bLifeBuilt) &&
+    return CityTime>0. && bLifeBuilt &&
         PendingDistricts(LastWorldFocus,25.)==0;
 }
 
@@ -261,18 +261,10 @@ void ASailingMegaIsland::Sign(const FString& Label, FVector Position, float Size
 
 void ASailingMegaIsland::Build()
 {
-    if (CoastTexels().IsEmpty()) return;
-    Terrain();
-    BuildRoads();
-    Waterfront();
-    BuildBayfront();
-    Districts();
-    BuildWorksites();
+    const auto Cays=Sailing::Islands::Cays();
+    for (int32 I=0; I<Cays.Num(); ++I) BuildIsland(Cays[I],I);
+    BuildIslandBoatLines();
     for (const auto& Entry : Batches) Entry.Value->BuildTreeIfOutdated(false,true);
-    HarbourFX=NewObject<USailingHarbourFX>(this);
-    HarbourFX->SetupAttachment(GetRootComponent());
-    HarbourFX->RegisterComponent();
-    HarbourFX->Prepare();
 }
 
 bool ASailingMegaIsland::UnderRoof(FVector WorldCm) const
@@ -363,13 +355,14 @@ void ASailingMegaIsland::Terrain()
 void ASailingMegaIsland::ExtendWaterfront(int32 Stage)
 {
     if (Stage<=BuiltProjectStage) return;
-    const FVector2D Site(234.,-267.);
+    const FVector2D Site=Sailing::Islands::FirstStop(EMeridianService::Market).Rim(-.8,-18.);
     const double Z=Grade(Site)+.20;
     const FVector Base(Site,Z);
     if (BuiltProjectStage<1)
     {
         Box(TEXT("Concrete"),Base-FVector(0,0,.27),{20.,13.,.54},true);
-        const FVector Head(234.,-260.5,Z), Kerb(234.,-241.,Grade({234.,-241.})+.05);
+        const FVector2D Entry=Site+FVector2D(0.,15.);
+        const FVector Head(Site+FVector2D(0.,6.5),Z), Kerb(Entry,Grade(Entry)+.05);
         Bar(TEXT("Paving"),Kerb,Head,3.0,.14,true);
         for (double Side : {-1.,1.})
         {

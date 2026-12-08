@@ -18,7 +18,7 @@ class FSailingGameKeyboard;
 class ASailingMegaIsland;
 enum class EMeridianService : uint8;
 
-enum class ESailingPanel : uint8 { None, Controls, Pause, Chart, Gear, World, Meridian };
+enum class ESailingPanel : uint8 { None, Controls, Pause, Chart, Gear, World, Meridian, Phone };
 using ESailingGear = Sailing::Cargo::EItem;
 enum class ESailingPausePage : uint8 { Menu, Graphics, Sound, Music, Language, Exit, Controls, Preview };
 DECLARE_MULTICAST_DELEGATE_OneParam(FSailingPausePageChanged, ESailingPausePage);
@@ -37,6 +37,8 @@ public:
     void PostProcessInput(float DeltaTime, bool bGamePaused) override;
     void FlushPressedKeys() override;
     ESailingPanel GetPanel() const { return Panel; }
+    FString CollectionHint() const;
+    int32 GetPhonePage() const { return PhonePage; }
     ESailingGear SelectedGear() const;
     bool InCatalogue() const { return bCatalogue; }
     int32 InventorySelection() const { return bCatalogue ? CatalogueSelection : HoldSelection; }
@@ -94,6 +96,7 @@ private:
     void TravelToPin(ASailingYachtPawn& Yacht);
     void UseGear(ASailingYachtPawn& Yacht);
     void ActivateInventory(ASailingYachtPawn& Yacht);
+    void CraftInventory(ASailingYachtPawn& Yacht);
     void SelectInventorySlot(int32 I);
     void SellSelection(bool bStack);
     void RecoverMarker(ASailingYachtPawn& Yacht);
@@ -134,6 +137,9 @@ private:
     double NoticeUntil = 0;
     float LastFlareTime = -10;
     ESailingPanel Panel = ESailingPanel::None;
+    int32 PhonePage = 0;
+    int32 SelectedHabitat = INDEX_NONE;
+    void UsePhone(int32 Index);
     ESailingPausePage Pause = ESailingPausePage::Menu;
     EDrag Drag = EDrag::None;
     FVector2D PressPosition = FVector2D::ZeroVector;

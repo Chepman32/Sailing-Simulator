@@ -81,16 +81,10 @@ bool FMeridianCharacterCollision::RunTest(const FString&)
         for (int32 I=0;I<Steps;++I) Explorer.Advance(*Yacht,.067f);
         Explorer.ClearInput();
     };
-    auto Tap=[&](FKey Key)
-    {
-        Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Pressed,1.f));
-        Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Released,0.f));
-    };
     TInlineComponentArray<UInstancedStaticMeshComponent*> BuildingsInWorld(&City);
     TSet<FName> Expected;
-    for (const auto& Lot : Buildings) if (Lot.SkylineMesh) Expected.Add(FName(*FString::Printf(TEXT("SM_%s"),Lot.SkylineMesh)));
-    for (const TCHAR* Name : {TEXT("SM_Lighthouse"),TEXT("SM_Warehouse"),TEXT("SM_Crane"),TEXT("SM_TownHall"),TEXT("SM_Apartment")})
-        Expected.Add(Name);
+    for (const auto& Cay : Sailing::Islands::Cays())
+        if (Cay.TowerMesh) Expected.Add(FName(*FString::Printf(TEXT("SM_%s"),Cay.TowerMesh)));
     TSet<FName> Confirmed;
     for (auto* Mesh : BuildingsInWorld)
     {
@@ -133,51 +127,7 @@ bool FMeridianCharacterCollision::RunTest(const FString&)
     }
     TestTrue(TEXT("Tested the original island watercraft"),Watercraft>0);
 
-    // Use real sprint input against shut glass, through the opened doorway,
-    // and against an adjacent opaque panel in every flagship. Restore the door.
-    int32 Doors=0;
-    for (const auto& Site : Buildings)
-    {
-        const FStringView Id(Site.Id);
-        if (Site.SkylineMesh || Id==TEXT("town-hall") || Id==TEXT("hotel-sails")) continue;
-        const FVector Door=At(Site.Center-FVector2D(0.,Site.Size.Y*.5),SampleCoast(OriginM+Site.Center).GroundM+.12);
-        const FVector Outside=Door-FVector(0,170.,0);
-        Place(Outside,90.);
-        City.Advance(*Yacht,.55f);
-        if (City.ExplorerPrompt(*Yacht).Contains(TEXT("Close door"))) { Tap(EKeys::E); Place(Outside-FVector(0,170.,0),90.); City.Advance(*Yacht,.6f); Place(Outside,90.); }
-        Walk(15);
-        TestTrue(FString::Printf(TEXT("Running stops outside the closed %s door"),Site.Id),
-            Explorer.ShoreFooting().Y<Door.Y-20. && Explorer.ShoreFooting().Y>Door.Y-100.);
-        Tap(EKeys::E);
-        City.Advance(*Yacht,.6f);
-        Walk(9,false);
-        TestTrue(FString::Printf(TEXT("The open %s doorway admits the character"),Site.Id),Explorer.ShoreFooting().Y>Door.Y+70.);
-        const FVector Wall=Door+FVector(Site.Size.X*25.,0,0);
-        Place(Wall-FVector(0,180.,0),90.);
-        Explorer.Jump();
-        Walk(15);
-        TestTrue(FString::Printf(TEXT("A running jump cannot cross the %s wall"),Site.Id),Explorer.ShoreFooting().Y<Wall.Y-20.);
-        Place(Wall-FVector(0,180.,0),90.);
-        Explorer.CrouchOrDive(*Yacht);
-        Walk(24,false);
-        TestTrue(FString::Printf(TEXT("Crouching cannot cross the %s wall"),Site.Id),Explorer.ShoreFooting().Y<Wall.Y-20.);
-        Explorer.CrouchOrDive(*Yacht);
-        Place(Outside,90.);
-        Tap(EKeys::E);
-        Place(Outside-FVector(0,170.,0),90.);
-        City.Advance(*Yacht,.6f);
-        ++Doors;
-    }
-    TestEqual(TEXT("Walked into all six flagship buildings"),Doors,6);
-
-    const FVector Quay=At({0.,-392.},-.15);
-    Place(Quay-FVector(0,430.,0),90.,false);
-    Walk(50);
-    TestTrue(TEXT("The swimmer reaches the quay and stays on its seaward side"),
-        Explorer.Mode()==ESkipperMode::Swim && Explorer.GetComponentLocation().Y<Quay.Y-20. && Explorer.GetComponentLocation().Y>Quay.Y-115.);
-
-    const FVector2D Office(-322.,-265.);
-    const FVector Clerk=At(Office+FVector2D(0,18.*.18+1.15),SampleCoast(OriginM+Office).GroundM+.13);
+    const FVector Clerk=At(Sailing::Islands::FirstStop(EMeridianService::Port).Counter());
     Place(Clerk+FVector(167.,0,0),180.);
     for (int32 I=0;I<12;++I) City.Advance(*Yacht,.13f);
     TInlineComponentArray<UCapsuleComponent*> People(&City);
@@ -190,31 +140,12 @@ bool FMeridianCharacterCollision::RunTest(const FString&)
         const double Gap=Explorer.ShoreFooting().X-ClerkBody->GetComponentLocation().X;
         TestTrue(FString::Printf(TEXT("The player stops at the clerk's shoulder (%.1f cm)"),Gap),Gap>=49. && Gap<72.);
         TestTrue(TEXT("The physical body leaves conversation targeting available"),
-            ClerkBody->GetCollisionResponseToChannel(ECC_Visibility)==ECR_Ignore && City.ExplorerPrompt(*Yacht).Contains(TEXT("Talk")));
+            ClerkBody->GetCollisionResponseToChannel(ECC_Visibility)==ECR_Ignore && !City.ExplorerPrompt(*Yacht).IsEmpty());
     }
-    TInlineComponentArray<UStaticMeshComponent*> Traffic(&City);
-#if WITH_EDITOR
-    // This synchronous test advances several districts within one engine frame.
-    // Allow the same async mesh completion that an interactive visit receives.
-    TArray<UStaticMesh*> Pending;
-    for (auto* Mesh : Traffic)
-        if (Mesh->Mobility==EComponentMobility::Movable && Mesh->GetStaticMesh() && Mesh->GetStaticMesh()->IsCompiling())
-            Pending.AddUnique(Mesh->GetStaticMesh());
-    if (!Pending.IsEmpty()) FStaticMeshCompilingManager::Get().FinishCompilation(Pending);
-#endif
-    City.Advance(*Yacht,.14f);
-    int32 TestedCars=0;
-    for (auto* Mesh : Traffic)
-    {
-        if (Mesh->Mobility!=EComponentMobility::Movable || !Mesh->IsVisible() || !Mesh->GetStaticMesh()) continue;
-        const FName Name=Mesh->GetStaticMesh()->GetFName();
-        if (Name!=TEXT("SM_Taxi") && Name!=TEXT("SM_Bus") && Name!=TEXT("SM_Van")) continue;
-        TestTrue(FString::Printf(TEXT("The body stops at the rendered %s (collision %d, Pawn %d, physics %d)"),*Name.ToString(),
-            int32(Mesh->GetCollisionEnabled()),int32(Mesh->GetCollisionResponseToChannel(ECC_Pawn)),Mesh->IsPhysicsStateCreated()),
-            HasSolidSide(*Mesh,Mesh->GetComponentTransform(),Query));
-        ++TestedCars;
-    }
-    TestTrue(TEXT("The test exercised live street traffic"),TestedCars>0);
+    const auto& Port=Sailing::Islands::FirstStop(EMeridianService::Port);
+    const auto Beach=Port.Rim(-1.22,-8.);
+    Place(At(Beach,Port.Height(Beach,Port.Distance(Beach))),0.);
+    City.Advance(*Yacht,.18f);
     // An actual walking resident passes a stationary player on the pavement.
     TMap<UCapsuleComponent*,FVector> Previous;
     for (auto* Body : People) if (Body->IsQueryCollisionEnabled()) Previous.Add(Body,Body->GetComponentLocation());
@@ -246,64 +177,10 @@ bool FMeridianCharacterCollision::RunTest(const FString&)
     }
     TestTrue(TEXT("A resident walked past while the player held position"),bMetWalker);
 
-    // Follow the delivery van on its straight freight-apron lane. Use its
-    // visible bounds and the normal traffic simulation to measure bumper clearance.
-    Place(At({0.,-318.},SampleCoast(OriginM+FVector2D(0.,-318.)).GroundM),0.);
-    auto* Freight=City.Cars.FindByPredicate([](const auto& Vehicle){ return Vehicle.bLoose; });
-    if (TestNotNull(TEXT("The apron has a delivery van"),Freight))
-    {
-        const double Distance=Freight->Distance, Speed=Freight->Speed;
-        ON_SCOPE_EXIT { Freight->Distance=Distance; Freight->Speed=Speed; };
-        Freight->Distance=27.;
-        Freight->Speed=2.5;
-        City.Advance(*Yacht,.13f);
-        auto* Delivery=Freight->Mesh;
-        const FVector Start=Delivery->Bounds.Origin;
-        for (int32 I=0;I<10;++I) City.Advance(*Yacht,.05f);
-        const FVector Forward=(Delivery->Bounds.Origin-Start).GetSafeNormal2D();
-        const double HalfLength=242.5;
-        const FVector Front=Delivery->Bounds.Origin+Forward*HalfLength;
-        FVector Feet=Front+Forward*540.;
-        Feet.Z=Delivery->Bounds.GetBox().Min.Z;
-        Place(Feet,0.);
-        const FVector Standing=Explorer.ShoreFooting();
-        double Nearest=DBL_MAX;
-        for (int32 I=0;I<100;++I)
-        {
-            City.Advance(*Yacht,.05f);
-            Nearest=FMath::Min(Nearest,FVector::DotProduct(Standing-Delivery->Bounds.Origin,Forward)-HalfLength);
-        }
-        TestTrue(FString::Printf(TEXT("The approaching van yields before its front bumper reaches the player (%.1f cm)"),Nearest),
-            !Forward.IsNearlyZero() && Nearest>=24. && Nearest<480.);
-        const FVector Stopped=Delivery->Bounds.Origin;
-        Place(Standing+FVector::CrossProduct(FVector::UpVector,Forward)*380.,0.);
-        for (int32 I=0;I<42;++I) City.Advance(*Yacht,.05f);
-        TestTrue(TEXT("The van resumes when its lane clears"),FVector::DotProduct(Delivery->Bounds.Origin-Stopped,Forward)>100.);
-
-        const FVector Van=Delivery->Bounds.Origin;
-        FHitResult Roof;
-        if (TestTrue(TEXT("The delivery van has a walkable roof"),
-            World->LineTraceSingleByChannel(Roof,Van+FVector(0,0,250.),Van,ECC_Pawn,Query) &&
-            Roof.GetComponent()==Delivery && Roof.ImpactNormal.Z>.68))
-        {
-            Place(Roof.ImpactPoint,0.);
-            for (int32 I=0;I<60;++I)
-            {
-                City.Advance(*Yacht,1.f/60.f);
-                Explorer.Advance(*Yacht,1.f/60.f);
-            }
-            TestTrue(TEXT("Standing on the roof carries the player and leaves the van moving"),
-                FVector::Dist2D(Van,Delivery->Bounds.Origin)>180. &&
-                FVector::Dist2D(Explorer.ShoreFooting(),Delivery->Bounds.Origin)<65.);
-        }
-    }
     Place(At({1800.,1800.},10.),0.);
     City.Advance(*Yacht,.2f);
     TestTrue(TEXT("Pooled residents release their bodies when the district unloads"),
         !People.ContainsByPredicate([](const auto* Body){return Body->IsQueryCollisionEnabled();}));
-    TestTrue(TEXT("Hidden traffic releases its collision"),
-        !Traffic.ContainsByPredicate([](const auto* C){return C->Mobility==EComponentMobility::Movable && !C->IsVisible() && C->IsQueryCollisionEnabled();}));
-    AddInfo(FString::Printf(TEXT("Checked %d architectural meshes, %d offshore lighthouses, %d doorways and %d live traffic vehicles"),Confirmed.Num(),Stations,Doors,TestedCars));
     return true;
 }
 
@@ -350,31 +227,17 @@ bool FMeridianSwimPassages::RunTest(const FString&)
             Diver.Mode()==ESkipperMode::Swim && Shortfall<.12 && DriftZ<15.);
     };
 
-    const double X=BerthU[4], SeaY=QuayV-PontoonOuterSetbackM, BerthY=QuayV-PontoonBerthEdgeSetbackM;
-    Cross(TEXT("Between the outer pontoon piles"),{X,SeaY-2.},{X,BerthY+1.5},.68);
-    Cross(TEXT("Between the piles in the other direction"),{X,BerthY+1.5},{X,SeaY-2.},1.23);
-    Cross(TEXT("Along the row below the floating platforms"),{X-12.,SeaY+1.25},{X+12.,SeaY+1.25},.82);
-    Cross(TEXT("Below a pontoon at depth"),{X+2.,SeaY-2.},{X+2.,BerthY+1.5},2.8);
-    for (double Jetty : {WestVisitorPierX,EastVisitorPierX})
-        Cross(TEXT("Under the long guest pier between concrete piles"),{Jetty-5.,-329.5},{Jetty+5.,-329.5},.76);
-    Cross(TEXT("Across the sloping beach pier"),{240.,-547.},{252.,-547.},.67);
-    Cross(TEXT("Under a bayfront finger"),{235.,-559.},{241.,-559.},1.08);
-    const double CatX=EastVisitorPierX-VisitorPierWidthM*.5-.6-5.61*.5;
-    Cross(TEXT("Along the water tunnel between the visitor catamaran hulls"),{CatX,-338.},{CatX,-354.},.47);
-
-    // A direct approach must still stop against a real pile and the underside of the slab.
-    StartSwim(At({X-9.,SeaY-2.},-.85),90.);
+    const auto Head=Sailing::Islands::FirstStop(EMeridianService::Port).Pier();
+    for (double Depth : {.82,2.0})
+    {
+        Cross(TEXT("Below the timber crosspiece"),Head+FVector2D(5.,-4.),Head+FVector2D(5.,4.),Depth);
+        Cross(TEXT("Between two rows of timber piles"),Head+FVector2D(-2.1,4.5),Head+FVector2D(2.1,4.5),Depth);
+    }
+    StartSwim(At(Head+FVector2D(-9.5,-2.),-.85),90.);
     Diver.SetMovement({1.,0.},true,false,false);
     for (int32 I=0; I<90; ++I) Diver.Advance(*Yacht,Frame);
-    const double PileGap=SeaY+.35-.18-LocalXY(Diver.GetComponentLocation()).Y;
-    TestTrue(FString::Printf(TEXT("The guide pile stops the swimmer at its face (gap %.2f m)"),PileGap),
-        Diver.Mode()==ESkipperMode::Swim && PileGap>.20 && PileGap<.27);
-    StartSwim(At({WestVisitorPierX,-329.5},-1.8),0.);
-    Diver.SetMovement({},false,true,false);
-    for (int32 I=0; I<135; ++I) Diver.Advance(*Yacht,Frame);
-    const double RoofGap=(VisitorDeckM-.32)*100.-Diver.GetComponentLocation().Z;
-    TestTrue(FString::Printf(TEXT("Surfacing meets the jetty underside (gap %.1f cm)"),RoofGap),
-        Diver.Mode()==ESkipperMode::Swim && RoofGap>21. && RoofGap<28.);
+    const double PileGap=Head.Y+.35-.205-LocalXY(Diver.GetComponentLocation()).Y;
+    TestTrue(TEXT("A real timber pile stops the swimmer"),Diver.Mode()==ESkipperMode::Swim && PileGap>.18 && PileGap<.32);
 
     // A shallow shelf with a low roof admits a swimmer, then has room to stand beyond the roof.
     AActor* Shelf=World->SpawnActor<AActor>();

@@ -75,6 +75,101 @@ bool USailingWallet::Add(EItem Item)
     Hold[I] = {Item, Hold[I].Count + 1};
     return true;
 }
+namespace
+{
+int32 CountForCraft(const FStack* Slots,EItem Item)
+{
+    int32 Count=0;
+    for (int32 I=GearCount; I<SlotCount; ++I)
+        if (Slots[I].Item==Item) Count+=Slots[I].Count;
+    return Count;
+}
+
+void UseForCraft(FStack* Slots,EItem Item,int32 Need)
+{
+    for (int32 I=GearCount; I<SlotCount && Need>0; ++I)
+    {
+        auto& Slot=Slots[I];
+        if (Slot.Item!=Item) continue;
+        const int32 Used=FMath::Min(Need,Slot.Count);
+        Need-=Used;
+        Slot.Count-=Used;
+        if (!Slot.Count) Slot={};
+    }
+}
+
+// Resolve subrecipes in scratch slots; a subcomponent never needs a temporary inventory slot.
+bool ReserveCraftPart(FStack* Slots,const FIngredient& Part,int32 Depth,TArray<FIngredient>* Missing)
+{
+    const int32 Have=CountForCraft(Slots,Part.Item);
+    if (Have>=Part.Units)
+    {
+        UseForCraft(Slots,Part.Item,Part.Units);
+        return true;
+    }
+    if (Part.Alternative!=EItem::None)
+    {
+        const int32 Alternative=CountForCraft(Slots,Part.Alternative);
+        if (Alternative>=Part.AlternativeUnits)
+        {
+            UseForCraft(Slots,Part.Alternative,Part.AlternativeUnits);
+            return true;
+        }
+        if (Missing) Missing->Add({Part.Item,Part.Units-Have,Part.Alternative,Part.AlternativeUnits-Alternative});
+        return false;
+    }
+    UseForCraft(Slots,Part.Item,Have);
+    const int32 Units=Part.Units-Have;
+    if (const auto* Recipe=Depth<ItemCount ? RecipeFor(Part.Item) : nullptr)
+    {
+        bool bReady=true;
+        for (int32 Unit=0; Unit<Units; ++Unit)
+            for (const auto& Input : Recipe->Ingredients)
+                if (Input.Item!=EItem::None && !ReserveCraftPart(Slots,Input,Depth+1,Missing)) bReady=false;
+        return bReady;
+    }
+    if (Missing) Missing->Add({Part.Item,Units});
+    return false;
+}
+}
+
+ESailingCraftResult USailingWallet::PlanCraft(EItem Item,FStack* Planned,TArray<FIngredient>* Missing) const
+{
+    if (Missing) Missing->Reset();
+    const auto* Recipe=RecipeFor(Item);
+    if (!Recipe) return ESailingCraftResult::NotARecipe;
+    for (int32 I=GearCount; I<SlotCount; ++I) Planned[I]=Hold[I];
+    bool bReady=true;
+    for (const auto& Input : Recipe->Ingredients)
+        if (Input.Item!=EItem::None && !ReserveCraftPart(Planned,Input,0,Missing)) bReady=false;
+    if (!bReady) return ESailingCraftResult::MissingMaterials;
+    int32 Empty=INDEX_NONE, Target=INDEX_NONE;
+    for (int32 I=GearCount; I<SlotCount; ++I)
+    {
+        if (Planned[I].Item==Item && Planned[I].Count<StackLimit) { Target=I; break; }
+        if (Empty==INDEX_NONE && Planned[I].Count==0) Empty=I;
+    }
+    if (Target==INDEX_NONE) Target=Empty;
+    if (Target==INDEX_NONE) return ESailingCraftResult::NoSpace;
+    Planned[Target]={Item,Planned[Target].Count+1};
+    return ESailingCraftResult::Crafted;
+}
+
+ESailingCraftResult USailingWallet::PreviewCraft(EItem Item,TArray<FIngredient>* Missing) const
+{
+    FStack Planned[SlotCount];
+    return PlanCraft(Item,Planned,Missing);
+}
+
+ESailingCraftResult USailingWallet::Craft(EItem Item)
+{
+    FStack Planned[SlotCount];
+    const auto Result=PlanCraft(Item,Planned,nullptr);
+    if (Result==ESailingCraftResult::Crafted)
+        for (int32 I=GearCount; I<SlotCount; ++I) Hold[I]=Planned[I];
+    return Result;
+}
+
 bool USailingWallet::Take(int32 I)
 {
     if (I < GearCount || I >= SlotCount || Hold[I].Count <= 0) return false;

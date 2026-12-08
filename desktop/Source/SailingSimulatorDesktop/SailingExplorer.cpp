@@ -912,7 +912,7 @@ void USailingExplorer::BoardAtHelm(const ASailingYachtPawn& Yacht)
 {
     PrepareFooting();
     ClearInput();
-    const bool bPortSide=Yacht.ReadHelm().Mooring.Bow.X>0;
+    const bool bPortSide=Yacht.ReadHelm().Mooring.Active() && Yacht.ReadHelm().Mooring.Bow.X<0;
     FVector Local(-445,bPortSide ? -199. : 199.,130.);
     Local.Z=Yacht.DeckFloor(Local,220);
     State=ESkipperMode::Deck;
@@ -947,12 +947,7 @@ void USailingExplorer::StepGangway(const ASailingYachtPawn& Yacht, float Dt)
 {
     const FVector Deck=Yacht.GetActorTransform().TransformPosition(GangwayDeck);
     const auto& Lines=Yacht.ReadHelm().Mooring;
-    FVector Pier=GangwayPier;
-    if (Lines.Active())
-    {
-        using namespace Sailing::Meridian;
-        Pier.Z=100.*(PontoonDeckM+Yacht.SurfaceHeightM(OriginM+FVector2D(BerthU[Lines.Berth],QuayV-FloatSetbackM)));
-    }
+    const FVector Pier=GangwayPier;
     const bool bSafe=Lines.Active() && FMath::Abs(Deck.Z-Pier.Z)<=115. && FVector::DistSquared2D(Deck,Pier)<=FMath::Square(195.);
     GangwaySeconds+=Dt;
     const double Progress=FMath::SmoothStep(0.,.48,double(GangwaySeconds));
@@ -1106,14 +1101,21 @@ FString USailingExplorer::Interact(ASailingYachtPawn& Yacht, USailingWallet& Wal
     {
         using namespace Sailing::Cargo;
         if (Wallet.RoomFor(Pickup.Item) == INDEX_NONE) return TEXT("Inventory full");
+        int32 Credits=0;
         if (Pickup.Crab)
         {
-            if (!Yacht.Crabs().Collect(Pickup.Index)) return {};
-            Wallet.AddCrab(*Pickup.Crab);
-            return *Pickup.Crab == ESailingCrab::Shore ? TEXT("Shore crab collected") : TEXT("Seabed crab collected");
+            // The hit came from the live crab pool on this game thread. Save the reward before hiding it.
+            if (auto* Island=Yacht.Meridian())
+            {
+                if (!Island->CollectFieldFind(Wallet,Pickup.Item,nullptr,Credits)) return {};
+            }
+            else if (!Wallet.AddCrab(*Pickup.Crab)) return {};
+            Yacht.Crabs().Collect(Pickup.Index);
         }
-        if (!Yacht.Finds().Collect(Pickup.Index, Wallet)) return {};
-        return Sailing::Localization::Format(TEXT("Collected: {0}"), {Sailing::Localization::String(Get(Pickup.Item).Name)});
+        else if (!Yacht.Finds().Collect(Pickup.Index,Wallet,&Credits)) return {};
+        const auto Name=Sailing::Localization::String(Get(Pickup.Item).Name);
+        return Credits ? FString::Printf(TEXT("%s  ·  +%d credits"),*Name,Credits)
+            : Sailing::Localization::Format(TEXT("Collected: {0}"),{Name});
     }
     FString Notice;
     if (auto* City = Yacht.Meridian(); City && City->ExplorerAction(Yacht, Wallet, Notice)) return Notice;

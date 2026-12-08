@@ -30,6 +30,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "SailingWallet.h"
 #include "SailingLocalization.h"
+#include "SailingCollection.h"
 #if PLATFORM_MAC
 #include "Mac/MacSystemIncludes.h"
 #endif
@@ -527,6 +528,7 @@ void ASailingPlayerController::OpenPanel(ESailingPanel Next)
     if (bHadSettings && Viewport) Viewport->RemoveViewportWidgetContent(SettingsWidget.ToSharedRef());
     SettingsWidget.Reset();
     if (Panel!=Next) InterfaceCue(TEXT("UI_Tab"));
+    if (Next==ESailingPanel::Phone) SelectedHabitat=INDEX_NONE;
     Panel = Next;
     if (Viewport && (Panel == ESailingPanel::World || Panel == ESailingPanel::Pause))
     {
@@ -588,8 +590,35 @@ void ASailingPlayerController::InterfaceCue(FName Family)
         Yacht->Meridian()->IslandAudio()->Event(Family,{},.38f);
 }
 
+FString ASailingPlayerController::CollectionHint() const
+{
+    const auto Sets=Sailing::Collection::Sets();
+    return Sailing::Localization::String(Sets.IsValidIndex(SelectedHabitat) ? Sets[SelectedHabitat].Hint :
+        TEXT("Select a collection for a habitat hint."));
+}
+
+void ASailingPlayerController::UsePhone(int32 Index)
+{
+    if (Panel!=ESailingPanel::Phone) return;
+    if (PhonePage==1)
+    {
+        if (Sailing::Collection::Sets().IsValidIndex(Index)) SelectedHabitat=Index;
+        return;
+    }
+    auto* Yacht=GetPawn<ASailingYachtPawn>();
+    auto* Purse=GetGameInstance()->GetSubsystem<USailingWallet>();
+    if (Yacht && Yacht->Meridian() && Purse)
+        Notice(Yacht->Meridian()->PhoneAction(PhonePage,Index,*Purse));
+}
+
 void ASailingPlayerController::OpenMeridian(EMeridianService Service)
 {
+    if (Service==EMeridianService::Market)
+    {
+        ToggleInventory();
+        bCatalogue=true;
+        return;
+    }
     PortService=Service;
     OpenPanel(ESailingPanel::Meridian);
 }
@@ -825,6 +854,17 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
         else OpenPanel(ESailingPanel::Controls);
         return true;
     }
+    if (Key==EKeys::I && Yacht->Meridian() && !Explorer.Incapacitated())
+    {
+        if (Panel==ESailingPanel::Phone) ClosePanel();
+        else if (Panel==ESailingPanel::None)
+        {
+            EndSignalView(*Yacht);
+            Yacht->SetCinematic(false);
+            OpenPanel(ESailingPanel::Phone);
+        }
+        return true;
+    }
     if (Key == EKeys::Q || Key == EKeys::N)
     {
         const ESailingPanel Target = ESailingPanel::Chart;
@@ -835,10 +875,19 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
         else OpenPanel(Target);
         return true;
     }
+    if (Panel==ESailingPanel::Phone)
+    {
+        if (Key==EKeys::One || Key==EKeys::Two || Key==EKeys::Three)
+            PhonePage=Key==EKeys::One ? 0 : Key==EKeys::Two ? 1 : 2;
+        else if (Key==EKeys::Four || Key==EKeys::Five || Key==EKeys::Six || Key==EKeys::Seven)
+            UsePhone(Key==EKeys::Four ? 0 : Key==EKeys::Five ? 1 : Key==EKeys::Six ? 2 : 3);
+        return true;
+    }
     if (Panel == ESailingPanel::Gear)
     {
         if (Key == EKeys::One || Key == EKeys::Two) bCatalogue = Key == EKeys::Two;
         else if (Key == EKeys::Enter || Key == EKeys::SpaceBar) ActivateInventory(*Yacht);
+        else if (Key == EKeys::C && bCatalogue) CraftInventory(*Yacht);
         else if (Key == EKeys::X && !bCatalogue) SellSelection(IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift));
         else if (Key == EKeys::B) RecoverMarker(*Yacht);
         else
@@ -1049,6 +1098,10 @@ void ASailingPlayerController::PostProcessInput(float DeltaTime, bool bGamePause
 bool ASailingPlayerController::PanelButton(FName Name, ASailingYachtPawn& Yacht, const ASailingTrialHUD& HUD)
 {
     if (Name == TEXT("Close")) ClosePanel();
+    else if (Panel==ESailingPanel::Phone && Name.GetNumber()>0 && Name.GetPlainNameString()==TEXT("PhonePage"))
+        PhonePage=FMath::Clamp(Name.GetNumber()-1,0,2);
+    else if (Panel==ESailingPanel::Phone && Name.GetNumber()>0 && Name.GetPlainNameString()==TEXT("PhoneAction"))
+        UsePhone(Name.GetNumber()-1);
     else if (Panel==ESailingPanel::Meridian && Name.GetNumber()>0 && Name.GetPlainNameString()==TEXT("MeridianAction"))
         MeridianAction(Yacht,Name.GetNumber()-1);
     else if (Name == TEXT("GearPage")) ToggleInventory();
@@ -1063,6 +1116,7 @@ bool ASailingPlayerController::PanelButton(FName Name, ASailingYachtPawn& Yacht,
     {
         if (Name == TEXT("HoldPage") || Name == TEXT("CataloguePage")) bCatalogue = Name == TEXT("CataloguePage");
         else if (Name == TEXT("UseGear")) ActivateInventory(Yacht);
+        else if (Name == TEXT("CraftGear")) CraftInventory(Yacht);
         else if (Name == TEXT("SellOne")) SellSelection(false);
         else if (Name == TEXT("SellStack")) SellSelection(true);
         else if (Name == TEXT("RecoverMarker")) RecoverMarker(Yacht);

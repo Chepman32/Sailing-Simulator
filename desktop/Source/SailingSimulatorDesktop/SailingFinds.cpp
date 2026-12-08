@@ -3,7 +3,9 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Engine/GameInstance.h"
 #include "SailingTrial.h"
+#include "SailingMegaIsland.h"
 #include "SailingWallet.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -67,7 +69,14 @@ void USailingFinds::Update(const ASailingYachtPawn& Yacht)
     static_assert((Side / 2) * PatchCm >= Sailing::CoastalVisibility::RetireCm);
     const FVector Focus = Yacht.CoastalViewLocation();
     const FIntPoint Centre(FMath::FloorToInt(Focus.X / PatchCm), FMath::FloorToInt(Focus.Y / PatchCm));
-    if (Props.IsEmpty()) Props.SetNum(SiteCount);
+    if (Props.IsEmpty())
+    {
+        Props.SetNum(SiteCount);
+        if (auto* Island=Yacht.Meridian())
+            if (auto* Instance=GetWorld()->GetGameInstance())
+                if (auto* Wallet=Instance->GetSubsystem<USailingWallet>())
+                    Island->InitFieldCollection(*Wallet);
+    }
     if (!LastCell || *LastCell != Centre)
     {
         LastCell = Centre;
@@ -127,6 +136,8 @@ void USailingFinds::PlaceDeposit(int32 I, FIntPoint Tile, int32 Slot)
     const EKind Type = Kind(Tile);
     const FDeposit Find = Deposit(Tile, Type, Slot);
     if (Find.Item == EItem::None) return;
+    const auto* Yacht=Cast<ASailingYachtPawn>(GetOwner());
+    if (Yacht && Yacht->Meridian() && Yacht->Meridian()->IsArtifactSiteTaken(Site.Key)) return;
     const FTransform Pose = TilePose(Tile);
     const FVector2D XY(Pose.TransformPosition(FVector(Find.Offset,0.)));
     FVector Ground, Normal;
@@ -177,9 +188,15 @@ Sailing::FPickupTarget USailingFinds::Target(const Sailing::FPickupAim& Aim, boo
     }
     return Best;
 }
-bool USailingFinds::Collect(int32 I, USailingWallet& Wallet)
+bool USailingFinds::Collect(int32 I, USailingWallet& Wallet, int32* DiscoveryCredits)
 {
-    if (I < 0 || I >= SiteCount || !Wallet.Add(Sites[I].Item)) return false;
+    if (I < 0 || I >= SiteCount || Sites[I].Item==EItem::None) return false;
+    int32 Credits=0;
+    auto* Yacht=Cast<ASailingYachtPawn>(GetOwner());
+    auto* Island=Yacht ? Yacht->Meridian() : nullptr;
+    if (Island ? !Island->CollectFieldFind(Wallet,Sites[I].Item,&Sites[I].Key,Credits)
+               : !Wallet.Add(Sites[I].Item)) return false;
+    if (DiscoveryCredits) *DiscoveryCredits=Credits;
     Taken.Add(Sites[I].Key);
     Sites[I].Item = EItem::None;
     Props[I]->SetVisibility(false);

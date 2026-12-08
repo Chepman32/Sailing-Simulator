@@ -96,7 +96,7 @@ ASailingJetSki* ASailingJetSki::SpawnHarbourLaunch(ASailingYachtPawn& Yacht,USta
     auto* Boat=Yacht.GetWorld()->SpawnActor<ASailingJetSki>(FVector(BerthM*100.,0.),FRotator(0,90,0),Spawn);
     if (!Boat) return nullptr;
     Boat->bLaunch=true;
-    Boat->Berth=TEXT("Meridian Marina");
+    Boat->Berth=TEXT("Shipwright Cay");
     Boat->SeatHeightCm=96.;
     Boat->PositionM=BerthM;
     Boat->Motion.YawRad=UE_HALF_PI;

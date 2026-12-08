@@ -124,15 +124,7 @@ void ASailingMegaIsland::BuildBayfront()
     const FVector Down(0,0,-DeckThickness);
     FRandomStream Garden(65913);
     const auto& Promenade=Roads[5];
-    BayLines=NewObject<UInstancedStaticMeshComponent>(this);
-    BayLines->SetupAttachment(GetRootComponent());
-    BayLines->SetMobility(EComponentMobility::Movable);
-    BayLines->SetStaticMesh(Asset(TEXT("Cylinder")));
-    BayLines->SetMaterial(0,Finish(TEXT("Timber")));
-    BayLines->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    BayLines->SetCanEverAffectNavigation(false);
-    BayLines->SetCullDistances(17500,22500);
-    BayLines->RegisterComponent();
+
     for (int32 I=0; I<Sections; ++I)
     {
         const double X=FirstX+I*Spacing;
@@ -252,9 +244,23 @@ void ASailingMegaIsland::BuildBayfront()
         for (const FVector2D& Cleat : {NearCleat,FarCleat})
             Model(TEXT("Bollard"),FVector(Cleat,VisitorDeckM),{.32,.32,.42},0.,false,42000);
     }
+    BuildIslandBoatLines();
+    BuildBayGardens();
+}
+
+void ASailingMegaIsland::BuildIslandBoatLines()
+{
+    BayLines=NewObject<UInstancedStaticMeshComponent>(this);
+    BayLines->SetupAttachment(GetRootComponent());
+    BayLines->SetMobility(EComponentMobility::Movable);
+    BayLines->SetStaticMesh(Asset(TEXT("Cylinder")));
+    BayLines->SetMaterial(0,Finish(TEXT("Timber")));
+    BayLines->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    BayLines->SetCanEverAffectNavigation(false);
+    BayLines->SetCullDistances(17500,22500);
+    BayLines->RegisterComponent();
     BayLineSegments.Init(FTransform::Identity,BayBerths.Num()*2*RopeSegments);
     BayLines->AddInstances(BayLineSegments,false,false);
-    BuildBayGardens();
 }
 
 void ASailingMegaIsland::MoorBoat(FName ModelName,const FBayBerth& Berth)

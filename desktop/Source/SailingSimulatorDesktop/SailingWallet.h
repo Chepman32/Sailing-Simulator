@@ -5,6 +5,8 @@
 #include "SailingCrabs.h"
 #include "SailingWallet.generated.h"
 
+enum class ESailingCraftResult : uint8 { Crafted, MissingMaterials, NoSpace, NotARecipe };
+
 UCLASS()
 class USailingWallet : public UGameInstanceSubsystem
 {
@@ -24,6 +26,8 @@ public:
     int32 Find(EItem Item) const;
     int32 RoomFor(EItem Item) const;
     bool Add(EItem Item);
+    ESailingCraftResult PreviewCraft(EItem Item,TArray<Sailing::Cargo::FIngredient>* Missing=nullptr) const;
+    ESailingCraftResult Craft(EItem Item);
     bool Take(int32 Slot);
     bool CanSwapCylinder(int32 Slot) const;
     bool SwapCylinder(int32 Slot);
@@ -38,6 +42,7 @@ public:
     int32 CrabSaleValue() const;
     int32 SellCrabs();
 private:
+    ESailingCraftResult PlanCraft(EItem Item,FStack* Planned,TArray<Sailing::Cargo::FIngredient>* Missing) const;
     int64 Coins = 0;
     FStack Hold[Sailing::Cargo::SlotCount];
 };

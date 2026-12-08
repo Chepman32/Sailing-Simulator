@@ -44,40 +44,34 @@ bool FMeridianStreetLifeTest::RunTest(const FString&)
     auto& Explorer=Yacht->Explorer();
     if (!Explorer.Away()) Yacht->ToggleExplorer();
     ON_SCOPE_EXIT { if (Explorer.Away()) Yacht->ToggleExplorer(); };
-    const FVector Place=At({129.,-175.5},8.67);
-    FHitResult Footing;
-    if (!TestTrue(TEXT("The player starts on the verge"),World->LineTraceSingleByChannel(Footing,Place+FVector(0,0,115.),
-        Place-FVector(0,0,100.),ECC_Visibility,FCollisionQueryParams(SCENE_QUERY_STAT(StreetLifeStart),true,Yacht)))) return false;
-    Explorer.Arrive(*Yacht,Footing.ImpactPoint,true);
-    City->Advance(*Yacht,.12f);
-    TArray<int32> OriginalRoutes;
-    for (const auto& Person : City->Walkers) OriginalRoutes.Add(Person.Path);
-    TSet<int32> Switched, StandingGroups, Pairs, Looked;
-    for (int32 Step=0; Step<480; ++Step)
+    const auto Port=Sailing::Islands::FirstStop(EMeridianService::Port).Counter();
+    Explorer.Arrive(*Yacht,At(Port-FVector(0.,7.,0.)),true);
+    TSet<int32> Beaches,Appearances,Clerks,Moving,Looked;
+    int32 Pairs=0;
+    for (const auto& Person : City->Walkers)
+    {
+        Appearances.Add(Person.Appearance);
+        if (Person.Path!=INDEX_NONE) Beaches.Add(Person.Path);
+        if (Person.bFollower) ++Pairs;
+    }
+    TestEqual(TEXT("The forty inhabited islands have separate beach routes"),Beaches.Num(),40);
+    TestEqual(TEXT("Every authored appearance is assigned"),Appearances.Num(),StreetPersonCount);
+    TestTrue(TEXT("Companions walk together on island trails"),Pairs>=15);
+    for (int32 Step=0; Step<110; ++Step)
     {
         City->Advance(*Yacht,.12f);
-        for (int32 I=0; I<City->Walkers.Num(); ++I)
+        for (const auto& R : City->Residents)
         {
-            const auto& Person=City->Walkers[I];
-            if (Person.Path!=OriginalRoutes[I]) Switched.Add(I);
-            if (Person.Gathering!=INDEX_NONE && Person.Action==EPerformance::Wait) StandingGroups.Add(Person.Gathering);
-            if (Person.bFollower && Person.Pace>.65)
-            {
-                const auto& Other=City->Walkers[Person.Partner];
-                if (Other.Pace>.65 && FVector::Dist2D(Person.Position,Other.Position)<2.3) Pairs.Add(I);
-            }
+            if (R.Agent==INDEX_NONE || !R.Mesh->IsVisible()) continue;
+            const auto& Person=City->Walkers[R.Agent];
+            if (Person.Path==INDEX_NONE) Clerks.Add(R.Agent);
+            else if (Person.Pace>.5) Moving.Add(R.Agent);
+            if (const auto* Motion=Cast<USailingCrowdMotion>(R.Mesh->GetAnimInstance()))
+                if (FMath::Abs(Motion->HeadTurn().Yaw)>10.) Looked.Add(R.Agent);
         }
-        for (const auto& Resident : City->Residents)
-            if (Resident.Agent!=INDEX_NONE && City->Walkers[Resident.Agent].Pace>.65)
-                if (const auto* Motion=Cast<USailingCrowdMotion>(Resident.Mesh->GetAnimInstance()))
-                    if (FMath::Abs(Motion->HeadTurn().Yaw)>14.) Looked.Add(Resident.Agent);
     }
-    AddInfo(FString::Printf(TEXT("%d route changes, %d walking pairs, %d standing groups, %d walking glances"),
-        Switched.Num(),Pairs.Num(),StandingGroups.Num(),Looked.Num()));
-    TestTrue(TEXT("Pedestrians use connected sidewalks to choose new routes"),Switched.Num()>12);
-    TestTrue(TEXT("Walking companions remain in conversational range"),Pairs.Num()>12);
-    TestTrue(TEXT("Several standing groups use grounded idle poses"),StandingGroups.Num()>=3);
-    TestTrue(TEXT("Multiple walking residents look away from their heading"),Looked.Num()>2);
+    TestTrue(TEXT("The starting harbour has a visible clerk, walking locals and natural head motion"),
+        !Clerks.IsEmpty() && Moving.Num()>=2 && !Looked.IsEmpty());
     return true;
 }
 

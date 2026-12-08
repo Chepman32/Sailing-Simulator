@@ -12,6 +12,8 @@ namespace
 {
 bool NaturalSurface(const FHitResult& Hit, FName& Name)
 {
+    if (Hit.GetComponent() && Hit.GetComponent()->ComponentHasTag(TEXT("IslandTerrain")))
+    { Name=TEXT("IslandTerrain"); return true; }
     const auto* Mesh = Cast<UStaticMeshComponent>(Hit.GetComponent());
     if (!Mesh || !Mesh->GetStaticMesh()) return false;
     Name = Mesh->GetStaticMesh()->GetFName();

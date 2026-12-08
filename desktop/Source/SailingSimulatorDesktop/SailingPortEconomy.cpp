@@ -1,4 +1,5 @@
 #include "SailingMegaIsland.h"
+#include "SailingCollection.h"
 #include "SailingBodyCollision.h"
 #include "SailingMeridianAudio.h"
 
@@ -13,6 +14,7 @@
 #include "SailingLocalization.h"
 #include "SailingPlayerController.h"
 #include "SailingPortState.h"
+#include "SailingSeabed.h"
 #include "SailingCastaway.h"
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
@@ -33,13 +35,39 @@ constexpr int32 Payouts[]={3600,4800,5700,6600};
 constexpr const TCHAR* CargoNames[]={TEXT("Medical supplies"),TEXT("Reef instruments"),TEXT("Survey samples"),TEXT("Machine parts")};
 constexpr const TCHAR* Finds[]={TEXT("Hull blueprint"),TEXT("Reef relic"),TEXT("Survey crystal"),TEXT("Dockyard certificate")};
 constexpr const TCHAR* Expeditions[]={TEXT("Photograph the harbour entrance"),TEXT("Inspect the submerged cargo channel"),
-    TEXT("Survey the ridge observatory"),TEXT("Map the Long Cay reef")};
+    TEXT("Survey the Signal Cay spire"),TEXT("Map the Long Cay reef")};
 constexpr int32 ExpeditionRewards[]={9200,16500,32000,57000};
 constexpr int32 AuctionPrice=180, AuctionPeriod=600, AuctionLogSize=5;
 constexpr Sailing::Cargo::EItem AuctionPrizes[]={Sailing::Cargo::EItem::FullFlask,Sailing::Cargo::EItem::Token,Sailing::Cargo::EItem::Pearl};
 const FVector2D EventSpots[]={{24,557},{531,435},{-153,679},{296,566}};
 const FVector2D NightGates[]={{60.,704.},{-49.,613.},{-113.,502.},{15.,450.},{94.,563.},{60.,704.}};
-const FVector2D RaceGates[]={{550,-215},{570,160},{140,435},{-450,340},{-660,-36},{-278,-221},{245,-235},{550,-215}};
+constexpr double RaceBearings[]={-1.05,-.20,.70,1.60,2.50,3.40,4.40};
+FVector2D RaceGate(int32 Index)
+{
+    return Sailing::Islands::FirstStop(EMeridianService::Garage).Rim(RaceBearings[Index],-14.);
+}
+
+TOptional<FVector> SurveyFloor(const ASailingYachtPawn& Yacht,FVector2D Outpost)
+{
+    // Trace from above the island. A trace starting at sea level can hit buried seabed.
+    const auto ExposedBed=[&](FVector2D Offset) -> TOptional<FVector>
+    {
+        FVector Ground,Normal;
+        if (SailingCoastalGround(Yacht,(Outpost+Offset)*100.,Ground,Normal,30000.) &&
+            Ground.Z<=-240. && Ground.Z>=-1390.) return Ground;
+        return {};
+    };
+    // Keep established contacts wherever their old position is still accessible.
+    for (const double North : {22.,32.,43.,59.,71.,81.})
+        if (auto Bed=ExposedBed({8.,North})) return Bed;
+    for (const double Radius : {12.,24.,36.,48.,60.,80.,100.})
+        for (int32 Bearing=0; Bearing<12; ++Bearing)
+        {
+            const double A=UE_TWO_PI*Bearing/12.;
+            if (auto Bed=ExposedBed(Radius*FVector2D(FMath::Cos(A),FMath::Sin(A)))) return Bed;
+        }
+    return {};
+}
 
 bool VolatilePort() { return FParse::Param(FCommandLine::Get(),TEXT("SailingMeridianVolatile")); }
 FString Slot(int32 N) { return FString::Printf(TEXT("Meridian-%d"),N); }
@@ -78,7 +106,9 @@ bool FSailingPortProgress::Valid() const
         Used|=1<<Line.Destination;
     }
     const bool bHasContract=Trip>=EPortTrip::Accepted && Trip<=EPortTrip::Returned;
-    return SprintGate>=0 && SprintGate<UE_ARRAY_COUNT(NightGates) &&
+    return !(FieldJournal&~Sailing::Collection::AllowedMask()) &&
+        PaidSurveyPairs>=0 && PaidSurveyPairs<=Sailing::Collection::SurveyPairs(FieldJournal) &&
+        (!PaidSurveyPairs || bSurveyPhone) && PhoneOrders>=0 && PhoneOrders<=7 && SprintGate>=0 && SprintGate<UE_ARRAY_COUNT(NightGates) &&
         SurveyChapter>=0 && SurveyChapter<=UE_ARRAY_COUNT(Expeditions) && SurveyStage>=0 && SurveyStage<=2 &&
         (SurveyChapter<UE_ARRAY_COUNT(Expeditions) || SurveyStage==0) &&
         Trip<=EPortTrip::Claimed && (bHasContract ? Active>=0 && Active<RouteCount : Active==INDEX_NONE) &&
@@ -128,16 +158,31 @@ void ASailingMegaIsland::LoadEconomy(USailingWallet& Wallet)
         auto* B=Cast<USailingPortSave>(UGameplayStatics::LoadGameFromSlot(Slot(1),0));
         if (A && B && B->Revision>A->Revision) Swap(A,B);
         for (auto* Saved : {A,B})
-            if (Saved && Saved->Schema==1 && Saved->Revision>0 && Saved->State.Valid() && Wallet.RestoreSnapshot(Saved->Balance,Saved->Cargo))
+            if (Saved && (Saved->Schema==1 || Saved->Schema==2) && Saved->Revision>0 && Saved->State.Valid() && Wallet.RestoreSnapshot(Saved->Balance,Saved->Cargo))
             { Economy=Saved; break; }
     }
     if (!Economy) Economy=NewObject<USailingPortSave>(this);
+    auto& State=Economy->State;
+    if (Economy->Schema==1 && State.ExpeditionTier && (State.ShipAtM.Equals(FVector2D(349.,860.6),2.) || SampleCoast(State.ShipAtM).GroundM>-1.))
+    {
+        State.ShipAtM=OriginM+Sailing::Islands::ExpeditionBerth();
+        State.ShipHeading=0.;
+    }
+    const FVector2D OldParking=LocalXY(State.CarLandingCm);
+    if (Economy->Schema==1 && State.bCarLanded && FMath::Abs(OldParking.X)<870. && FMath::Abs(OldParking.Y)<640. &&
+        SampleCoast(FVector2D(State.CarLandingCm)*.01).GroundM<0.)
+    {
+        const auto& Yard=Sailing::Islands::FirstStop(EMeridianService::Yard);
+        const FVector2D Pad=Yard.Rim(-1.,-14.);
+        State.CarLandingCm=At(Pad,SampleCoast(OriginM+Pad).GroundM+.34);
+    }
+    Economy->Schema=2;
     UpdateProjects();
 }
 
 void ASailingMegaIsland::EndPlay(EEndPlayReason::Type Reason)
 {
-    if (Economy && (Economy->State.bPortDiscovered || Economy->State.bWreckDiscovered))
+    if (Economy)
         if (auto* Instance=GetGameInstance())
             if (auto* Wallet=Instance->GetSubsystem<USailingWallet>()) SaveEconomy(*Wallet);
     Super::EndPlay(Reason);
@@ -154,6 +199,48 @@ bool ASailingMegaIsland::SaveEconomy(const USailingWallet& Wallet)
     return false;
 }
 
+bool ASailingMegaIsland::SaveFieldInventory(USailingWallet& Wallet)
+{
+    LoadEconomy(Wallet);
+    return SaveEconomy(Wallet);
+}
+
+bool ASailingMegaIsland::IsArtifactSiteTaken(const FIntVector& Site) const
+{
+    return Economy && Economy->State.CollectedArtifactSites.Contains(Site);
+}
+
+bool ASailingMegaIsland::CollectFieldFind(USailingWallet& Wallet,Sailing::Cargo::EItem Item,const FIntVector* Site,int32& Credits)
+{
+    Credits=0;
+    const auto* Instance=GetGameInstance();
+    if (!Instance || Instance->GetSubsystem<USailingWallet>()!=&Wallet) return Wallet.Add(Item);
+    LoadEconomy(Wallet);
+    const bool bArchive=Site && Sailing::Collection::IsArtifact(Item);
+    if (bArchive && IsArtifactSiteTaken(*Site)) return false;
+    auto& P=Economy->State;
+    const uint32 Original=P.FieldJournal;
+    uint32 Journal=Original;
+    const int32 Reward=Sailing::Collection::Discover(Item,Journal);
+    if (!Reward && !bArchive) return Wallet.Add(Item);
+    const auto Balance=Wallet.Balance();
+    TArray<int32> Cargo;
+    Wallet.ReadSnapshot(Cargo);
+    if (!Wallet.Add(Item)) return false;
+    if (Reward>0 && !Wallet.Credit(Reward)) { Wallet.RestoreSnapshot(Balance,Cargo); return false; }
+    P.FieldJournal=Journal;
+    if (bArchive) P.CollectedArtifactSites.Add(*Site);
+    if (!SaveEconomy(Wallet))
+    {
+        if (bArchive) P.CollectedArtifactSites.Pop();
+        P.FieldJournal=Original;
+        Wallet.RestoreSnapshot(Balance,Cargo);
+        return false;
+    }
+    Credits=Reward;
+    return true;
+}
+
 void ASailingMegaIsland::UpdateProjects()
 {
     const int32 Stage=Economy ? Economy->State.ProjectStage : 0;
@@ -164,7 +251,7 @@ void ASailingMegaIsland::UpdateProjects()
     {
         ProjectText->SetVisibility(Stage>0);
         if (Stage) ProjectText->SetText(FText::FromString(
-            Stage==1 ? TEXT("MERIDIAN RESEARCH") : Stage==2 ? TEXT("RIDGE MARINE INSTITUTE") : TEXT("MERIDIAN MARINE MUSEUM")));
+            Stage==1 ? TEXT("COPPER CAY RESEARCH") : Stage==2 ? TEXT("RIDGE MARINE INSTITUTE") : TEXT("ISLAND MARINE MUSEUM")));
     }
 }
 
@@ -202,14 +289,14 @@ void ASailingMegaIsland::AdvanceEconomy(ASailingYachtPawn& Yacht, float Dt)
     if (RacingPennant) RacingPennant->SetRelativeRotation(FRotator(0.,8.+12.*FMath::Sin(CityTime*3.4),5.*FMath::Cos(CityTime*4.8)));
     if ((P.bDrone && !SurveyStations[0]) || (P.bSubmersible && !SurveyStations[1])) FitSurveyStations(Yacht);
     if (P.bWorkboat && !HarbourLaunch)
-        HarbourLaunch=Yacht.RegisterHarbourLaunch(Asset(TEXT("Launch")),OriginM+FVector2D(WestVisitorPierX+VisitorPierWidthM*.5+2.05,-321.));
+        HarbourLaunch=Yacht.RegisterHarbourLaunch(Asset(TEXT("Launch")),OriginM+Sailing::Islands::FirstStop(EMeridianService::Yard).Pier()+FVector2D(-3.5,9.));
     AdvanceTradeBoat(Yacht,0,FMath::Clamp(1.-(P.NextRoutePayout-P.Clock)/PayoutSeconds,0.,1.),P.Route!=INDEX_NONE);
     for (int32 I=0; I<P.AdditionalLines.Num(); ++I)
         AdvanceTradeBoat(Yacht,I+1,FMath::Clamp(1.-(P.AdditionalLines[I].Due-P.Clock)/PayoutSeconds,0.,1.),true);
     AdvanceFleet(Yacht,Dt);
     SaveElapsed+=Dt;
     const FVector2D Pos=LocalXY(Yacht.GetActorLocation());
-    const bool bInsideMarina=Pos.X>-383 && Pos.X<-133 && Pos.Y> -506 && Pos.Y<QuayV+3;
+    const bool bInsideMarina=Sailing::Islands::NearPort(Pos,58.);
     if (!P.bPortDiscovered && bInsideMarina)
     {
         P.bPortDiscovered=true;
@@ -218,7 +305,7 @@ void ASailingMegaIsland::AdvanceEconomy(ASailingYachtPawn& Yacht, float Dt)
     if (P.Trip==EPortTrip::Accepted && !Yacht.Explorer().Away())
     {
         if (bInsideMarina) P.bDepartingFromMarina=true;
-        else if (P.bDepartingFromMarina && FVector2D::DistSquared(Pos,FVector2D(-258,-390))>FMath::Square(380.) &&
+        else if (P.bDepartingFromMarina && !Sailing::Islands::NearPort(Pos,88.) &&
                  Yacht.GetVelocity().SizeSquared2D()>FMath::Square(130.))
         {
             P.DepartedAt=P.Clock;
@@ -243,89 +330,28 @@ void ASailingMegaIsland::AdvanceEconomy(ASailingYachtPawn& Yacht, float Dt)
     };
     Settle(P.Route,P.NextRoutePayout,P.RouteCycles);
     for (auto& Line : P.AdditionalLines) Settle(Line.Destination,Line.Due,Line.Settled);
-    if (P.Clock>P.NextEvent+290.) NextEvent(P);
-    const int32 EventType=P.EventIndex%3;
-    // Daylight waits for the racing window. Other trade and cargo can continue freely.
-    if (EventType==2 && !P.SprintGate && P.Clock>=P.NextEvent && Weather.IsValid() && Weather->NightWeight()<.45f)
-        P.NextEvent=P.Clock+45.;
-    const auto Marker=EventLocation();
-    const auto CargoAt=EventType==0 ? Marker : TOptional<FVector2D>{};
-    if (EventType==2 && Marker)
-    {
-        if (!SprintBuoy) SprintBuoy=MovingMesh(TEXT("Coastal_GreenBuoy"),NAME_None,false);
-        if (!SprintLight) SprintLight=MovingMesh(TEXT("Cylinder"),TEXT("LightGreen"),false);
-        if (SprintBuoy)
-        {
-            SprintBuoy->SetVisibility(true);
-            SprintBuoy->SetWorldTransform(VehiclePose(*SprintBuoy,FVector(*Marker,Yacht.SurfaceHeightM(*Marker)-.60)*100.,{1.52,1.52,3.9},FRotator::ZeroRotator));
-        }
-        if (SprintLight)
-        {
-            SprintLight->SetVisibility(FMath::Fmod(P.Clock,1.4)<.83);
-            SprintLight->SetWorldTransform(FTransform(FQuat::Identity,FVector(*Marker,Yacht.SurfaceHeightM(*Marker)+3.16)*100.,{.38,.38,.43}));
-        }
-        const auto* Tender=Yacht.Explorer().MountedJetSki();
-        const FVector2D Hull=Tender ? FVector2D(Tender->GetActorLocation())*.01 : FVector2D(Yacht.GetActorLocation())*.01;
-        const double Speed=Tender ? Tender->Drive().SpeedMps() : Yacht.GetVelocity().Size2D()*.01;
-        if ((!Yacht.Explorer().Away() || Tender) && Speed>1.5 && FVector2D::DistSquared(Hull,*Marker)<FMath::Square(18.))
-        {
-            const auto Previous=P;
-            int32 Prize=0;
-            if (P.SprintGate+1<UE_ARRAY_COUNT(NightGates)) ++P.SprintGate;
-            else if (Wallet->Credit(14500)) { Prize=14500; P.bSprintColours=true; NextEvent(P); }
-            if (!SaveEconomy(*Wallet)) { P=Previous; if (Prize) Wallet->Spend(Prize); }
-            else if (Prize)
-                if (auto* Controller=Cast<ASailingPlayerController>(Yacht.GetController())) Controller->Notice(Loc::String(TEXT("Night sprint won · Harbour racing colours · 14500 coins")));
-        }
-    }
-    else
-    {
-        if (SprintBuoy && SprintBuoy->IsVisible()) SprintBuoy->SetVisibility(false);
-        if (SprintLight && SprintLight->IsVisible()) SprintLight->SetVisibility(false);
-    }
-    if (CargoAt && !FloatingCargo)
-    {
-        FloatingCargo=MovingMesh(TEXT("Cube"),TEXT("Timber"),false);
-        if (FloatingCargo) FloatingCargo->SetRelativeScale3D({1.13,.79,.67});
-    }
-    if (FloatingCargo)
-    {
-        FloatingCargo->SetVisibility(CargoAt.IsSet());
-        if (CargoAt)
-        {
-            const FVector2D Spot=*CargoAt+FVector2D(2.2*FMath::Sin(P.Clock*.24),1.2*FMath::Cos(P.Clock*.17));
-            FloatingCargo->SetWorldLocationAndRotation(FVector(Spot,Yacht.SurfaceHeightM(Spot)+.14)*100.,
-                FRotator(4*FMath::Sin(P.Clock*2.),22+8.*FMath::Sin(P.Clock*.45),5.*FMath::Cos(P.Clock*1.4)));
-        }
-    }
     if (P.bSonar && SurveyPoints.IsEmpty())
     {
         SurveyPoints.SetNum(RouteCount);
         SurveyCaches.SetNum(RouteCount);
-        const FCollisionQueryParams Query(SCENE_QUERY_STAT(MeridianSurveyTarget),true,&Yacht);
         for (int32 I=0; I<RouteCount; ++I)
         {
-            for (const double North : {22.,32.,43.,59.,71.,81.})
+            if (P.Recovered&(1<<I)) continue;
+            const auto Bed=SurveyFloor(Yacht,Outposts[I].Position);
+            if (!Bed) continue;
+            if (auto* Crate=MovingMesh(TEXT("Cube"),TEXT("Yellow"),false))
             {
-                const FVector2D Location=Outposts[I].Position+FVector2D(8.,North);
-                FHitResult Bed;
-                if (!GetWorld()->LineTraceSingleByChannel(Bed,FVector(Location*100.,80.),FVector(Location*100.,-1390.),ECC_Visibility,Query) ||
-                    Bed.ImpactPoint.Z>-240.) continue;
-                SurveyPoints[I]=Bed.ImpactPoint+FVector(0,0,23.);
-                SurveyCaches[I]=MovingMesh(TEXT("Cube"),TEXT("Yellow"),false);
-                if (SurveyCaches[I])
-                {
-                    SurveyCaches[I]->SetRelativeScale3D({.63,.44,.48});
-                    SurveyCaches[I]->SetWorldLocation(*SurveyPoints[I]);
-                    SurveyCaches[I]->SetVisibility(!(P.Recovered&(1<<I)));
-                }
-                break;
+                const FVector Centre=*Bed+FVector(0,0,23.);
+                Crate->SetRelativeScale3D({.63,.44,.48});
+                Crate->SetWorldLocation(Centre);
+                SurveyCaches[I]=Crate;
+                SurveyPoints[I]=Centre;
             }
         }
     }
-    if (bDriving && RoadCheckpoint!=INDEX_NONE && FVector2D::DistSquared(LocalXY(CarPosition),RaceGates[RoadCheckpoint])<FMath::Square(26.))
+    if (bDriving && RoadCheckpoint!=INDEX_NONE && FVector2D::DistSquared(LocalXY(CarPosition),RaceGate(RoadCheckpoint))<FMath::Square(12.))
     {
-        if (++RoadCheckpoint==UE_ARRAY_COUNT(RaceGates))
+        if (++RoadCheckpoint==UE_ARRAY_COUNT(RaceBearings))
         {
             const double Time=P.Clock-RoadStarted;
             if (Time>=90. && (P.RoadBest<=0 || Time<P.RoadBest))
@@ -342,7 +368,7 @@ void ASailingMegaIsland::AdvanceEconomy(ASailingYachtPawn& Yacht, float Dt)
             RoadCheckpoint=INDEX_NONE;
         }
     }
-    if (P.bPortDiscovered && SaveElapsed>=15.)
+    if (SaveElapsed>=15.)
     {
         SaveEconomy(*Wallet);
         SaveElapsed=0;
@@ -354,7 +380,7 @@ bool ASailingMegaIsland::FreeArrival(FVector Position) const
     if (!Economy || !Economy->State.bPortDiscovered) return false;
     const FVector2D P=FVector2D(Position)*.01;
     const FVector2D Local=P-OriginM;
-    if (Local.X>-386 && Local.X<-132 && Local.Y> -515 && Local.Y< -230.) return true;
+    if (Sailing::Islands::NearPort(Local,68.)) return true;
     for (int32 I=0; I<RouteCount; ++I)
         if ((Economy->State.Visited&(1<<I)) && FVector2D::DistSquared(P,Outposts[I].Position)<FMath::Square(57.)) return true;
     return false;
@@ -382,19 +408,13 @@ TOptional<FVector2D> ASailingMegaIsland::ChartedWreckM() const
 
 TOptional<FVector2D> ASailingMegaIsland::ContractLocation() const
 {
-    if (!Economy || Economy->State.Active==INDEX_NONE || Economy->State.Trip>EPortTrip::Departed ||
-        Economy->State.Trip<EPortTrip::Accepted) return {};
-    return Outposts[Economy->State.Active].Position;
+    // Former counter contracts are retained in legacy saves but no longer offered.
+    return {};
 }
 
 TOptional<FVector2D> ASailingMegaIsland::EventLocation() const
 {
-    if (!Economy || !Economy->State.bPortDiscovered) return {};
-    const auto& P=Economy->State;
-    if (P.Clock<P.NextEvent || P.Clock>P.NextEvent+290.) return {};
-    if (P.EventIndex%3==1) return Outposts[(P.EventIndex/3)%RouteCount].Position;
-    if (P.EventIndex%3==2) return NightGates[P.SprintGate];
-    return EventSpots[(P.EventIndex/3)%UE_ARRAY_COUNT(EventSpots)];
+    return {};
 }
 
 const TCHAR* ASailingMegaIsland::EventName() const
@@ -405,7 +425,7 @@ const TCHAR* ASailingMegaIsland::EventName() const
 
 TOptional<FVector2D> ASailingMegaIsland::RaceLocation() const
 {
-    return bDriving && RoadCheckpoint!=INDEX_NONE ? TOptional<FVector2D>{OriginM+RaceGates[RoadCheckpoint]} : TOptional<FVector2D>{};
+    return bDriving && RoadCheckpoint!=INDEX_NONE ? TOptional<FVector2D>{OriginM+RaceGate(RoadCheckpoint)} : TOptional<FVector2D>{};
 }
 
 TOptional<FVector> ASailingMegaIsland::SurveyLocation(int32 Index) const
@@ -431,9 +451,7 @@ FString ASailingMegaIsland::PortStatus() const
 
 FString ASailingMegaIsland::ServiceName(EMeridianService Service) const
 {
-    constexpr const TCHAR* Titles[]={TEXT("Harbour office"),TEXT("Boatyard"),TEXT("Passage Gallery"),
-        TEXT("Quay Lounge"),TEXT("Island Garage"),TEXT("Meridian Tower")};
-    return Titles[uint8(Service)];
+    return Sailing::Islands::ServiceTitle(Service);
 }
 
 TArray<FString> ASailingMegaIsland::ServiceActions(EMeridianService Service, const USailingWallet& Wallet) const
@@ -442,13 +460,15 @@ TArray<FString> ASailingMegaIsland::ServiceActions(EMeridianService Service, con
     const auto& P=Economy->State;
     switch (Service)
     {
+    case EMeridianService::None:
+    case EMeridianService::Market: return {};
     case EMeridianService::Port:
     {
         const int32 I=P.Active==INDEX_NONE ? P.Offer : P.Active;
         const auto Route=Loc::String(Outposts[I].Name);
         FString Contract=P.CanClaim() ? Loc::Format(TEXT("Claim delivery reward · {0}"),{Route}) :
             P.Active==INDEX_NONE ? Loc::Format(TEXT("Accept {0} to {1} · {2}"),{Loc::String(CargoNames[I]),Route,Money(Payouts[I])}) :
-            Loc::Format(TEXT("{0} delivery · {1}"),{Route,Loc::String(P.Trip==EPortTrip::ObjectiveMet ? TEXT("return to Meridian") : TEXT("under way"))});
+            Loc::Format(TEXT("{0} delivery · {1}"),{Route,Loc::String(P.Trip==EPortTrip::ObjectiveMet ? TEXT("return to a harbour office") : TEXT("under way"))});
         return {Contract, P.Active==INDEX_NONE ? Loc::String(TEXT("Browse the next route")) : Loc::String(TEXT("Cancel contract")),
             P.LineRunning(P.Offer) ? Loc::Format(TEXT("Line operating · {0}"),{Loc::String(Outposts[P.Offer].Name)}) :
                 Loc::Format(TEXT("Trade licence · {0} · {1}"),{Loc::String(Outposts[P.Offer].Name),Money(12000+P.Offer*1500)}),
@@ -496,7 +516,7 @@ TArray<FString> ASailingMegaIsland::ServiceActions(EMeridianService Service, con
             Loc::Format(TEXT("Fund the next waterfront project · {0}"),{Money(22000*(P.ProjectStage+1))}) : Loc::String(TEXT("Marine museum completed")),Order,
             P.CompanyShares<4 ? Loc::Format(TEXT("Buy shipping company stake · {0}"),{Money(68000*(P.CompanyShares+1))}) : Loc::String(TEXT("Shipping company fully owned")),
             P.bResort ? Loc::String(TEXT("East beach resort is open")) : Loc::Format(TEXT("Develop East Beach Resort · {0}"),{Money(345000)}),
-            P.bPenthouse ? Loc::String(TEXT("Visit your penthouse")) : Loc::Format(TEXT("Acquire Meridian penthouse · {0}"),{Money(920000)})};
+            P.bPenthouse ? Loc::String(TEXT("Visit your penthouse")) : Loc::Format(TEXT("Acquire the Signal Cay penthouse · {0}"),{Money(920000)})};
     }
     }
     return {};
@@ -545,10 +565,10 @@ FString ASailingMegaIsland::ServiceAction(EMeridianService Service, int32 Index,
         {
             const auto Destination=ContractLocation();
             if (!Destination || FVector2D::DistSquared(*Destination,FVector2D(Yacht.GetActorLocation())*.01)>=FMath::Square(30.))
-                return TEXT("Sail to the delivery point from Meridian first");
+                return TEXT("Sail to the delivery point from a harbour office first");
             if (Yacht.GetVelocity().SizeSquared2D()>FMath::Square(220.)) return TEXT("Slow down to transfer the cargo");
-            if (!P.Deliver()) return TEXT("Sail to the delivery point from Meridian first");
-            return Commit(TEXT("Delivery logged. Return to Meridian for the reward."));
+            if (!P.Deliver()) return TEXT("Sail to the delivery point from a harbour office first");
+            return Commit(TEXT("Delivery logged. Return to a harbour office for the reward."));
         }
         if (Index==3) return Refill();
         if (Index==1)
@@ -602,6 +622,7 @@ FString ASailingMegaIsland::ServiceAction(EMeridianService Service, int32 Index,
             if (P.Influence<(P.ExpeditionTier ? 60 : 30) || !P.bWorkboat) return TEXT("Build influence and register a workboat first");
             if (P.ExpeditionTier && (!ExpeditionAtQuay() || P.bCarAboard)) return TEXT("Return the vessel to the cargo quay with its deck clear");
             if (!Wallet.Spend(P.ExpeditionTier ? 560000 : 125000)) return Insufficient();
+            if (!P.ExpeditionTier) { P.ShipAtM=OriginM+Sailing::Islands::ExpeditionBerth(); P.ShipHeading=0.; }
             ++P.ExpeditionTier;
             const FString Result=Commit(TEXT("Vessel ready at the cargo quay"));
             AdvanceFleet(Yacht,0.);
@@ -622,10 +643,11 @@ FString ASailingMegaIsland::ServiceAction(EMeridianService Service, int32 Index,
             const int32 Cache=Index-10;
             const auto Location=SurveyLocation(Cache);
             if (!Location || FVector::DistSquared(*Location,Yacht.WorldFocus())>FMath::Square(190.)) return {};
-            if (!Wallet.Credit(3300+Cache*640)) return TEXT("Wallet limit reached");
+            const int32 Reward=3300+Cache*640;
+            if (!Wallet.Credit(Reward)) return TEXT("Wallet limit reached");
             P.Recovered|=1<<Cache;
             P.Influence=FMath::Min(MAX_int32-3,P.Influence)+3;
-            FString Result=Commit(TEXT("Survey cache recovered · +3 influence"));
+            FString Result=Commit(Loc::Format(TEXT("Survey cache recovered · +{0} credits · +3 influence"),{Reward}));
             if ((P.Recovered&(1<<Cache)) && SurveyCaches[Cache]) SurveyCaches[Cache]->SetVisibility(false);
             return Result;
         }
@@ -640,7 +662,7 @@ FString ASailingMegaIsland::ServiceAction(EMeridianService Service, int32 Index,
         if (P.bWorkboat) return TEXT("Workboat is already registered");
         if (P.Influence<8) return TEXT("The workboat requires 8 influence");
         if (!Wallet.Spend(WorkboatPrice)) return Insufficient();
-        P.bWorkboat=true; return Commit(TEXT("Workboat registered. Your launch is at the west pier."));
+        P.bWorkboat=true; return Commit(TEXT("Workboat registered. Your launch is at Shipwright Cay."));
     }
     if (Service==EMeridianService::Lounge)
     {
@@ -744,7 +766,7 @@ FString ASailingMegaIsland::ServiceAction(EMeridianService Service, int32 Index,
         {
             if (!CanSurveyHere()) return {};
             P.SurveyStage=2;
-            return Commit(TEXT("Survey recorded. Submit the report at Meridian Tower."));
+            return Commit(TEXT("Survey recorded. Submit the report at Signal Cay."));
         }
         if (Index==2)
         {
@@ -768,12 +790,12 @@ FString ASailingMegaIsland::ServiceAction(EMeridianService Service, int32 Index,
             return Commit(Directions);
         }
         if (Index==0) return PortStatus();
-        if (P.ProjectStage>=3) return TEXT("The Meridian waterfront projects are complete");
+        if (P.ProjectStage>=3) return TEXT("The island research projects are complete");
         constexpr int32 Stages[]={12,35,80};
         if (P.Influence<Stages[P.ProjectStage]) return Loc::Format(TEXT("This project requires {0} influence"),{Stages[P.ProjectStage]});
         if (!Wallet.Spend(22000*(P.ProjectStage+1))) return Insufficient();
         ++P.ProjectStage;
-        FString Result=Commit(TEXT("Project funded. Visit the research terrace on the waterfront."));
+        FString Result=Commit(TEXT("Project funded. Visit the research terrace on Copper Cay."));
         UpdateProjects();
         return Result;
     }
@@ -783,7 +805,7 @@ FString ASailingMegaIsland::ServiceAction(EMeridianService Service, int32 Index,
         if (Index==5)
         {
             if (!P.bOffroad) return TEXT("Register a 4×4 at the garage first");
-            P.bCarLanded=true; P.CarLandingCm=At({17.8,-389.},3.23); P.LandedYaw=0.;
+            P.bCarLanded=true; P.CarLandingCm=At(Sailing::Islands::ExpeditionBerth()+FVector2D(-9.,10.),VisitorDeckM+.03); P.LandedYaw=0.;
             const FString Message=Commit(TEXT("Your 4×4 is at the cargo quay beside the davit"));
             bCarRestored=false; AdvanceFleet(Yacht,0);
             return Message;
@@ -804,10 +826,12 @@ FString ASailingMegaIsland::ServiceAction(EMeridianService Service, int32 Index,
             if (!Wallet.Spend(Price)) return Insufficient();
             Owned=true;
         }
+        const FVector2D Position=Index==2 ? RaceGate(UE_ARRAY_COUNT(RaceBearings)-1) :
+            Sailing::Islands::FirstStop(EMeridianService::Garage).Rim(-1.25,-14.);
         if (Index==4)
         {
             P.bCarLanded=true;
-            P.CarLandingCm=At({431.,-100.},SampleCoast(OriginM+FVector2D(431.,-100.)).GroundM+.34);
+            P.CarLandingCm=At(Position,SampleCoast(OriginM+Position).GroundM+.34);
             P.LandedYaw=4.;
         }
         if ((bBuying || Index==4) && !SaveEconomy(Wallet)) { P=Previous; Wallet.RestoreSnapshot(Balance,Cargo); return TEXT("The transaction could not be saved"); }
@@ -817,7 +841,6 @@ FString ASailingMegaIsland::ServiceAction(EMeridianService Service, int32 Index,
         PlayerCarSize=Index==3 ? FVector(3.25,1.96,1.66) : Index==4 ? FVector(4.58,1.99,2.01) : FVector(4.47,1.94,1.33);
         CarMaxSpeed=Index==3 ? 18. : Index==4 ? 13. : ModelName==TEXT("Car") ? 23. : 14.5;
         CarSlope=Index==3 ? .62 : Index==4 ? .55 : .76;
-        const FVector2D Position=Index==2 ? FVector2D(546.,-222.) : FVector2D(431.,-100.);
         CarPosition=At(Position,SampleCoast(OriginM+Position).GroundM+.34);
         CarYaw=Index==2 ? 44. : 4.;
         CarSpeed=0;
@@ -826,7 +849,7 @@ FString ASailingMegaIsland::ServiceAction(EMeridianService Service, int32 Index,
         Audio->Event(*FString::Printf(TEXT("Engine_%s_Start"),Index==4 ? TEXT("Offroad") : Index==3 ? TEXT("Buggy") : TEXT("Sport")),CarPosition,.34f);
         bDriving=true;
         Yacht.Explorer().DriveView(CarPosition,CarYaw);
-        return Index==2 ? TEXT("Race started. Follow Harbour Ring clockwise.") : TEXT("WASD   Drive     E   Leave car");
+        return Index==2 ? TEXT("Race started. Follow the gates around Mango Cay.") : TEXT("WASD   Drive     E   Leave car");
     }
     return {};
 }
