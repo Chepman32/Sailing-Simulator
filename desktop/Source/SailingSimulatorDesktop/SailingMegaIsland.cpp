@@ -213,8 +213,7 @@ void ASailingMegaIsland::StreamDistricts()
 
 bool ASailingMegaIsland::ArrivalSceneryReady() const
 {
-    return CityTime>0. && bLifeBuilt &&
-        PendingDistricts(LastWorldFocus,25.)==0;
+    return CityTime>0. && PendingDistricts(LastWorldFocus,25.)==0;
 }
 
 int32 ASailingMegaIsland::PendingDistricts(FVector2D CameraM,double LookAheadM) const

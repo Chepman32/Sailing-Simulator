@@ -11,6 +11,7 @@
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/HUD.h"
+#include "Materials/MaterialInterface.h"
 #include "Rendering/SlateRenderer.h"
 #include "SailingExplorer.h"
 #include "SailingTrial.h"
@@ -95,9 +96,12 @@ void FSailingChart::Open(UWorld& World, const ASailingYachtPawn& Yacht)
             Marks.Add({Label, Origin});
             continue;
         }
-        if (!Name.EndsWith(TEXT("Cay")) && Name != TEXT("CloudHead") && Name != TEXT("Volcano")) continue;
-        FIsland Island{
-            Name.Replace(TEXT("Cay"), TEXT(" Cay")).Replace(TEXT("CloudHead"), TEXT("Cloud Head")), Origin, {}, {}, {}};
+        // Sea Trial uses sand spheres for the shore and separate meshes for greenery and seabed.
+        const bool bTrialCay = !Yacht.HasCoralCoast() && Name == TEXT("Sphere") && Mesh->GetMaterial(0) &&
+            Mesh->GetMaterial(0)->GetFName() == TEXT("M_TrialSand");
+        if (!bTrialCay && !Name.EndsWith(TEXT("Cay")) && Name != TEXT("CloudHead") && Name != TEXT("Volcano")) continue;
+        FIsland Island{bTrialCay ? FString() : Name.Replace(TEXT("Cay"), TEXT(" Cay")).Replace(TEXT("CloudHead"), TEXT("Cloud Head")),
+            Origin, {}, {}, {}};
         constexpr int32 Bearings = 64;
         const double RangeM = Mesh->Bounds.SphereRadius * .012;
         const double TraceTop = Mesh->Bounds.Origin.Z + Mesh->Bounds.BoxExtent.Z + 100;
@@ -124,6 +128,14 @@ void FSailingChart::Open(UWorld& World, const ASailingYachtPawn& Yacht)
             Island.Shoal.Add(AtDepth(-200.));
         }
         Land.Add(MoveTemp(Island));
+    }
+    if (!Yacht.HasCoralCoast())
+    {
+        // The authored Cay 1–3 run south to north. Keep their labels independent of actor iteration order.
+        Land.Sort([](const FIsland& A, const FIsland& B) { return A.Center.X < B.Center.X; });
+        int32 Number = 0;
+        for (FIsland& Island : Land)
+            if (Island.Name.IsEmpty()) Island.Name = FString::Printf(TEXT("Cay %d"), ++Number);
     }
 }
 

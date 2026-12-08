@@ -284,6 +284,9 @@ public:
             Tap(EKeys::One);
             Tap(EKeys::Q);
             Test.TestTrue(TEXT("The chart still opens from inventory"), Player->GetPanel() == ESailingPanel::Chart);
+            if (Player->GetWorld()->GetMapName().EndsWith(TEXT("SeaTrial")))
+                Test.TestEqual(TEXT("The chart includes all three Sea Trial shorelines"), Player->ChartView().IslandCount(), 3);
+            Test.AddInfo(FString::Printf(TEXT("%s: %d charted islands"), *Player->GetWorld()->GetMapName(), Player->ChartView().IslandCount()));
             Tap(EKeys::F);
             Test.TestFalse(TEXT("Fit changes the chart to an overview instead of tracking the player"),
                 Player->ChartView().bFollowing);
@@ -298,6 +301,28 @@ public:
             }
             ChartGesture(FVector2D::ZeroVector);
             Test.TestTrue(TEXT("A click on the chart sets a waypoint"), Player->ChartView().HasWaypoint());
+            {
+                const auto& Chart = Player->ChartView();
+                const auto& Yacht = *Player->GetPawn<ASailingYachtPawn>();
+                const FVector2D Overview = Chart.Center;
+                const double Zoom = Chart.MetersPerPixel;
+                const FString Course = Chart.WaypointReadout(Yacht);
+                const FString Label = Chart.WaypointLabel();
+                Tap(EKeys::R);
+                Tap(EKeys::Equals);
+                Tap(EKeys::F);
+                Test.TestTrue(TEXT("F restores the overview and keeps the plotted course"), !Chart.bFollowing &&
+                    Chart.Center.Equals(Overview, .1) && FMath::IsNearlyEqual(Chart.MetersPerPixel, Zoom) &&
+                    Chart.HasWaypoint() && Chart.WaypointLabel() == Label && Chart.WaypointReadout(Yacht) == Course);
+                Tap(EKeys::R);
+                Tap(EKeys::Equals);
+                auto* HUD = CastChecked<ASailingTrialHUD>(Player->GetHUD());
+                if (const auto* Fit = HUD->GetHitBoxWithName(TEXT("FitChart"))) Click(*Fit);
+                else Test.AddError(TEXT("The island overview button must be clickable"));
+                Test.TestTrue(TEXT("Clicking Fit restores the same overview and keeps the plotted course"), !Chart.bFollowing &&
+                    Chart.Center.Equals(Overview, .1) && FMath::IsNearlyEqual(Chart.MetersPerPixel, Zoom) &&
+                    Chart.HasWaypoint() && Chart.WaypointLabel() == Label && Chart.WaypointReadout(Yacht) == Course);
+            }
             break;
         case 12:
             Photo(TEXT("chart.png"));
