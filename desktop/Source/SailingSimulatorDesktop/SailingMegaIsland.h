@@ -39,6 +39,7 @@ public:
     void EndPlay(EEndPlayReason::Type Reason) override;
     void Build();
     void Advance(ASailingYachtPawn& Yacht, float Seconds);
+    void RegisterMotoryachts(ASailingYachtPawn& Yacht);
     FString HelmPrompt(const ASailingYachtPawn& Yacht) const;
     bool HelmAction(ASailingYachtPawn& Yacht, USailingWallet& Wallet, FString& Notice);
     FString ExplorerPrompt(const ASailingYachtPawn& Yacht) const;
@@ -190,6 +191,7 @@ private:
     void BuildIsland(const Sailing::Islands::FCay& Cay, int32 Index);
     void PopulateBeach(const TArray<FVector>& Trail,int32 Count);
     void PopulateOriginalIslands();
+    void SpaceOriginalPalms();
     void BuildIslandBoatLines();
     void Terrain();
     void BuildRoads();
@@ -266,6 +268,7 @@ private:
     void MoorBoat(FName ModelName,const FBayBerth& Berth);
     TArray<FBayBerth> BayBerths;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> BayBoats;
+    UPROPERTY() TArray<TObjectPtr<ASailingJetSki>> BayMotoryachts;
     UPROPERTY() TArray<TObjectPtr<UBoxComponent>> BayHulls;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> BayLines;
     TArray<FTransform> BayLineSegments;

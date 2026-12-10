@@ -116,7 +116,7 @@ bool FMeridianCharacterCollision::RunTest(const FString&)
     int32 Watercraft=0;
     for (ASailingJetSki* Ski : Yacht->JetSkis())
     {
-        if (!Ski || Ski->IsHarbourLaunch() || Ski->IsExpedition()) continue;
+        if (!Ski || Ski->IsHarbourLaunch() || Ski->IsExpedition() || Ski->IsMotoryacht()) continue;
         auto* Mesh=Cast<UStaticMeshComponent>(Ski->GetRootComponent());
         if (Mesh && Mesh->GetStaticMesh())
         {

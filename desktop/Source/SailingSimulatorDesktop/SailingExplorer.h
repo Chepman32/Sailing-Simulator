@@ -32,9 +32,12 @@ public:
     void ToggleTorch();
     FString UseTraversalKit(const ASailingYachtPawn& Yacht,bool bGlider);
     FString Interact(ASailingYachtPawn& Yacht, USailingWallet& Wallet);
+    TOptional<FString> CollectPickup(ASailingYachtPawn& Yacht,USailingWallet& Wallet);
     FString Prompt(const ASailingYachtPawn& Yacht) const;
     ASailingJetSki* MountedJetSki() const;
+    ASailingJetSki* AimedVessel(const ASailingYachtPawn& Yacht) const;
     void RecenterJetSkiView();
+    void SetRearLook(bool bEnabled) { bRearLook=bEnabled; }
     void Arrive(const ASailingYachtPawn& Yacht, FVector Point, bool bWalking);
     void BoardAtHelm(const ASailingYachtPawn& Yacht);
     bool StartGangway(const ASailingYachtPawn& Yacht, FVector DeckFeet, FVector PierFeet, bool bAshore);
@@ -111,6 +114,7 @@ private:
     double ClimbTime=0., ClimbDuration=0.;
     bool bClimbReturning=false;
     void StandAt(FVector Footing, FVector WalkingVelocity);
+    bool HasHeadroom(FVector Footing,double StanceEyeHeight) const;
     void EnterWater(const ASailingYachtPawn& Yacht, FVector Eye, FVector EntryVelocity, float Impact);
     void RecordWaterContact(const ASailingYachtPawn& Yacht, FVector Point, FVector ImpactVelocity, float Impact);
     void Splash(const ASailingYachtPawn& Yacht, FVector Eye);
@@ -129,6 +133,8 @@ private:
     void DismountJetSki(const ASailingYachtPawn& Yacht, ASailingJetSki& Ski);
     void UpdateJetSkiView(const ASailingJetSki& Ski, float Dt = 0);
     double RideHeight = 0, RidePitch = 0, RideRoll = 0;
+    double RoadHeading = 0.;
+    bool bRearLook = false;
 
     UPROPERTY() TObjectPtr<USpotLightComponent> Torch;
     TWeakObjectPtr<ASailingJetSki> Ride;
@@ -164,6 +170,7 @@ private:
     float StrokePhase=0.f, StrokeEffort=0.f;
     uint32 SwimStrokes=0, SwimBreaths=0;
     bool bTrafficFall=false;
+    bool bStandWhenClear=false;
     float Health=1.f, SinceInjury=0.f, RecoveryTime=0.f;
     float RecentDamage=0.f;
     FVector CollapseEye=FVector::ZeroVector, CollapsedEye=FVector::ZeroVector;

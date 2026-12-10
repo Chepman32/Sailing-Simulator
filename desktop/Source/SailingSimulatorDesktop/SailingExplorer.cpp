@@ -8,6 +8,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/Material.h"
 #include "UObject/ConstructorHelpers.h"
 #include "SailingCrabs.h"
@@ -240,7 +241,7 @@ void USailingExplorer::Look(float YawDelta, float PitchDelta)
 {
     if (Incapacitated()) return;
     if (State==ESkipperMode::Leap || State==ESkipperMode::PierLadder || State==ESkipperMode::PierMantle) return;
-    if (Ride.IsValid() || State==ESkipperMode::SurveyCraft)
+    if (Ride.IsValid() || State==ESkipperMode::SurveyCraft || State==ESkipperMode::RoadCar)
     {
         Yaw = FMath::Clamp(Yaw + YawDelta * .13f, -122.f, 122.f);
         Pitch = FMath::Clamp(Pitch + PitchDelta * .13f, -66.f, 44.f);
@@ -468,13 +469,28 @@ void USailingExplorer::StandAt(FVector Footing, FVector WalkingVelocity)
     FloorNormal = FVector::UpVector;
     bGrounded = true;
     bCrouched = false;
+    bStandWhenClear=false;
     EyeHeightCm = EyeHeight;
     StepTravelCm = StepOffsetCm = LandingOffsetCm = WalkSway = 0.;
+}
+
+bool USailingExplorer::HasHeadroom(FVector Footing,double StanceEyeHeight) const
+{
+    const double Lower=StepUp+.5, Upper=StanceEyeHeight+CrownAboveEyeCm;
+    const FVector Centre=Footing+FVector(0,0,.5*(Upper+Lower));
+    return !GetWorld()->OverlapBlockingTestByChannel(Centre,FQuat::Identity,ECC_Pawn,
+        FCollisionShape::MakeCapsule(BodyRadius,.5*(Upper-Lower)),
+        FCollisionQueryParams(SCENE_QUERY_STAT(SailingStandUp),true,GetOwner()));
 }
 
 void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
 {
     const bool bDeck = State == ESkipperMode::Deck;
+    if (!bDeck && bCrouched && bStandWhenClear && HasHeadroom(Feet,EyeHeight))
+    {
+        bCrouched=false;
+        bStandWhenClear=false;
+    }
     const FTransform Pose = Yacht.GetActorTransform();
     const FVector OldWorld = bDeck ? Pose.TransformPosition(Feet) : Feet;
     const double Water = WaterAt(Yacht, OldWorld);
@@ -754,9 +770,8 @@ void USailingExplorer::CrouchOrDive(const ASailingYachtPawn& Yacht)
     {
         if (Air <= 0 || WaterAt(Yacht, Feet) - Feet.Z <= WadingDepthCm)
         {
-            if (bCrouched && GetWorld()->SweepTestByChannel(Feet + FVector(0,0,CrouchEyeHeight-13),
-                Feet + FVector(0,0,EyeHeight-11), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(BodyRadius),
-                FCollisionQueryParams(SCENE_QUERY_STAT(SailingStandUp), true, GetOwner()))) return;
+            if (bCrouched && !HasHeadroom(Feet,EyeHeight)) return;
+            bStandWhenClear=false;
             bCrouched = !bCrouched;
             return;
         }
@@ -810,6 +825,25 @@ ASailingJetSki* USailingExplorer::MountedJetSki() const
     return Ride.Get();
 }
 
+ASailingJetSki* USailingExplorer::AimedVessel(const ASailingYachtPawn& Yacht) const
+{
+    if (State!=ESkipperMode::Shore && State!=ESkipperMode::Deck && State!=ESkipperMode::Swim) return nullptr;
+    const FVector Eye=GetComponentLocation();
+    if (State==ESkipperMode::Swim && Eye.Z<WaterAt(Yacht,Eye)-100.) return nullptr;
+    ASailingJetSki* Best=nullptr;
+    double Distance=UE_DOUBLE_BIG_NUMBER;
+    for (ASailingJetSki* Craft : Yacht.JetSkis())
+    {
+        if (!IsValid(Craft) || (!Craft->IsMotoryacht() && !Craft->IsHarbourLaunch()) ||
+            !Craft->AimsAtHelm(Eye,GetForwardVector())) continue;
+        const double Range=FVector::DistSquared(Eye,Craft->HelmControl());
+        if (Range>=Distance) continue;
+        Best=Craft;
+        Distance=Range;
+    }
+    return Best;
+}
+
 ASailingJetSki* USailingExplorer::NearbyJetSki(const ASailingYachtPawn& Yacht) const
 {
     const FVector Eye = GetComponentLocation();
@@ -821,7 +855,7 @@ ASailingJetSki* USailingExplorer::NearbyJetSki(const ASailingYachtPawn& Yacht) c
         double Distance = FMath::Square(480.);
         for (ASailingJetSki* Ski : Yacht.JetSkis())
         {
-            if (!IsValid(Ski) || !Ski->CanDismount()) continue;
+            if (!IsValid(Ski) || Ski->IsMotoryacht() || !Ski->CanDismount()) continue;
             const FVector Seat = Ski->Seat();
             const double Reach = FVector::DistSquaredXY(Eye, Seat);
             if (Ski->IsExpedition())
@@ -879,12 +913,13 @@ void USailingExplorer::UpdateJetSkiView(const ASailingJetSki& Ski, float Dt)
     const double Lean = Dt > 0 ? 1. - FMath::Exp(-2.6 * Dt) : 1.;
     RidePitch = FMath::Lerp(RidePitch, .12 * Hull.Pitch, Lean);
     RideRoll = FMath::Lerp(RideRoll, .22 * Ski.Drive().BankDegrees, Lean);
-    SetWorldLocationAndRotation(Eye, FRotator(Pitch + RidePitch, Yaw + Hull.Yaw, RideRoll));
+    SetWorldLocationAndRotation(Eye, FRotator(Pitch + RidePitch, Hull.Yaw+(bRearLook ? 180. : Yaw), RideRoll));
     SetFieldOfView(84.f + 10.f * Ski.Drive().Planing());
 }
 
 void USailingExplorer::Arrive(const ASailingYachtPawn& Yacht, FVector Point, bool bWalking)
 {
+    if (State==ESkipperMode::RoadCar) Yaw=FRotator::NormalizeAxis(Yaw+RoadHeading);
     FoldClimbingArms();
     PrepareFooting();
     ClearInput();
@@ -970,10 +1005,17 @@ void USailingExplorer::CarryOnDeck(const FTransform& From,const FTransform& To)
 
 void USailingExplorer::DriveView(FVector CarFloor, double CarHeading)
 {
-    State=ESkipperMode::RoadCar;
+    if (State!=ESkipperMode::RoadCar)
+    {
+        State=ESkipperMode::RoadCar;
+        Pitch=-11.;
+        Yaw=0.;
+    }
+    RoadHeading=CarHeading;
     Depth=0;
-    const FRotator View(-11.,CarHeading,0.);
-    const FVector Desired=CarFloor-FRotator(0,CarHeading,0).Vector()*490.+FVector(0,0,265);
+    const double ViewHeading=CarHeading+(bRearLook ? 180. : Yaw);
+    const FRotator View(Pitch,ViewHeading,0.);
+    const FVector Desired=CarFloor-FRotator(0,ViewHeading,0).Vector()*490.+FVector(0,0,265);
     FHitResult Block;
     const FVector Seat=CarFloor+FVector(0,0,170);
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(MeridianCarCamera),true,GetOwner());
@@ -981,7 +1023,6 @@ void USailingExplorer::DriveView(FVector CarFloor, double CarHeading)
         FCollisionShape::MakeSphere(18.),Query);
     SetWorldLocationAndRotation(bHit ? Block.Location : Desired,View);
     SetFieldOfView(81.f);
-    Yaw=CarHeading;
 }
 
 void USailingExplorer::SurveyView(FVector Lens, double Heading, float WaterDepth)
@@ -997,7 +1038,7 @@ void USailingExplorer::SurveyView(FVector Lens, double Heading, float WaterDepth
         SetFieldOfView(78.f);
     }
     Depth=WaterDepth;
-    SetWorldLocationAndRotation(Lens,FRotator(Pitch,Yaw+Heading,0));
+    SetWorldLocationAndRotation(Lens,FRotator(Pitch,Heading+(bRearLook ? 180. : Yaw),0));
 }
 
 void USailingExplorer::ReturnFromSurvey(const ASailingYachtPawn& Yacht)
@@ -1016,6 +1057,26 @@ void USailingExplorer::ReturnFromSurvey(const ASailingYachtPawn& Yacht)
 void USailingExplorer::DismountJetSki(const ASailingYachtPawn& Yacht, ASailingJetSki& Ski)
 {
     if (!Ski.CanDismount()) return;
+    if (Ski.IsMotoryacht())
+    {
+        FHitResult Floor;
+        if (!Ski.MotoryachtDeckFooting(Floor)) return;
+        const bool bStand=HasHeadroom(Floor.ImpactPoint,EyeHeight);
+        if (!bStand && !HasHeadroom(Floor.ImpactPoint,CrouchEyeHeight)) return;
+        Ski.SetRidden(false);
+        Ride.Reset();
+        ClearInput();
+        Yaw=FRotator::NormalizeAxis(Yaw+Ski.GetActorRotation().Yaw);
+        State=ESkipperMode::Shore;
+        StandAt(Floor.ImpactPoint,FVector::ZeroVector);
+        GroundSupport=Floor.GetComponent();
+        bCrouched=!bStand;
+        bStandWhenClear=bCrouched;
+        EyeHeightCm=bStand ? EyeHeight : CrouchEyeHeight;
+        SetFieldOfView(83.f);
+        SetWorldLocationAndRotation(Feet+FVector(0,0,EyeHeightCm),FRotator(Pitch,Yaw,0));
+        return;
+    }
     if (Ski.IsExpedition())
     {
         Ski.SetRidden(false);
@@ -1025,35 +1086,49 @@ void USailingExplorer::DismountJetSki(const ASailingYachtPawn& Yacht, ASailingJe
         SetWorldRotation(FRotator(Pitch,Yaw,0));
         return;
     }
+    const bool bLaunch = Ski.IsHarbourLaunch();
+    const FVector Seat = Ski.Seat();
     const FVector Side = Ski.GetActorRightVector().GetSafeNormal2D();
     const FVector Aft = -Ski.GetActorForwardVector().GetSafeNormal2D();
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(JetSkiDismount), true, &Ski);
+    struct FLanding
+    {
+        FVector Eye;
+        double Bed;
+        bool bCanStand;
+    };
+    TOptional<FLanding> Landing;
     for (const FVector& Direction : {Side, -Side, Aft})
     {
-        FVector Point = Ski.Seat() + Direction * (Ski.IsHarbourLaunch() ? 246. : 183.);
+        FVector Point = Seat + Direction * (bLaunch ? 246. : 183.);
         const double Water = WaterAt(Yacht, Point);
         const double Bed = GroundAt(Point, Water + 240.);
-        if (Bed > Water + (Ski.IsHarbourLaunch() ? 130. : 52.)) continue;
+        if (Bed > Water + (bLaunch ? 130. : 52.)) continue;
         const bool bCanStand = Bed >= Water - WadingDepthCm;
         Point.Z = bCanStand ? Bed + EyeHeight : Water + FloatingEyeCm;
-        if (GetWorld()->SweepTestByChannel(Ski.Seat(), Point, FQuat::Identity, ECC_Pawn,
+        if (GetWorld()->SweepTestByChannel(Seat, Point, FQuat::Identity, ECC_Pawn,
             FCollisionShape::MakeSphere(18.), Query)) continue;
 
-        Ski.SetRidden(false);
-        Ride.Reset();
-        ClearInput();
-        Velocity = FVector::ZeroVector;
-        Yaw = FRotator::NormalizeAxis(Yaw + Ski.GetActorRotation().Yaw);
-        SetFieldOfView(83.f);
-        SetWorldLocationAndRotation(Point, FRotator(Pitch, Yaw, 0));
-        if (bCanStand)
-        {
-            State = ESkipperMode::Shore;
-            StandAt({Point.X,Point.Y,Bed}, FVector::ZeroVector);
-        }
-        else EnterWater(Yacht, Point, FVector::ZeroVector, 0);
-        return;
+        // The launch can reach a pier on either side. Keep the first water exit as a fallback.
+        if (!Landing || bCanStand) Landing = FLanding{Point, Bed, bCanStand};
+        if (!bLaunch || bCanStand) break;
     }
+    if (!Landing) return;
+
+    Ski.SetRidden(false);
+    Ride.Reset();
+    ClearInput();
+    Velocity = FVector::ZeroVector;
+    Yaw = FRotator::NormalizeAxis(Yaw + Ski.GetActorRotation().Yaw);
+    SetFieldOfView(83.f);
+    const FVector& Point = Landing->Eye;
+    SetWorldLocationAndRotation(Point, FRotator(Pitch, Yaw, 0));
+    if (Landing->bCanStand)
+    {
+        State = ESkipperMode::Shore;
+        StandAt({Point.X, Point.Y, Landing->Bed}, FVector::ZeroVector);
+    }
+    else EnterWater(Yacht, Point, FVector::ZeroVector, 0);
 }
 
 FString USailingExplorer::Prompt(const ASailingYachtPawn& Yacht) const
@@ -1064,6 +1139,7 @@ FString USailingExplorer::Prompt(const ASailingYachtPawn& Yacht) const
         return *Pickup.Crab == ESailingCrab::Shore ? TEXT("E   Collect shore crab") : TEXT("E   Collect seabed crab");
     if (Pickup.Index != INDEX_NONE) return Sailing::Localization::Format(TEXT("E   Collect {0}"),
         {Sailing::Localization::String(Sailing::Cargo::Get(Pickup.Item).Name)});
+    if (AimedVessel(Yacht)) return TEXT("E   Take the helm");
     if (auto* City=Yacht.Meridian())
         if (FString Text=City->ExplorerPrompt(Yacht); !Text.IsEmpty()) return Text;
     if (const auto* Ski = Ride.Get()) return Ski->CanDismount() ? TEXT("E   Dismount") : TEXT("Slow down to dismount");
@@ -1079,44 +1155,53 @@ USailingExplorer::FPickup USailingExplorer::FindPickup(const ASailingYachtPawn& 
     using namespace Sailing::Cargo;
     const bool bShore = State == ESkipperMode::Shore && bGrounded;
     if (!bShore && State != ESkipperMode::Swim) return {};
-    const FVector Forward = GetForwardVector();
-    if (Forward.Z >= -.04) return {};
-    const FVector Eye = GetComponentLocation();
-    const Sailing::FPickupAim Aim{Eye, Forward, bShore ? Feet : Eye};
+    const FVector Eye=GetComponentLocation();
+    int32 Width=0,Height=0;
+    if (const auto* Player=Yacht.GetController<APlayerController>()) Player->GetViewportSize(Width,Height);
+    const double Aspect=Width>0 && Height>0 ? double(Width)/Height : 16./9.;
+    const Sailing::FPickupAim Aim{Eye,GetForwardVector(),bShore ? Feet : Eye,
+        FMath::Tan(FMath::DegreesToRadians(FieldOfView*.5)),Aspect};
 
     ESailingCrab Kind = ESailingCrab::Shore;
     const auto Catch = Yacht.Crabs().Target(Aim, Kind);
     const auto Find = Yacht.Finds().Target(Aim, bShore);
-    if (Catch.Alignment > Find.Alignment)
+    if (Catch.IsCloserToAimThan(Find))
         return {Kind == ESailingCrab::Shore ? EItem::ShoreCrab : EItem::SeabedCrab, Catch.Index, Kind};
     if (Find.Index != INDEX_NONE) return {Yacht.Finds().ItemAt(Find.Index), Find.Index, {}};
     return {};
 }
 
-FString USailingExplorer::Interact(ASailingYachtPawn& Yacht, USailingWallet& Wallet)
+TOptional<FString> USailingExplorer::CollectPickup(ASailingYachtPawn& Yacht,USailingWallet& Wallet)
 {
     if (Incapacitated()) return {};
-    if (State==ESkipperMode::PierLadder || State==ESkipperMode::PierMantle) return {};
-    if (const FPickup Pickup = FindPickup(Yacht); Pickup.Index != INDEX_NONE)
+    if (const FPickup Pickup=FindPickup(Yacht); Pickup.Index!=INDEX_NONE)
     {
         using namespace Sailing::Cargo;
-        if (Wallet.RoomFor(Pickup.Item) == INDEX_NONE) return TEXT("Inventory full");
+        if (Wallet.RoomFor(Pickup.Item)==INDEX_NONE) return FString(TEXT("Inventory full"));
         int32 Credits=0;
         if (Pickup.Crab)
         {
             // The hit came from the live crab pool on this game thread. Save the reward before hiding it.
             if (auto* Island=Yacht.Meridian())
             {
-                if (!Island->CollectFieldFind(Wallet,Pickup.Item,nullptr,Credits)) return {};
+                if (!Island->CollectFieldFind(Wallet,Pickup.Item,nullptr,Credits)) return FString();
             }
-            else if (!Wallet.AddCrab(*Pickup.Crab)) return {};
+            else if (!Wallet.AddCrab(*Pickup.Crab)) return FString();
             Yacht.Crabs().Collect(Pickup.Index);
         }
-        else if (!Yacht.Finds().Collect(Pickup.Index,Wallet,&Credits)) return {};
+        else if (!Yacht.Finds().Collect(Pickup.Index,Wallet,&Credits)) return FString();
         const auto Name=Sailing::Localization::String(Get(Pickup.Item).Name);
         return Credits ? FString::Printf(TEXT("%s  ·  +%d credits"),*Name,Credits)
             : Sailing::Localization::Format(TEXT("Collected: {0}"),{Name});
     }
+    return {};
+}
+
+FString USailingExplorer::Interact(ASailingYachtPawn& Yacht, USailingWallet& Wallet)
+{
+    if (Incapacitated() || State==ESkipperMode::PierLadder || State==ESkipperMode::PierMantle) return {};
+    if (auto Collected=CollectPickup(Yacht,Wallet)) return MoveTemp(*Collected);
+    if (auto* Craft=AimedVessel(Yacht)) { MountJetSki(*Craft); return {}; }
     FString Notice;
     if (auto* City = Yacht.Meridian(); City && City->ExplorerAction(Yacht, Wallet, Notice)) return Notice;
     if (auto* Ski = Ride.Get())

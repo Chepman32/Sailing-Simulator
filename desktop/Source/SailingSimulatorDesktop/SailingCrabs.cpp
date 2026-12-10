@@ -157,7 +157,6 @@ bool USailingCrabs::Nearest(bool Underwater,FVector From,FVector& Found) const
 Sailing::FPickupTarget USailingCrabs::Target(const Sailing::FPickupAim& Aim, ESailingCrab& Kind) const
 {
     Sailing::FPickupTarget Best;
-    double BestDistanceSquared = UE_DOUBLE_BIG_NUMBER;
     const double EyeToReach = FVector::Dist(Aim.Eye, Aim.ReachOrigin);
     for (int32 Index = 0; Index < UE_ARRAY_COUNT(Animals); ++Index)
     {
@@ -178,15 +177,13 @@ Sailing::FPickupTarget USailingCrabs::Target(const Sailing::FPickupAim& Aim, ESa
         float Time;
         const bool bDirect = FMath::LineExtentBoxIntersection(Bounds, Start, End, FVector::ZeroVector, Contact, Normal, Time);
         const FVector Point = Pose.TransformPosition(bDirect ? Contact : Bounds.GetCenter());
-        const double Alignment = Aim.AlignmentTo(*GetWorld(), Point, bDirect ? 0. : Crab.Width * 50., ReachCm);
-        if (Alignment <= 0.) continue;
-        const double DistanceSquared = FVector::DistSquared(Aim.Eye, Point);
-        if (Alignment > Best.Alignment + UE_DOUBLE_SMALL_NUMBER ||
-            (FMath::IsNearlyEqual(Alignment, Best.Alignment, UE_DOUBLE_SMALL_NUMBER) && DistanceSquared < BestDistanceSquared))
+        const double Alignment=Aim.AlignmentTo(*GetWorld(),Point,ReachCm);
+        if (Alignment<=0.) continue;
+        const Sailing::FPickupTarget Candidate{Index,Alignment,FVector::DistSquared(Aim.Eye,Point)};
+        if (Candidate.IsCloserToAimThan(Best))
         {
-            Best = {Index, Alignment};
-            BestDistanceSquared = DistanceSquared;
-            Kind = Species;
+            Best=Candidate;
+            Kind=Species;
         }
     }
     return Best;

@@ -26,12 +26,14 @@ struct FSailingChart
     const TOptional<FVector>& Arrival() const { return Landing; }
     void BreakTrack() { bBreakNext = true; }
     bool HasWaypoint() const { return Waypoint.IsSet(); }
+    const TOptional<FVector2D>& WaypointPosition() const { return Waypoint; }
     const FString& WaypointLabel() const { return WaypointName; }
     FString WaypointReadout(const ASailingYachtPawn& Yacht) const;
     FVector2D WorldAt(FVector2D Cursor, const FBox2D& Area) const;
     static FBox2D Plot(FVector2D Size);
     void Draw(AHUD& HUD, UCanvas& Canvas, UFont& Font, FVector2D Size, const ASailingYachtPawn& Yacht) const;
-    static void DrawMeridianInset(AHUD& HUD, UCanvas& Canvas, FVector2D TopLeft, const ASailingYachtPawn& Yacht);
+    static void DrawMeridianInset(UCanvas& Canvas,FVector2D TopLeft,double Size,FVector2D WorldM,
+        FVector2D Heading,const TOptional<FVector2D>& WaypointM);
     int32 IslandCount() const { return Land.Num(); }
     FVector2D Center = FVector2D::ZeroVector;
     double MetersPerPixel = 1.65;

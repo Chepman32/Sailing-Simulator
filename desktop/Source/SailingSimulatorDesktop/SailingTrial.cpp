@@ -293,6 +293,7 @@ void ASailingYachtPawn::BeginPlay()
     {
         ASailingJetSki::SpawnFleet(*this, JetSkiFleet);
         MarineTraffic->Launch(*this);
+        if (City) City->RegisterMotoryachts(*this);
     }
     Seabed->Populate(bCoralPass);
     ShoreCrabs->Populate();
@@ -630,11 +631,18 @@ void ASailingYachtPawn::SetCinematic(bool bEnabled)
     ActivateView();
 }
 
+void ASailingYachtPawn::SetRearLook(bool bEnabled)
+{
+    bRearLook=bEnabled;
+    SkipperView->SetRearLook(bEnabled);
+    UpdateView(0.f);
+}
+
 void ASailingYachtPawn::UpdateView(float DeltaSeconds)
 {
     if (View == EYachtView::Helm && !bCinematic)
     {
-        HelmCamera->SetRelativeRotation(FRotator(ViewPitch, ViewYaw, 0));
+        HelmCamera->SetRelativeRotation(FRotator(ViewPitch,bRearLook ? 180.f : ViewYaw,0));
         return;
     }
     if (bCinematic) CinematicYaw = FRotator::NormalizeAxis(CinematicYaw + DeltaSeconds * 3.5f);
@@ -645,7 +653,7 @@ void ASailingYachtPawn::UpdateView(float DeltaSeconds)
     ChaseCamera->SetFieldOfView(FMath::Lerp(61.f, 68.f, Wide));
     const float Pitch = bCinematic ? FMath::Min(CinematicPitch, MaxArmPitch)
                                   : FMath::Min(ViewPitch, MaxArmPitch) - 1.6f * Wide;
-    const float Yaw = GetActorRotation().Yaw + (bCinematic ? CinematicYaw : ViewYaw);
+    const float Yaw=GetActorRotation().Yaw+(bRearLook ? 180.f : bCinematic ? CinematicYaw : ViewYaw);
     ChaseArm->SetWorldRotation(FRotator(Pitch, Yaw, 0));
 }
 
@@ -1341,6 +1349,13 @@ ASailingJetSki* ASailingYachtPawn::RegisterHarbourLaunch(UStaticMesh* Model,FVec
     auto* Launch=ASailingJetSki::SpawnHarbourLaunch(*this,Model,BerthM);
     if (Launch) JetSkiFleet.Add(Launch);
     return Launch;
+}
+
+ASailingJetSki* ASailingYachtPawn::RegisterMotoryacht(UStaticMesh* Model,FVector2D BerthM,double Heading,FVector SizeM,double DraftM)
+{
+    auto* Craft=ASailingJetSki::SpawnMotoryacht(*this,Model,BerthM,Heading,SizeM,DraftM);
+    if (Craft) JetSkiFleet.Add(Craft);
+    return Craft;
 }
 
 ASailingJetSki* ASailingYachtPawn::RegisterExpedition(FVector2D Position,double Heading)

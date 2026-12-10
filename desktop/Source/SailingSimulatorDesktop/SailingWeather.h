@@ -16,6 +16,7 @@ class ASailingSea;
 class AStaticMeshActor;
 class AVolumetricCloud;
 class UExponentialHeightFogComponent;
+class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UMaterialParameterCollection;
@@ -62,6 +63,11 @@ public:
 
 private:
     friend class FSailingLocalFlights;
+    friend class FSailingVolcanoCadence;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> LavaBombs;
+    TOptional<FVector> VolcanoVentCm;
+    double VolcanoTimeOffset = 0.;
+    void UpdateVolcano(double Time);
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Floatplane;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Airliner;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> StuntPlane;

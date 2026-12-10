@@ -134,8 +134,14 @@ bool FSailingControlsTest::RunTest(const FString& Parameters)
     const double Eased = Yacht->ReadHelm().SheetEase;
     Hold(EKeys::X);
     TestTrue(TEXT("X sheets in after Z eased"), Yacht->ReadHelm().SheetEase < Eased);
+    Input(EKeys::LeftShift,IE_Pressed);
     Tap(EKeys::Y);
-    TestTrue(TEXT("Automatic trim can be restored"), Yacht->ReadHelm().bAutoTrim);
+    Input(EKeys::LeftShift,IE_Released,0.f);
+    TestTrue(TEXT("Shift+Y restores automatic trim"), Yacht->ReadHelm().bAutoTrim);
+    Tap(EKeys::Y);
+    TestTrue(TEXT("Y opens World with a pointer"),Player->GetPanel()==ESailingPanel::World && Player->ShouldShowMouseCursor());
+    Tap(EKeys::Y);
+    TestTrue(TEXT("Closing World restores mouse look"),Player->GetPanel()==ESailingPanel::None && !Player->ShouldShowMouseCursor());
     Tap(EKeys::H);
     Tap(EKeys::SpaceBar);
     TestTrue(TEXT("Help consumes the engine key"), Yacht->ReadHelm().bEngineOn);
@@ -223,11 +229,17 @@ bool FSailingControlsTest::RunTest(const FString& Parameters)
     if (!TestNotNull(TEXT("Exterior camera arm"), Arm)) return false;
     const FVector2D Middle(Size.X * .5, Size.Y * .5);
     const FVector2D DragEnd = Middle + FVector2D(60, 35) * Scale;
-    Pointer(IE_Pressed, Middle);
-    Pointer(IE_Released, DragEnd);
+    Input(EKeys::MouseX,IE_Axis,60.f);
     Yacht->Tick(.016f);
-    TestTrue(TEXT("Dragging the scene orbits the yacht"), FMath::Abs(FMath::FindDeltaAngleDegrees(
-        Arm->GetComponentRotation().Yaw, Yacht->GetActorRotation().Yaw)) > 12);
+    const double ViewedYaw=Arm->GetComponentRotation().Yaw-Yacht->GetActorRotation().Yaw;
+    TestTrue(TEXT("Unheld mouse movement orbits the yacht"),FMath::Abs(ViewedYaw)>12.);
+    Input(EKeys::MiddleMouseButton,IE_Pressed);
+    Input(EKeys::MouseX,IE_Axis,40.f);
+    TestEqual(TEXT("MMB holds the view astern"),FMath::Abs(FRotator::NormalizeAxis(
+        Arm->GetComponentRotation().Yaw-Yacht->GetActorRotation().Yaw)),180.,.01);
+    Input(EKeys::MiddleMouseButton,IE_Released,0.f);
+    TestEqual(TEXT("Releasing MMB restores the previous orbit"),FMath::Abs(FRotator::NormalizeAxis(
+        Arm->GetComponentRotation().Yaw-Yacht->GetActorRotation().Yaw-ViewedYaw)),0.,.01);
     for (int32 I = 0; I < 2; ++I)
     {
         Pointer(IE_Pressed, DragEnd);
@@ -245,11 +257,10 @@ bool FSailingControlsTest::RunTest(const FString& Parameters)
     Yacht->Tick(1.f);
     const float CinemaYaw = Arm->GetComponentRotation().Yaw;
     const float CinemaDistance = Arm->TargetArmLength;
-    Pointer(IE_Pressed, Middle);
-    Pointer(IE_Released, DragEnd);
+    Input(EKeys::MouseX,IE_Axis,60.f);
     Pointer(IE_Axis, Middle, 1);
     Yacht->Tick(.1f);
-    TestTrue(TEXT("Dragging frames the cinematic shot"), Yacht->IsCinematic() && FMath::Abs(
+    TestTrue(TEXT("Mouse movement frames the cinematic shot"), Yacht->IsCinematic() && FMath::Abs(
         FMath::FindDeltaAngleDegrees(CinemaYaw, Arm->GetComponentRotation().Yaw)) > 12);
     TestTrue(TEXT("Scrolling zooms the cinematic shot"), Arm->TargetArmLength < CinemaDistance);
     Pointer(IE_Pressed, Middle);

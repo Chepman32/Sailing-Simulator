@@ -8,7 +8,7 @@
 namespace
 {
 constexpr int32 ClothSections=30, SmokeSections=40;
-constexpr double PassInterval = 36., PassDuration=25.;
+constexpr double PassInterval = 120., PassDuration=25.;
 constexpr double ClosestApproach = 12.;
 constexpr double LoopBegin=8., LoopDuration=8.8, LoopRadius=43.;
 constexpr double FlightStationM=50.;

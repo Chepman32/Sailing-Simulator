@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AudioDevice.h"
 #include "Components/AudioComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/BoxComponent.h"
 #include "ISubmixBufferListener.h"
 #include "Sound/SoundWave.h"
@@ -515,7 +516,7 @@ bool FSailingLocalFlights::RunTest(const FString&)
     TArray<int32> Begins;
     Weather->FlightNumber=INDEX_NONE;
     bool bActive=false,bSmokeOnly=true;
-    for (int32 Tick=0;Tick<109*10;++Tick)
+    for (int32 Tick=0;Tick<=360*10;++Tick)
     {
         Weather->UpdateAircraft(Tick*.1f,Eye);
         const bool Active=Weather->LowAircraft.IsSet();
@@ -529,15 +530,40 @@ bool FSailingLocalFlights::RunTest(const FString&)
             Pixel.X>=0 && Pixel.X<W && Pixel.Y>=0 && Pixel.Y<H) ++InView;
         if (Weather->StuntPlane->GetUpVector().Z<-.8) ++Inverted;
     }
-    TestTrue(TEXT("There are 36 seconds between scheduled light-aircraft passes"),
-        Begins.Num()==4 && Begins[1]-Begins[0]==360 && Begins[2]-Begins[1]==360);
-    TestTrue(TEXT("Every cycle leaves eleven seconds of clear sky"),Quiet>=325 && Quiet<=335);
+    TestTrue(TEXT("There are 120 seconds between scheduled light-aircraft passes"),
+        Begins.Num()==4 && Begins[1]-Begins[0]==1200 && Begins[2]-Begins[1]==1200 && Begins[3]-Begins[2]==1200);
+    TestTrue(TEXT("Every cycle leaves 95 seconds of clear sky"),Quiet==2850);
     TestTrue(TEXT("The red plane completes a vertical loop"),Inverted>=10);
     TestTrue(TEXT("Aerobatic smoke and aircraft share the pass"),bSmokeOnly);
     TestTrue(TEXT("The aerobatic display crosses the normal player viewport"),InView>=12);
     AddInfo(FString::Printf(TEXT("Stunt plane in player viewport for %.1f s, inverted for %.1f s."),InView*.1,Inverted*.1));
     Weather->FlightNumber=INDEX_NONE;
     Weather->UpdateAircraft(World->GetTimeSeconds(),Eye);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingVolcanoCadence,"Sailing.Voyage.VolcanoCadence",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FSailingVolcanoCadence::RunTest(const FString&)
+{
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    if (!World || !World->GetMapName().EndsWith(TEXT("CoralPass"))) return false;
+    TActorIterator<ASailingWeather> It(World);
+    if (!TestTrue(TEXT("The vent is grounded in the Coral Pass crater"),It && It->VolcanoVentCm.IsSet())) return false;
+    auto& Weather=**It;
+    Weather.UpdateVolcano(899.);
+    TestFalse(TEXT("There is no burst before 15 minutes of game time"),Weather.LavaBombs->IsVisible());
+    Weather.UpdateVolcano(906.);
+    FTransform Bomb;
+    TestTrue(TEXT("Glowing ejecta travel out above the crater"),
+        Weather.LavaBombs->IsVisible() && Weather.LavaBombs->GetInstanceTransform(0,Bomb,true) &&
+        Bomb.GetScale3D().X>0. && Bomb.GetLocation().Z-Weather.VolcanoVentCm->Z>3000.);
+    Weather.UpdateVolcano(1799.);
+    TestFalse(TEXT("The eruption clears well before the next cycle"),Weather.LavaBombs->IsVisible());
+    Weather.UpdateVolcano(1806.);
+    TestTrue(TEXT("Ejecta return at 30 minutes"),Weather.LavaBombs->IsVisible());
+    Weather.UpdateVolcano(World->GetTimeSeconds());
     return true;
 }
 

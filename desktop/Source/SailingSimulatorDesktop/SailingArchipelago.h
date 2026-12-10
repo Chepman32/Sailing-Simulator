@@ -36,4 +36,5 @@ const FCay& NearestPier(FVector2D Local);
 FVector2D ExpeditionBerth();
 bool NearPort(FVector2D Local,double Radius);
 inline constexpr double PierHalfWidth=1.7;
+inline constexpr double LandmarkDrawDistanceM=1100.;
 }

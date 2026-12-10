@@ -22,7 +22,7 @@ enum class ESailingPanel : uint8 { None, Controls, Pause, Chart, Gear, World, Me
 using ESailingGear = Sailing::Cargo::EItem;
 enum class ESailingPausePage : uint8 { Menu, Graphics, Sound, Music, Language, Exit, Controls, Preview };
 DECLARE_MULTICAST_DELEGATE_OneParam(FSailingPausePageChanged, ESailingPausePage);
-enum class EWorldSetting : uint8 { Lighting, Weather, Audio, Graphics, Camera, Shading };
+enum class EWorldSetting : uint8 { Lighting, Weather, Audio, Graphics, Camera, Shading, FrameLimit };
 
 UCLASS()
 class ASailingPlayerController : public APlayerController
@@ -57,6 +57,8 @@ public:
     void SaveMouseSensitivity();
     void ResumeFromPause();
     int32 QualityIndex() const { return GraphicsChoice; }
+    int32 AppliedQualityIndex() const { return AppliedQuality; }
+    bool IsDriving() const;
     void ToggleInventory();
     void QuitToDesktop();
     const USailingWallet& Wallet() const;
@@ -105,18 +107,19 @@ private:
     bool PanelButton(FName Name, ASailingYachtPawn& Yacht, const ASailingTrialHUD& HUD);
     FBox2D ChartPlot(const ASailingTrialHUD* HUD) const;
     void ApplyGraphics(int32 Choice);
+    void ApplyFrameLimit(int32 Limit);
     TSharedPtr<SWidget> SettingsWidget;
     TSharedPtr<FSailingGameKeyboard> GameKeyboard;
     ESailingPanel GearReturn = ESailingPanel::None;
     bool bCatalogue = false;
     int32 HoldSelection = 0, CatalogueSelection = 0;
     TSharedPtr<SWidget> MarkerNameWidget;
-    ESailingPausePage GearPausePage = ESailingPausePage::Menu;
     TSharedPtr<SWidget> GearPreviousSettings;
     TWeakPtr<SWidget> GearPreviousFocus;
     bool bGearCinematic = false;
     ESailingPanel WorldReturn = ESailingPanel::None;
-    int32 GraphicsChoice = 0;
+    int32 GraphicsChoice = 0, AppliedQuality = 3, FrameLimit = 0;
+    bool bRearLook = false;
     float MouseScale = 1.f;
     bool bMouseScaleDirty = false;
     void ToggleSkipper(ASailingYachtPawn& Yacht);

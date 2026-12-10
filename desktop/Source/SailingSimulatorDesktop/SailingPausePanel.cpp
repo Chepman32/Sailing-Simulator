@@ -23,19 +23,19 @@ using Sailing::PauseArt::EIcon;
 using Sailing::PauseArt::Icon;
 using EPage = ESailingPausePage;
 
-class SSailingPauseCursor final : public SLeafWidget
+class SSailingCursor final : public SLeafWidget
 {
 public:
-    SLATE_BEGIN_ARGS(SSailingPauseCursor) {}
+    SLATE_BEGIN_ARGS(SSailingCursor) {}
     SLATE_END_ARGS()
     void Construct(const FArguments&) {}
-    FVector2D ComputeDesiredSize(float) const override { return {38,38}; }
+    FVector2D ComputeDesiredSize(float) const override { return {76,76}; }
     int32 OnPaint(const FPaintArgs&,const FGeometry& Geometry,const FSlateRect&,FSlateWindowElementList& Out,
         int32 Layer,const FWidgetStyle&,bool) const override
     {
-        const TArray<FVector2f> Arrow={{19,19},{19,34},{23,29},{28,35},{30,33},{25,27},{31,27},{19,19}};
-        FSlateDrawElement::MakeLines(Out,Layer,Geometry.ToPaintGeometry(),Arrow,ESlateDrawEffect::None,Night,true,4.f);
-        FSlateDrawElement::MakeLines(Out,Layer+1,Geometry.ToPaintGeometry(),Arrow,ESlateDrawEffect::None,Seafoam,true,2.f);
+        const TArray<FVector2f> Arrow={{38,38},{38,68},{46,58},{56,70},{60,66},{50,54},{62,54},{38,38}};
+        FSlateDrawElement::MakeLines(Out,Layer,Geometry.ToPaintGeometry(),Arrow,ESlateDrawEffect::None,Night,true,8.f);
+        FSlateDrawElement::MakeLines(Out,Layer+1,Geometry.ToPaintGeometry(),Arrow,ESlateDrawEffect::None,Seafoam,true,4.f);
         return Layer+1;
     }
 };
@@ -98,7 +98,7 @@ public:
         const TCHAR* Waters = Yacht && Yacht->HasCoralCoast() ? TEXT("Coral Pass") : TEXT("Sea trial");
         static const FSlateRoundedBoxBrush Shell(Night, 9.f, Rule, 1.f);
         const auto Rail = Navigation();
-        CursorArt = SNew(SSailingPauseCursor);
+        CursorArt = MakeSailingCursor();
         const auto Sound = MakeSailingSoundPage(*Owner, LibraryButton);
         ChildSlot[SNew(SDPIScaler).DPIScale_Lambda([this] { return MenuScale(); })[SNew(SOverlay)
             + SOverlay::Slot()
@@ -402,6 +402,11 @@ private:
                     }))]];
     }
 };
+}
+
+TSharedRef<SWidget> MakeSailingCursor()
+{
+    return SNew(SSailingCursor);
 }
 
 TSharedRef<SWidget> MakeSailingPausePanel(ASailingPlayerController& Player)

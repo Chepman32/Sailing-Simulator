@@ -403,7 +403,14 @@ bool FSailingCargoDive::RunTest(const FString&)
         TestEqual(TEXT("A blocked ray cannot add the wire"), Bag->Find(EItem::Wire), INDEX_NONE);
         Cover->Destroy();
 
-        TestFalse(TEXT("Underwater salvage prompts an interaction"), Diver.Prompt(*Yacht).IsEmpty());
+        const FVector Centre=TowardWire.Vector();
+        const FVector Right=FRotationMatrix(TowardWire).GetScaledAxis(EAxis::Y);
+        const double Lens=FMath::Tan(FMath::DegreesToRadians(83.*.5));
+        Diver.SetWorldRotation((Centre+Right*(.44*Lens)).Rotation());
+        Diver.Interact(*Yacht,*Bag);
+        TestEqual(TEXT("Outside the central pickup ellipse the wire remains in place"),Bag->Find(EItem::Wire),INDEX_NONE);
+        Diver.SetWorldRotation((Centre+Right*(.26*Lens)).Rotation());
+        TestFalse(TEXT("Underwater salvage within the central ellipse prompts an interaction"),Diver.Prompt(*Yacht).IsEmpty());
         Diver.Interact(*Yacht, *Bag);
         TestTrue(TEXT("Interaction moves the wire into a normal cargo slot"), Bag->Find(EItem::Wire) >= GearCount);
         TestFalse(TEXT("Collected mesh immediately disappears"), Wire->IsVisible());

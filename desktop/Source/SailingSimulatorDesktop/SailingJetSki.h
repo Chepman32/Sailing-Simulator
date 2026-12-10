@@ -8,6 +8,10 @@
 class ASailingYachtPawn;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UCanvas;
+class UCanvasRenderTarget2D;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
 
 UCLASS()
 class ASailingJetSki : public AActor
@@ -25,11 +29,19 @@ public:
     const TCHAR* VesselName() const
     {
         return ExpeditionTier==2 ? TEXT("Meridian megayacht") : ExpeditionTier==1 ? TEXT("Expedition vessel") :
-            bLaunch ? TEXT("Meridian launch") : TEXT("Jet ski");
+            bLaunch ? TEXT("Meridian launch") : bMotoryacht ? TEXT("Motoryacht 35") : TEXT("Jet ski");
     }
     void SetDeckLoad(bool bLoaded) { bDeckLoad=bLoaded; }
     bool IsHarbourLaunch() const { return bLaunch; }
-    void Advance(const ASailingYachtPawn& Yacht, float Dt);
+    static ASailingJetSki* SpawnMotoryacht(ASailingYachtPawn& Yacht,UStaticMesh* Model,
+        FVector2D BerthM,double Heading,FVector SizeM,double DraftM);
+    bool IsMotoryacht() const { return bMotoryacht; }
+    bool HasLeftBerth() const { return bLeftBerth; }
+    FVector HelmControl() const;
+    bool AimsAtHelm(FVector Eye,FVector Forward) const;
+    bool MotoryachtDeckFooting(FHitResult& Floor) const;
+    bool HasNavigationDisplay() const { return NavigationChart!=nullptr; }
+    void Advance(ASailingYachtPawn& Yacht, float Dt);
     void SetRidden(bool bValue);
     void SetInput(double Gas, double Turn) { Throttle = Gas; Steering = Turn; }
     bool CanDismount() const { return Motion.SpeedMps() < 2.3; }
@@ -43,11 +55,18 @@ public:
 private:
     bool HasWaterClearance(FVector2D PositionM, FVector2D Bow) const;
     void StepPose(const ASailingYachtPawn& Yacht, double Dt);
+    void FitNavigation();
+    UFUNCTION() void PaintNavigation(UCanvas* Canvas,int32 Width,int32 Height);
+    UPROPERTY() TObjectPtr<UMaterialInterface> ChartMaterial;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> NavigationSurface;
+    UPROPERTY(Transient) TObjectPtr<UCanvasRenderTarget2D> NavigationChart;
+    double NextChartUpdate=0.;
     void ShowPose(double Alpha);
     FTransform PreviousPose = FTransform::Identity, CurrentPose = FTransform::Identity;
     FVector SuspensionVelocity = FVector::ZeroVector;
 
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Body;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> HelmHull;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Boom;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Cable;
     UPROPERTY() TArray<TObjectPtr<UStaticMesh>> AvailableModels;
@@ -59,6 +78,8 @@ private:
     double SeatHeightCm = 58.;
     bool bRidden = false;
     bool bLaunch = false;
+    bool bMotoryacht = false;
+    bool bLeftBerth = false;
     bool bDeckLoad=false;
     int32 ExpeditionTier=0;
 };

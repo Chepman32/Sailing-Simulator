@@ -125,7 +125,7 @@ ASailingDiveBuoy* ASailingPlayerController::AimedMarker(const ASailingYachtPawn&
     PlayerCameraManager->GetCameraViewPoint(Eye, Rotation);
     const Sailing::FPickupAim Aim{Eye, Rotation.Vector(), Yacht.WorldFocus()};
     const FBoxSphereBounds& Bounds = Marker->MarkerBounds();
-    return Aim.AlignmentTo(*GetWorld(), Bounds.Origin, Bounds.SphereRadius, 650.) > 0. ? Marker : nullptr;
+    return Aim.TargetsMarker(*GetWorld(), Bounds.Origin, Bounds.SphereRadius, 650.) ? Marker : nullptr;
 }
 
 void ASailingPlayerController::RecoverMarker(ASailingYachtPawn& Yacht)

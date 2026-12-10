@@ -279,6 +279,16 @@ bool FMeridianSkylineTest::RunTest(const FString&)
     for (const auto& Lot : Cays())
     {
         if (!Lot.TowerMesh) continue;
+        for (const auto& Other : Cays())
+        {
+            if (&Other==&Lot || !Other.TowerMesh) continue;
+            const double IslandReach=1.36*Lot.Radii.GetMax();
+            const double FacadeReach=.5*FVector2D(Other.TowerSize).Size();
+            TestTrue(TEXT("No landmark is in view from another tower island"),
+                FVector2D::Distance(Lot.Centre,Other.Centre)>LandmarkDrawDistanceM+IslandReach+FacadeReach);
+        }
+        const auto Ground=SampleCoast(OriginM+Lot.Centre);
+        TestTrue(TEXT("Relocated islands are in the shared shoaling survey"),Ground.Coverage>.99 && Ground.GroundM>0.);
         const FName Name(Lot.TowerMesh);
         TestFalse(TEXT("Each skyline shell occupies exactly one lot"),Placed.Contains(Name));
         Placed.Add(Name);

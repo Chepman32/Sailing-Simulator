@@ -54,7 +54,8 @@ public:
         const bool bGameFocus = Focus && ((Game && (Focus == Game || Game->HasUserFocusedDescendants(Event.GetUserIndex()))) ||
             (Settings && (Focus == Settings || Settings->HasUserFocusedDescendants(Event.GetUserIndex()))));
         if (Player.IsValid() && bGameFocus && !Event.GetModifierKeys().AnyModifiersDown() &&
-            (Event.GetKey() == EKeys::Tab || (Event.GetKey() == EKeys::Escape && Player->GetPanel() == ESailingPanel::Gear)))
+            ((Event.GetKey()==EKeys::Tab && Player->GetPanel()!=ESailingPanel::Pause) ||
+                (Event.GetKey()==EKeys::Escape && Player->GetPanel()==ESailingPanel::Gear)))
         {
             if (!Event.IsRepeat()) Player->ToggleInventory();
             return true;
@@ -160,6 +161,15 @@ void ASailingPlayerController::BeginPlay()
     GConfig->GetInt(TEXT("Sailing.World"),TEXT("Graphics"),SavedQuality,GGameUserSettingsIni);
     FParse::Value(FCommandLine::Get(), TEXT("SailingGraphics="), SavedQuality);
     ApplyGraphics(SavedQuality);
+    int32 SavedLimit=60;
+    GConfig->GetInt(TEXT("Sailing.World"),TEXT("FrameLimit"),SavedLimit,GGameUserSettingsIni);
+    ApplyFrameLimit(SavedLimit);
+    if (auto* Viewport=GetWorld()->GetGameViewport())
+    {
+        const auto Cursor=MakeSailingCursor();
+        for (const auto Type : {EMouseCursor::Default, EMouseCursor::Hand, EMouseCursor::CardinalCross})
+            Viewport->SetSoftwareCursorWidget(Type,Cursor);
+    }
     VoyageSound->LoadPreferences();
 }
 
@@ -194,6 +204,7 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
     };
     GraphicsChoice=FMath::Clamp(Choice,0,4);
     const FProfile& P=Profiles[GraphicsChoice];
+    AppliedQuality=P.ScalabilityLevel+1;
     auto Quality = Scalability::GetQualityLevels();
     const float ResolutionQuality = Quality.ResolutionQuality;
     Quality.SetFromSingleQualityLevel(P.ScalabilityLevel);
@@ -251,7 +262,7 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
 #if PLATFORM_MAC
     // Preserve the device/scalability settings when switching back to native.
     static const struct { const TCHAR* Name; const TCHAR* Value; } FastSettings[] = {
-        {TEXT("t.MaxFPS"),TEXT("60")}, {TEXT("r.GTSyncType"),TEXT("1")},
+        {TEXT("r.GTSyncType"),TEXT("1")},
         {TEXT("r.TemporalAA.Upsampling"),TEXT("1")}, {TEXT("r.TemporalAA.Quality"),TEXT("1")},
         {TEXT("r.Nanite.PrimaryRaster.PixelsPerEdgeScaling"),TEXT("35")}, {TEXT("r.Nanite.PrimaryRaster.TimeBudgetMs"),TEXT("1.6")},
         {TEXT("r.Nanite.ShadowRaster.TimeBudgetMs"),TEXT("1.25")}, {TEXT("r.LightShaftDownSampleFactor"),TEXT("6")},
@@ -286,6 +297,13 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
     if (Weather) Weather->SetGraphicsQuality(P.ScalabilityLevel,bFast);
 }
 
+void ASailingPlayerController::ApplyFrameLimit(int32 Limit)
+{
+    FrameLimit=Limit==30 || Limit==60 ? Limit : 0;
+    if (auto* Cap=IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS")))
+        Cap->Set(FrameLimit,ECVF_SetByGameOverride);
+}
+
 bool ASailingPlayerController::WorldChoiceSelected(EWorldSetting Row,int32 Index) const
 {
     const auto* Yacht=GetPawn<ASailingYachtPawn>();
@@ -294,6 +312,7 @@ bool ASailingPlayerController::WorldChoiceSelected(EWorldSetting Row,int32 Index
     case EWorldSetting::Lighting: return Weather && Weather->LightingChoice()==Index;
     case EWorldSetting::Weather: return Weather && Weather->WeatherChoice()==Index;
     case EWorldSetting::Graphics: return GraphicsChoice==Index;
+    case EWorldSetting::FrameLimit: return FrameLimit==(Index==0 ? 30 : Index==1 ? 60 : 0);
     case EWorldSetting::Shading:
         if (const auto* Client = Cast<USailingViewportClient>(GetWorld()->GetGameViewport()))
             return Index == int32(Client->GetShadingMode());
@@ -308,7 +327,7 @@ void ASailingPlayerController::SetWorldChoice(EWorldSetting Row,int32 Index)
 {
     if (Panel != ESailingPanel::World &&
         !(Panel == ESailingPanel::Pause && Pause == ESailingPausePage::Graphics &&
-            (Row == EWorldSetting::Graphics || Row == EWorldSetting::Shading)) &&
+            (Row == EWorldSetting::Graphics || Row == EWorldSetting::FrameLimit)) &&
         !(Panel == ESailingPanel::Pause && Pause == ESailingPausePage::Preview && Row == EWorldSetting::Graphics)) return;
     switch (Row)
     {
@@ -325,6 +344,14 @@ void ASailingPlayerController::SetWorldChoice(EWorldSetting Row,int32 Index)
         ApplyGraphics(Index);
         GConfig->SetInt(TEXT("Sailing.World"),TEXT("Graphics"),GraphicsChoice,GGameUserSettingsIni);
         GEngine->GetGameUserSettings()->SaveSettings();
+        break;
+    case EWorldSetting::FrameLimit:
+        if (Index>=0 && Index<=2)
+        {
+            ApplyFrameLimit(Index==0 ? 30 : Index==1 ? 60 : 0);
+            GConfig->SetInt(TEXT("Sailing.World"),TEXT("FrameLimit"),FrameLimit,GGameUserSettingsIni);
+            GConfig->Flush(false,GGameUserSettingsIni);
+        }
         break;
     case EWorldSetting::Camera:
         if (auto* Yacht=GetPawn<ASailingYachtPawn>(); Yacht && !Yacht->Explorer().Away() && Index>=0 && Index<4)
@@ -384,6 +411,15 @@ FString ASailingPlayerController::WorldReadout() const
         *String(TEXT("Wind")), Sailing::TrueWind(Sea.TimeS, Sea.Scale).Size() * Sailing::KnotsPerMps);
 }
 
+bool ASailingPlayerController::IsDriving() const
+{
+    const auto* Yacht=GetPawn<ASailingYachtPawn>();
+    if (!Yacht) return false;
+    const auto Mode=Yacht->Explorer().Mode();
+    return Mode==ESkipperMode::Helm || Mode==ESkipperMode::JetSki ||
+        Mode==ESkipperMode::RoadCar || Mode==ESkipperMode::SurveyCraft;
+}
+
 void ASailingPlayerController::ToggleWorld()
 {
     if (Panel==ESailingPanel::World) { OpenPanel(WorldReturn); return; }
@@ -394,8 +430,7 @@ void ASailingPlayerController::ToggleWorld()
 
 void ASailingPlayerController::UpdatePointerMode()
 {
-    ASailingYachtPawn* Yacht = GetPawn<ASailingYachtPawn>();
-    const bool bLook = Yacht && Yacht->Explorer().Away() && Panel == ESailingPanel::None;
+    const bool bLook = Panel == ESailingPanel::None;
     bShowMouseCursor = !bLook;
     auto* Viewport = GetWorld()->GetGameViewport();
     if (!Viewport) return;
@@ -507,12 +542,14 @@ void ASailingPlayerController::FlushPressedKeys()
 {
     Super::FlushPressedKeys();
     bLeftShift = bRightShift = false;
+    bRearLook=false;
     Drag = EDrag::None;
     bTapCandidate = false;
     LastTapTime = -1;
     if (auto* Yacht = GetPawn<ASailingYachtPawn>())
     {
         Yacht->Explorer().ClearInput();
+        Yacht->SetRearLook(false);
         if (auto* City=Yacht->Meridian()) { City->CarInput=FVector2D::ZeroVector; City->VerticalInput=0; }
     }
 }
@@ -521,7 +558,7 @@ void ASailingPlayerController::OpenPanel(ESailingPanel Next)
 {
     CloseMarkerName();
     const bool bReturning = Panel == ESailingPanel::Gear && Next == GearReturn;
-    const bool bPause = Next == ESailingPanel::Pause || (Next == ESailingPanel::Gear && GearReturn == ESailingPanel::Pause);
+    const bool bPause = Next == ESailingPanel::Pause;
     if (bPause != IsPaused() && !SetPause(bPause)) return;
     auto* Viewport = GetWorld()->GetGameViewport();
     const bool bHadSettings = SettingsWidget.IsValid();
@@ -532,7 +569,7 @@ void ASailingPlayerController::OpenPanel(ESailingPanel Next)
     Panel = Next;
     if (Viewport && (Panel == ESailingPanel::World || Panel == ESailingPanel::Pause))
     {
-        Pause = bReturning ? GearPausePage : ESailingPausePage::Menu;
+        Pause = ESailingPausePage::Menu;
         SettingsWidget = bReturning && GearPreviousSettings ? GearPreviousSettings :
             (bPause ? MakeSailingPausePanel(*this) : MakeSailingWorldPanel(*this));
         Viewport->AddViewportWidgetContent(SettingsWidget.ToSharedRef(), 25);
@@ -560,6 +597,7 @@ void ASailingPlayerController::OpenPanel(ESailingPanel Next)
 void ASailingPlayerController::ToggleInventory()
 {
     if (MarkerNameWidget) { CloseMarkerName(); return; }
+    if (Panel==ESailingPanel::Pause) return;
     auto* Yacht = GetPawn<ASailingYachtPawn>();
     if (!Yacht) return;
     if (Panel == ESailingPanel::Gear)
@@ -570,12 +608,10 @@ void ASailingPlayerController::ToggleInventory()
         return;
     }
     GearReturn = Panel;
-    GearPausePage = Pause;
     GearPreviousSettings = SettingsWidget;
     if (FSlateApplication::IsInitialized()) GearPreviousFocus = FSlateApplication::Get().GetKeyboardFocusedWidget();
     bGearCinematic = Yacht->IsCinematic();
     if (bGearCinematic) Yacht->SetCinematic(false);
-    bCatalogue = false;
     OpenPanel(ESailingPanel::Gear);
 }
 
@@ -762,16 +798,34 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
         return bHandled;
     }
     USailingExplorer& Explorer = Yacht->Explorer();
-    if (Explorer.Away() && Panel == ESailingPanel::None && Params.Event == IE_Axis &&
-        (Key == EKeys::MouseX || Key == EKeys::MouseY))
+    if (Panel==ESailingPanel::None && Key==EKeys::MiddleMouseButton &&
+        ((Params.Event==IE_Pressed && IsDriving()) || (Params.Event==IE_Released && bRearLook)))
     {
+        bRearLook=Params.Event==IE_Pressed;
+        Yacht->SetRearLook(bRearLook);
+        return true;
+    }
+    if (Panel==ESailingPanel::None && Params.Event==IE_Axis && (Key==EKeys::MouseX || Key==EKeys::MouseY))
+    {
+        if (bRearLook) return true;
         const float Delta=Params.AmountDepressed*MouseScale;
-        Explorer.Look(Key == EKeys::MouseX ? Delta : 0.f, Key == EKeys::MouseY ? Delta : 0.f);
+        const FVector2D Motion(Key==EKeys::MouseX ? Delta : 0.f,Key==EKeys::MouseY ? Delta : 0.f);
+        if (Explorer.Away()) Explorer.Look(Motion.X,Motion.Y);
+        else Yacht->OrbitView({Motion.X,-Motion.Y});
         return true;
     }
     if (Key == EKeys::LeftMouseButton)
     {
-        if (Explorer.Away() && Panel == ESailingPanel::None) return bHandled;
+        if (Explorer.Away() && Panel==ESailingPanel::None)
+        {
+            if (Params.Event==IE_Pressed || Params.Event==IE_DoubleClick)
+            {
+                auto& Wallet=*GetGameInstance()->GetSubsystem<USailingWallet>();
+                if (const auto Result=Explorer.CollectPickup(*Yacht,Wallet); Result && !Result->IsEmpty())
+                    Notice(Sailing::Localization::String(*Result));
+            }
+            return true;
+        }
         FVector2D Position;
         if (Params.Viewport)
         {
@@ -822,7 +876,9 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
         return true;
     }
     if (Panel == ESailingPanel::Pause && Key != EKeys::Escape && Key != EKeys::M) return true;
-    if (Key==EKeys::Comma || (Key==EKeys::Escape && Panel==ESailingPanel::World))
+    const bool bWorldShortcut=Key==EKeys::Y && !bLeftShift && !bRightShift && IsDriving() &&
+        (Panel==ESailingPanel::None || Panel==ESailingPanel::World);
+    if (Key==EKeys::Comma || bWorldShortcut || (Key==EKeys::Escape && Panel==ESailingPanel::World))
     {
         ToggleWorld();
         return true;
@@ -1007,7 +1063,7 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
     }
     else if (Key == EKeys::W || Key == EKeys::Up)
         Yacht->SetEngineRunning(true);
-    else if (Key == EKeys::Y)
+    else if (Key == EKeys::Y && (bLeftShift || bRightShift))
         Yacht->ResumeAutoTrim();
     else if (Weather && Key == EKeys::L)
         Weather->RequestLightning();
@@ -1217,7 +1273,6 @@ void ASailingPlayerController::MovePointer(FVector2D Position, ASailingYachtPawn
             bTapCandidate = false;
             LastTapTime = -1;
         }
-        Yacht.OrbitView((Position - LastPosition) * (MouseScale / Scale));
     }
     else if (Drag == EDrag::Throttle)
     {

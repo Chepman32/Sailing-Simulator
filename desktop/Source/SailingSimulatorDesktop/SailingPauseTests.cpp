@@ -61,9 +61,7 @@ public:
         case 5:
             CheckPresetControls();
             Key(EKeys::Tab);
-            Test.TestTrue(TEXT("The inventory keeps the preview paused"), Player->IsPaused() && Player->GetPanel() == ESailingPanel::Gear);
-            Key(EKeys::Tab);
-            Check(TEXT("Closing inventory restores the preview"), EPage::Preview);
+            Check(TEXT("Tab leaves the pause preview open"), EPage::Preview);
             Key(EKeys::Escape);
             Check(TEXT("Escape returns to graphics before the overview"), EPage::Graphics);
             break;

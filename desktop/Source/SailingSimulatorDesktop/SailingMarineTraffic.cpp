@@ -1,6 +1,7 @@
 #include "SailingMarineTraffic.h"
 #include "SailingTrial.h"
 #include "SailingJetSki.h"
+#include "SailingExplorer.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
@@ -99,10 +100,13 @@ void USailingMarineTraffic::Advance(const ASailingYachtPawn& Yacht,float Time)
     Cat.LengthM=11.2f; Cat.BeamM=4.65f;
     const auto Boat=Yacht.BoatWake();
     Cat.Record(Boat.SternM,Boat.Forward,Boat.SpeedMps,0.f,Time);
-    // Every moving or coasting ski retains its own emission history.
-    for (int32 I=0; I<Yacht.JetSkis().Num(); ++I)
+    // The fixed-size water texture reserves the last small-craft row for the occupied auxiliary boat.
+    const auto* Active=Yacht.Explorer().MountedJetSki();
+    const int32 Count=FMath::Min(Yacht.JetSkis().Num(),Sailing::FTrafficWater::JetSkiCount);
+    const int32 ActiveSlot=Yacht.JetSkis().IndexOfByPredicate([Active](const auto& Craft){ return Craft==Active; });
+    for (int32 I=0; I<Count; ++I)
     {
-        const ASailingJetSki* Ski=Yacht.JetSkis()[I];
+        const auto* Ski=I==Count-1 && ActiveSlot>=Count ? Active : Yacht.JetSkis()[I].Get();
         if (!IsValid(Ski)) continue;
         auto& Trail=Wakes.Trails[3+I];
         const auto& Drive=Ski->Drive();

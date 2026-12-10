@@ -1,4 +1,5 @@
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -13,6 +14,7 @@
 #include "SailingExplorer.h"
 #include "SailingFinds.h"
 #include "SailingIslandCoast.h"
+#include "SailingJetSki.h"
 #include "SailingMegaIsland.h"
 #include "SailingPlayerController.h"
 #include "SailingPortState.h"
@@ -20,6 +22,151 @@
 #include "Kismet/GameplayStatics.h"
 #include "SailingTrial.h"
 #include "SailingWallet.h"
+
+namespace
+{
+bool CompareLaunchAtShipwright(FAutomationTestBase& Test, ASailingPlayerController& Player,
+    ASailingYachtPawn& Yacht, ASailingJetSki& Launch)
+{
+    auto& Explorer=Yacht.Explorer();
+    auto& World=*Yacht.GetWorld();
+    const FVector2D Berth=FVector2D(Launch.GetActorLocation())*.01;
+    const FVector2D OpenWater=Berth+FVector2D(-18.,-68.);
+    const double Heading=FMath::RadiansToDegrees(Launch.Drive().YawRad);
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(ShipwrightRoute),true,&Yacht);
+    const auto PierAt=[&](FVector Point, FHitResult& Hit)
+    {
+        return World.LineTraceSingleByChannel(Hit,Point+FVector(0,0,200),Point-FVector(0,0,160),ECC_Visibility,Query)
+            && Hit.GetComponent() && Hit.GetComponent()->ComponentHasTag(TEXT("ClimbablePierDeck"));
+    };
+    FHitResult Pier;
+    if (!Test.TestTrue(TEXT("The launch has a real pier edge alongside its berth"),
+        PierAt(Launch.Seat()+FVector(244.,0.,0.),Pier))) return false;
+
+    const auto Key=[&](const FKey& Input,bool bDown)
+    {
+        Player.InputKey(FInputKeyEventArgs::CreateSimulated(Input,bDown ? IE_Pressed : IE_Released,bDown ? 1.f : 0.f));
+    };
+    const auto Tap=[&](const FKey& Input){ Key(Input,true); Key(Input,false); };
+    const auto Step=[&](ASailingJetSki& Boat, int32 Frames)
+    {
+        constexpr float Dt=1.f/60.f;
+        for (int32 Frame=0; Frame<Frames; ++Frame)
+        {
+            Player.PlayerTick(Dt);
+            Boat.Advance(Yacht,Dt);
+            Explorer.Advance(Yacht,Dt);
+        }
+    };
+    const auto Board=[&](ASailingJetSki& Boat)
+    {
+        const FString Prompt=Explorer.Prompt(Yacht);
+        Tap(EKeys::E);
+        return Test.TestTrue(FString::Printf(TEXT("E boards %s (prompt: %s)"),Boat.VesselName(),*Prompt),
+            Explorer.MountedJetSki()==&Boat);
+    };
+    const auto BoardFromWater=[&](ASailingJetSki& Boat)
+    {
+        const FVector2D Swim=FVector2D(Boat.Seat()+Boat.GetActorRightVector().GetSafeNormal2D()*360.)*.01;
+        Explorer.Arrive(Yacht,FVector(Swim,Yacht.RenderedSurfaceHeightM(Swim))*100.,false);
+        return Board(Boat);
+    };
+    const auto Landing=[&]() -> const TCHAR*
+    {
+        if (Explorer.Mode()==ESkipperMode::Swim) return TEXT("swim");
+        if (Explorer.Mode()!=ESkipperMode::Shore) return TEXT("still aboard");
+        FHitResult Footing;
+        return PierAt(Explorer.ShoreFooting(),Footing) ? TEXT("pier deck") : TEXT("standing in shallows");
+    };
+
+    const auto Ride=[&](ASailingJetSki& Boat)
+    {
+        Explorer.Arrive(Yacht,Pier.ImpactPoint,true);
+        if (Boat.IsHarbourLaunch())
+        {
+            Explorer.SetWorldRotation((Boat.HelmControl()-Explorer.GetComponentLocation()).Rotation());
+            Test.TestTrue(TEXT("The real launch console is reachable and offers the helm"),
+                Boat.HasNavigationDisplay() && Explorer.AimedVessel(Yacht)==&Boat);
+        }
+        if (!Board(Boat)) return false;
+        FString LaunchShot;
+        if (Boat.IsHarbourLaunch() && FParse::Value(FCommandLine::Get(),TEXT("SailingLaunchShot="),LaunchShot))
+        {
+            Player.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseY,IE_Axis,-220.f));
+            Step(Boat,1);
+            if (Player.PlayerCameraManager) Player.PlayerCameraManager->UpdateCamera(1.f/60.f);
+            FScreenshotRequest::RequestScreenshot(LaunchShot,false,false);
+            World.GetGameViewport()->Viewport->Draw(false);
+            Tap(EKeys::R);
+        }
+        Tap(EKeys::E);
+        Step(Boat,12);
+        const FString BerthLanding=Landing();
+        Test.AddInfo(FString::Printf(TEXT("%s, E at berth: %s"),Boat.VesselName(),*BerthLanding));
+        Test.TestEqual(FString::Printf(TEXT("%s dismount at the Shipwright pier"),Boat.VesselName()),
+            BerthLanding,FString(Boat.IsHarbourLaunch() ? TEXT("pier deck") : TEXT("swim")));
+        if (!Board(Boat)) return false;
+
+        const FVector Start=Boat.GetActorLocation();
+        Key(EKeys::W,true);
+        Step(Boat,72);
+        const double Speed=Boat.Drive().SpeedMps();
+        Tap(EKeys::E);
+        Test.TestTrue(TEXT("E keeps the rider seated above dismount speed"),Speed>2.3 && Explorer.MountedJetSki()==&Boat);
+        Step(Boat,144);
+        Key(EKeys::W,false);
+        const FVector Stop=Boat.GetActorLocation();
+        const double Travel=FVector::DistXY(Start,Stop)*.01;
+        Test.TestTrue(TEXT("W drives to the shallow limit with water still under the hull"),
+            Travel>5. && Boat.Drive().SpeedMps()<.2 && Boat.HasWaterClearance() &&
+            !Boat.CanArrive(Yacht,FVector2D(Stop)*.01+Boat.Drive().Bow()));
+
+        Tap(EKeys::E);
+        Step(Boat,12);
+        Test.AddInfo(FString::Printf(TEXT("%s, %.2f m to hull stop, %.2f m/s after 1.2 s, E at shallows: %s"),
+            Boat.VesselName(),Travel,Speed,Landing()));
+        if (!Test.TestTrue(TEXT("E gets the rider out at the shallow stop"),!Explorer.MountedJetSki()) || !Board(Boat)) return false;
+
+        Key(EKeys::S,true);
+        Step(Boat,108);
+        const double Backed=FVector::DistXY(Stop,Boat.GetActorLocation())*.01;
+        const double BeforeTurn=Boat.Drive().YawRad;
+        Key(EKeys::D,true);
+        Step(Boat,30);
+        Key(EKeys::D,false);
+        Key(EKeys::S,false);
+        const double Turn=FMath::RadiansToDegrees(FMath::UnwindRadians(Boat.Drive().YawRad-BeforeTurn));
+        Test.TestTrue(TEXT("S backs the craft clear and D steers under reverse thrust"),Backed>1. && Turn < -15.);
+        Test.AddInfo(FString::Printf(TEXT("%s, S backed %.2f m, S+D turned %.1f degrees"),Boat.VesselName(),Backed,Turn));
+        Tap(EKeys::T);
+        return true;
+    };
+    if (!Ride(Launch)) return false;
+    Launch.Arrive(Yacht,OpenWater+FVector2D(-18.,0.));
+    if (!BoardFromWater(Launch)) return false;
+    Tap(EKeys::E);
+    if (!Test.TestEqual(TEXT("E still lets the rider swim when the launch is in open water"),
+        FString(Landing()),FString(TEXT("swim")))) return false;
+
+    ASailingJetSki* Ski=nullptr;
+    for (const auto& Boat : Yacht.JetSkis())
+        if (Boat && Boat->BerthName()==TEXT("Volcano")) { Ski=Boat; break; }
+    if (!Test.TestTrue(TEXT("The comparison ski can start in open water"),Ski && Ski->CanArrive(Yacht,OpenWater))) return false;
+    Ski->Arrive(Yacht,OpenWater);
+    if (!BoardFromWater(*Ski)) return false;
+    Key(EKeys::W,true);
+    Key(EKeys::A,true);
+    const auto HeadingError=[&](){ return FRotator::NormalizeAxis(FMath::RadiansToDegrees(Ski->Drive().YawRad)-Heading); };
+    for (int32 Frame=0; Frame<120 && FMath::Abs(HeadingError())>1.8; ++Frame) Step(*Ski,1);
+    Key(EKeys::A,false);
+    Key(EKeys::W,false);
+    if (!Test.TestTrue(FString::Printf(TEXT("Ski heading is within 1.8 degrees of the launch (error %.2f)"),HeadingError()),
+        FMath::Abs(HeadingError())<=1.8)) return false;
+    Tap(EKeys::T);
+    Ski->Arrive(Yacht,Berth);
+    return Test.TestTrue(TEXT("The comparison ski has water clearance from the same berth"),Ski->HasWaterClearance()) && Ride(*Ski);
+}
+}
 
 // Run each shore in a separate volatile Coral Pass process so both start at the helm.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingFieldWalk,"SailingProbe.FieldWalk",
@@ -35,7 +182,7 @@ bool FSailingFieldWalk::RunTest(const FString&)
     auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
     auto* Player=World ? Cast<ASailingPlayerController>(World->GetFirstPlayerController()) : nullptr;
     auto* Yacht=Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
-    if (!Yacht || !World->GetMapName().EndsWith(TEXT("CoralPass"))) return false;
+    if (!Yacht || !Yacht->Meridian() || !World->GetMapName().EndsWith(TEXT("CoralPass"))) return false;
     auto& Diver=Yacht->Explorer();
     auto& Wallet=*World->GetGameInstance()->GetSubsystem<USailingWallet>();
     if (!TestTrue(TEXT("Fresh helm and wallet"),!Diver.Away() && Wallet.Balance()==1000)) return false;
@@ -44,6 +191,24 @@ bool FSailingFieldWalk::RunTest(const FString&)
         Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Pressed,1));
         Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Released,0));
     };
+    if (FParse::Param(FCommandLine::Get(),TEXT("SailingFieldCompareLaunch")))
+    {
+        // The driving comparison starts after ownership and leaves the wallet alone.
+        auto& Island=*Yacht->Meridian();
+        Island.InitFieldCollection(Wallet);
+        Island.Economy->State.bWorkboat=true;
+        Island.Advance(*Yacht,.1f);
+        for (const auto& Boat : Yacht->JetSkis())
+            if (Boat && Boat->IsHarbourLaunch())
+            {
+                if (!TestTrue(TEXT("Purchased launch starts in navigable water"),Boat->HasWaterClearance())) return false;
+                Tap(EKeys::T);
+                const bool bPassed=CompareLaunchAtShipwright(*this,*Player,*Yacht,*Boat);
+                return TestEqual(TEXT("The driving comparison moves no credits"),Wallet.Balance(),int64(1000)) && bPassed;
+            }
+        AddError(TEXT("The owned launch did not appear at Shipwright Cay."));
+        return false;
+    }
     Tap(EKeys::T);
     constexpr float Dt=.04f;
     for (int32 I=0; I<100 && Diver.Mode()==ESkipperMode::Leap; ++I) Diver.Advance(*Yacht,Dt);
@@ -367,6 +532,64 @@ bool FSailingFieldWalk::RunTest(const FString&)
         TestFalse(TEXT("The saved contract has no active contact"),Island.SurveyLocation(Nearest).IsSet());
         Tap(EKeys::E);
         TestEqual(TEXT("Persisted recovery pays once"),Wallet.Balance(),Before+Reward);
+
+        // Stage the next approach near East Cay; the dive and recovery still use
+        // player movement and input. This does not cover the ocean crossing.
+        constexpr int32 Second=2;
+        if (!TestTrue(TEXT("East Cay is a distinct second contact"),Second!=Nearest)) return false;
+        const auto SecondSite=Island.SurveyLocation(Second);
+        if (!TestTrue(TEXT("East Cay remains available after loading"),SecondSite.IsSet())) return false;
+        Target=*SecondSite;
+        TOptional<FVector> Entry;
+        for (int32 I=0; I<8 && !Entry.IsSet(); ++I)
+        {
+            const double A=I*UE_PI/4.;
+            FVector Candidate=Target+FVector(800.*FMath::Cos(A),800.*FMath::Sin(A),0.);
+            Candidate.Z=100.*Yacht->SurfaceHeightM(FVector2D(Candidate)*.01);
+            FVector Ground,Normal;
+            if (SailingCoastalGround(*Yacht,FVector2D(Candidate),Ground,Normal,30000.) && Ground.Z<Candidate.Z-200.)
+                Entry=Candidate;
+        }
+        if (!TestTrue(TEXT("Open water entry near East Cay"),Entry.IsSet())) return false;
+        Diver.Arrive(*Yacht,*Entry,false);
+        if (!TestTrue(TEXT("Dive to the East Cay recovery prompt"),SeekCrate())) return false;
+        const int64 SecondBefore=Wallet.Balance();
+        constexpr int32 SecondReward=3300+640*Second;
+        Tap(EKeys::E);
+        TestEqual(TEXT("East Cay pays its distinct recovery reward"),Wallet.Balance(),SecondBefore+SecondReward);
+        TestFalse(TEXT("East Cay signal disappears"),Island.SurveyLocation(Second).IsSet());
+        TestEqual(TEXT("Both distinct recovery bits are set"),Island.Economy->State.Recovered,(1<<Nearest)|(1<<Second));
+        Tap(EKeys::E);
+        TestEqual(TEXT("East Cay pays only once"),Wallet.Balance(),SecondBefore+SecondReward);
+        AddInfo(FString::Printf(TEXT("East Cay recovery: wallet %lld -> %lld"),SecondBefore,Wallet.Balance()));
+
+        if (FParse::Param(FCommandLine::Get(),TEXT("SailingFieldLaunch")))
+        {
+            if (!TestTrue(TEXT("Launch probe has the field phone and naturally collected nacre"),
+                PhoneBought && Wallet.Find(Sailing::Cargo::EItem::Nacre)!=INDEX_NONE)) return false;
+            const int64 BeforeOrders=Wallet.Balance();
+            Tap(EKeys::I);
+            Tap(EKeys::One);
+            Tap(EKeys::Seven);
+            TestEqual(TEXT("Send the remaining report on four naturally found pairs"),
+                Wallet.Balance(),BeforeOrders+900);
+            Tap(EKeys::Six);
+            TestEqual(TEXT("Complete the nacre order using the actual field inventory"),
+                Wallet.Balance(),BeforeOrders+1800);
+            Tap(EKeys::Three);
+            Tap(EKeys::Six);
+            TestEqual(TEXT("Buy the launch using only field-route earnings"),
+                Wallet.Balance(),BeforeOrders+1800-9500);
+            Tap(EKeys::I);
+            Island.Advance(*Yacht,.1f);
+            ASailingJetSki* Launch=nullptr;
+            for (const auto& Boat : Yacht->JetSkis())
+                if (Boat && Boat->IsHarbourLaunch()) { Launch=Boat; break; }
+            if (!TestTrue(TEXT("Launch spawns in navigable water at its berth"),
+                Launch && Launch->HasWaterClearance())) return false;
+            AddInfo(FString::Printf(TEXT("Field orders and launch purchase: wallet %lld -> %lld"),
+                BeforeOrders,Wallet.Balance()));
+        }
     }
     return TestTrue(TEXT("The route includes a dive and a natural pickup"),Deepest>1. && Collected>0);
 }

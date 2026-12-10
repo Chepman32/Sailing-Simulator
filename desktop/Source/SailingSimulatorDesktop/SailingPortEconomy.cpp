@@ -216,7 +216,7 @@ bool ASailingMegaIsland::CollectFieldFind(USailingWallet& Wallet,Sailing::Cargo:
     const auto* Instance=GetGameInstance();
     if (!Instance || Instance->GetSubsystem<USailingWallet>()!=&Wallet) return Wallet.Add(Item);
     LoadEconomy(Wallet);
-    const bool bArchive=Site && Sailing::Collection::IsArtifact(Item);
+    const bool bArchive=Site && (Item==Sailing::Cargo::EItem::Driftwood || Sailing::Collection::IsArtifact(Item));
     if (bArchive && IsArtifactSiteTaken(*Site)) return false;
     auto& P=Economy->State;
     const uint32 Original=P.FieldJournal;

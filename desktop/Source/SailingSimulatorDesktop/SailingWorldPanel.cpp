@@ -44,6 +44,14 @@ FText PresetDescription(const ASailingPlayerController& Player,int32 Quality)
     return Loc::Text(PresetNotes[bScreenSpaceWater ? 3 : Quality]);
 }
 
+FText ChoiceLabel(const ASailingPlayerController* Player,EWorldSetting Setting,int32 Index,const TCHAR* Label)
+{
+    if (Player && Setting==EWorldSetting::Graphics && Index==0 && Player->QualityIndex()==0)
+        return FText::FromString(FString::Printf(TEXT("%s (%s)"),*Loc::String(Label),
+            *Loc::String(Presets[Player->AppliedQualityIndex()])));
+    return Loc::Text(Label);
+}
+
 TSharedRef<SWidget> ChoiceGrid(TWeakObjectPtr<ASailingPlayerController> Player, EWorldSetting Setting,
     TConstArrayView<const TCHAR*> Labels, int32 Columns, bool bDetailed = false)
 {
@@ -51,9 +59,9 @@ TSharedRef<SWidget> ChoiceGrid(TWeakObjectPtr<ASailingPlayerController> Player, 
     for (int32 Index = 0; Index < Labels.Num(); ++Index)
     {
         const auto Selected = [Player, Setting, Index] {
-            return Player.IsValid() && (Setting != EWorldSetting::Shading || Player->CanChooseShading()) &&
-                Player->WorldChoiceSelected(Setting, Index);
+            return Player.IsValid() && Player->WorldChoiceSelected(Setting, Index);
         };
+        const auto Label=[Player, Setting, Index, Text=Labels[Index]] { return ChoiceLabel(Player.Get(),Setting,Index,Text); };
         Grid->AddSlot(Index % Columns, Index / Columns)
         [SNew(SButton).ButtonStyle(&PanelButtonStyle()).HAlign(HAlign_Fill).ContentPadding(FMargin(3, bDetailed ? 10 : 7))
             .ToolTipText_Lambda([Player,Setting,Index] {
@@ -66,7 +74,7 @@ TSharedRef<SWidget> ChoiceGrid(TWeakObjectPtr<ASailingPlayerController> Player, 
                 return FReply::Handled(); })
             [SNew(SVerticalBox)
                 + SVerticalBox::Slot().AutoHeight()
-                [SNew(STextBlock).Text(Localized(Labels[Index])).Justification(ETextJustify::Center).AutoWrapText(true)
+                [SNew(STextBlock).Text_Lambda(Label).Justification(ETextJustify::Center).AutoWrapText(true)
                     .Font(Loc::Font(bDetailed ? "Bold" : "Regular", bDetailed ? 13 : 11)).ColorAndOpacity(Ink)]
                 + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,4,0,0)
                 [SNew(SBox).WidthOverride(26).HeightOverride(2).Visibility(bDetailed ? EVisibility::HitTestInvisible : EVisibility::Collapsed)
@@ -86,7 +94,7 @@ public:
     void Construct(const FArguments&, ASailingPlayerController* InPlayer, bool bPaused)
     {
         Player = InPlayer;
-        const TCHAR* ShadingModes[] = {TEXT("Target 30 FPS"), TEXT("Native shading"), TEXT("Target 60 FPS")};
+        const TCHAR* FrameLimits[] = {TEXT("30"), TEXT("60"), TEXT("Off")};
         const auto Selected = RefreshResolutions();
         const auto ResolutionPicker =
             SAssignNew(Combo, SComboBox<TSharedPtr<FIntPoint>>)
@@ -141,31 +149,16 @@ public:
                         : TEXT("Resolution can be changed in a standalone game window."));
                 }), 12, Quiet)];
         }
-        const auto Shading = SNew(SVerticalBox);
-        if (bPaused)
-        {
-            Shading->AddSlot().AutoHeight()[Divider()];
-            Shading->AddSlot().AutoHeight().Padding(0,12,0,6)[Type(Localized(TEXT("Shading")), 15, Ink, true)];
-        }
-        Shading->AddSlot().AutoHeight()
-            [SNew(SBox).IsEnabled_Lambda([this] { return Player.IsValid() && Player->CanChooseShading(); })
-                [ChoiceGrid(Player, EWorldSetting::Shading, MakeArrayView(ShadingModes), 3, bPaused)]];
-        if (bPaused)
-            Shading->AddSlot().AutoHeight().Padding(0,6,0,0)[Type(TAttribute<FText>::CreateLambda([this] {
-                if (Player.IsValid() && Player->CanChooseShading()) return Loc::Text(ShadingHint);
-                return FText::FromString(Loc::String(TEXT("Quality preset")) + TEXT(" · ") + Loc::String(TEXT("Ultra")));
-            }), 12, Quiet)];
-        Rows->AddSlot().AutoHeight().Padding(0,3,0,0)
-            [SNew(SBox).Visibility_Lambda([this, bPaused] {
-                return (PLATFORM_MAC && bPaused) || (Player.IsValid() && Player->CanChooseShading())
-                    ? EVisibility::Visible : EVisibility::Collapsed;
-            }).ToolTipText(Localized(ShadingHint))[Shading]];
+        if (bPaused) Rows->AddSlot().AutoHeight()[Divider()];
+        Rows->AddSlot().AutoHeight().Padding(0,bPaused ? 12 : 4,0,4)
+            [Type(Localized(TEXT("Frame rate limit")), bPaused ? 15 : 11, bPaused ? Ink : Quiet, true)];
+        Rows->AddSlot().AutoHeight()
+            [ChoiceGrid(Player,EWorldSetting::FrameLimit,MakeArrayView(FrameLimits),3,bPaused)];
         ChildSlot[Rows];
     }
 
 private:
     static constexpr const TCHAR* ResolutionHint = TEXT("The scene scales to fill the display. The selected size limits rendering while preserving the display's aspect ratio.");
-    static constexpr const TCHAR* ShadingHint = TEXT("Target 30/60 FPS adjusts scene shading and reconstructs the selected output size. Native shading renders every pixel at that size.");
     TSharedPtr<FIntPoint> RefreshResolutions()
     {
         TSharedPtr<FIntPoint> Selected;
@@ -254,7 +247,8 @@ public:
     bool SupportsKeyboardFocus() const override { return true; }
     FReply OnPreviewKeyDown(const FGeometry& Geometry,const FKeyEvent& Event) override
     {
-        if (Event.GetKey()==EKeys::Escape || Event.GetKey()==EKeys::Comma)
+        if (Event.GetKey()==EKeys::Escape || Event.GetKey()==EKeys::Comma ||
+            (Event.GetKey()==EKeys::Y && !Event.GetModifierKeys().AnyModifiersDown() && Player.IsValid() && Player->IsDriving()))
         {
             if (!Event.IsRepeat()) Close();
             return FReply::Handled();

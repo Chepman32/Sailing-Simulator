@@ -104,9 +104,10 @@ bool FSailingWorldTest::RunTest(const FString&)
     }
     const TArray<FName> Expected{TEXT("World"),TEXT("View"),TEXT("Chart"),TEXT("Help"),TEXT("Sound"),TEXT("Radio"),TEXT("Overboard")};
     if (!TestTrue(TEXT("All seven HUD actions share one row and have hit targets"),Buttons==Expected)) return false;
-    View->SetMouse(FMath::RoundToInt(WorldX-12*Scale),FMath::RoundToInt(ActionY));
-    Tap(EKeys::LeftMouseButton);
-    if (!TestTrue(TEXT("The on-screen World button opens the settings"),Player->GetPanel()==ESailingPanel::World)) return false;
+    TestTrue(TEXT("The active yacht does not show a mouse pointer"),!Player->ShouldShowMouseCursor() && WorldX>=0.);
+    Tap(EKeys::Y);
+    if (!TestTrue(TEXT("Y at the helm opens World and shows the pointer"),
+        Player->GetPanel()==ESailingPanel::World && Player->ShouldShowMouseCursor())) return false;
     Player->SetWorldChoice(EWorldSetting::Lighting,4);
     TestTrue(TEXT("Twilight can be selected on the normal world panel"),
         Player->WorldChoiceSelected(EWorldSetting::Lighting,4));
@@ -131,6 +132,20 @@ bool FSailingWorldTest::RunTest(const FString&)
     auto& CVars = IConsoleManager::Get();
     TestEqual(TEXT("Auto budgets one thirtieth of a second for the sea"),
         CVars.FindConsoleVariable(TEXT("r.DynamicRes.FrameTimeBudget"))->GetFloat(),33.33f);
+    TestEqual(TEXT("Auto reports the applied high quality tier"),Player->AppliedQualityIndex(),3);
+    const int32 OriginalCap=Player->WorldChoiceSelected(EWorldSetting::FrameLimit,0) ? 0 :
+        Player->WorldChoiceSelected(EWorldSetting::FrameLimit,1) ? 1 : 2;
+    for (int32 Option : {0,1,2})
+    {
+        Player->SetWorldChoice(EWorldSetting::FrameLimit,Option);
+        const int32 FPS=Option==0 ? 30 : Option==1 ? 60 : 0;
+        int32 Stored=-1;
+        GConfig->GetInt(TEXT("Sailing.World"),TEXT("FrameLimit"),Stored,GGameUserSettingsIni);
+        TestTrue(TEXT("The cap is active, selected, and saved"),
+            Player->WorldChoiceSelected(EWorldSetting::FrameLimit,Option) &&
+            CVars.FindConsoleVariable(TEXT("t.MaxFPS"))->GetInt()==FPS && Stored==FPS);
+    }
+    Player->SetWorldChoice(EWorldSetting::FrameLimit,OriginalCap);
     TestEqual(TEXT("Auto reflects the yacht and land in the sea"),
         CVars.FindConsoleVariable(TEXT("r.Water.SingleLayer.Reflection"))->GetInt(),3);
     TestEqual(TEXT("Auto uses the measured sky budget above the water"),
@@ -181,7 +196,7 @@ bool FSailingWorldTest::RunTest(const FString&)
             Player->SetWorldChoice(EWorldSetting::Shading, Mode);
             TestTrue(TEXT("Every shading mode is selectable"), Player->WorldChoiceSelected(EWorldSetting::Shading, Mode));
             TestEqual(TEXT("Shading changes preserve the selected output"), Player->WorldResolution(), SelectedOutput);
-            TestEqual(TEXT("The 60 Hz profile paces the game thread"),ReadCVar(TEXT("t.MaxFPS")),Mode==2 ? 60 : NativeFrameLimit);
+            TestEqual(TEXT("Shading leaves the frame limit alone"),ReadCVar(TEXT("t.MaxFPS")),NativeFrameLimit);
             TestEqual(TEXT("Metal queue pacing follows the selected profile"),ReadCVar(TEXT("r.GTSyncType")),Mode==2 ? 1 : NativeSync);
             TestEqual(TEXT("Temporal reconstruction follows the selected frame budget"),ReadCVar(TEXT("r.AntiAliasingMethod")),
                 Mode==2 ? int32(AAM_TemporalAA) : int32(AAM_TSR));

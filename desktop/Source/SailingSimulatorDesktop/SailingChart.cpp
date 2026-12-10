@@ -6,6 +6,7 @@
 #include "SailingMegaIsland.h"
 
 #include "Engine/Canvas.h"
+#include "CanvasItem.h"
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
 #include "Fonts/FontMeasure.h"
@@ -282,18 +283,21 @@ FString FSailingChart::WaypointReadout(const ASailingYachtPawn& Yacht) const
     return Distance < 8. ? Sailing::Localization::String(TEXT("At waypoint")) : FString::Printf(TEXT("%s   /   %03d°"), *Range, Bearing);
 }
 
-void FSailingChart::DrawMeridianInset(AHUD& HUD, UCanvas& Canvas, FVector2D TopLeft, const ASailingYachtPawn& Yacht)
+void FSailingChart::DrawMeridianInset(UCanvas& Canvas,FVector2D TopLeft,double Size,FVector2D WorldM,
+    FVector2D Heading,const TOptional<FVector2D>& WaypointM)
 {
     using namespace Sailing::Meridian;
-    constexpr double Size=154., Half=Size*.5, MetresPerPixel=1.25;
+    const double Half=Size*.5, MetresPerPixel=192.5/Size;
     const FVector2D Center=TopLeft+FVector2D(Half,Half);
-    const FVector2D Position=LocalXY(Yacht.WorldFocus());
-    HUD.DrawRect(FLinearColor(.019f,.044f,.062f,.85f),TopLeft.X,TopLeft.Y,Size,Size);
+    const FVector2D Position=WorldM-OriginM;
+    FCanvasTileItem Background(TopLeft,FVector2D(Size),FLinearColor(.019f,.044f,.062f,.85f));
+    Background.BlendMode=SE_BLEND_Translucent;
+    Canvas.DrawItem(Background);
     const auto Line=[&](FVector2D From,FVector2D To,FLinearColor Ink,float Width)
     {
         FVector2D A=OnPaper(From-Position)/MetresPerPixel;
         FVector2D B=OnPaper(To-Position)/MetresPerPixel;
-        if (ClipChartLine(A,B,Half-5.)) HUD.DrawLine(Center.X+A.X,Center.Y+A.Y,Center.X+B.X,Center.Y+B.Y,Ink,Width);
+        if (ClipChartLine(A,B,Half-5.)) Canvas.K2_DrawLine(Center+A,Center+B,Width,Ink);
     };
     for (const auto& Cay : Sailing::Islands::Cays())
     {
@@ -307,7 +311,8 @@ void FSailingChart::DrawMeridianInset(AHUD& HUD, UCanvas& Canvas, FVector2D TopL
         }
         if (Cay.HasPier()) Line(Cay.Pier(),Cay.Rim(-UE_HALF_PI),FLinearColor(.95f,.69f,.33f),2.f);
     }
-    const FVector2D Forward=OnPaper(FVector2D(Yacht.Explorer().GetForwardVector()).GetSafeNormal());
+    if (WaypointM.IsSet()) Line(Position,*WaypointM-OriginM,FLinearColor(1.,.59,.24),1.4f);
+    const FVector2D Forward=OnPaper(Heading.GetSafeNormal());
     const FVector2D Side(-Forward.Y,Forward.X);
     const FVector2D Tip=Center+Forward*10.;
     const FVector2D Left=Center-Forward*6.+Side*5., Right=Center-Forward*6.-Side*5.;

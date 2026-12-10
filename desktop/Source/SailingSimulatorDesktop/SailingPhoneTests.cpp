@@ -81,11 +81,22 @@ bool FSailingPhoneTest::RunTest(const FString&)
                 if (FVector::Dist2D(Site,Rim)>6000. || Site.Z < -1200.) continue;
                 Diver.Arrive(*Yacht,Mesh->GetComponentLocation()+FVector(-45.,0.,Shore ? 0. : 45.),Shore);
                 Diver.SetWorldRotation((Site-Diver.GetComponentLocation()).Rotation());
-                Tap(EKeys::E);
+                const bool bClick=Item==EItem::Driftwood;
+                if (bClick)
+                {
+                    Tap(EKeys::I);
+                    const int64 Initial=Wallet.Balance();
+                    Tap(EKeys::LeftMouseButton);
+                    TestEqual(TEXT("A click in the phone does not collect the driftwood below it"),Wallet.Balance(),Initial);
+                    if (Player->GetPanel()==ESailingPanel::Phone) Tap(EKeys::I);
+                }
+                Tap(bClick ? EKeys::LeftMouseButton : EKeys::E);
                 if (Island.Economy->State.FieldJournal&Sailing::Collection::ItemBit(Item))
                 {
-                    AddInfo(FString::Printf(TEXT("Skipper Cay: E collected %s at (%.1f, %.1f, %.1f) m"),
-                        Info.Name,Site.X*.01,Site.Y*.01,Site.Z*.01));
+                    if (bClick)
+                        TestTrue(TEXT("Picking up a beach branch archives its site"),!Island.Economy->State.CollectedArtifactSites.IsEmpty());
+                    AddInfo(FString::Printf(TEXT("Skipper Cay: %s collected %s at (%.1f, %.1f, %.1f) m"),
+                        bClick ? TEXT("LMB") : TEXT("E"),Info.Name,Site.X*.01,Site.Y*.01,Site.Z*.01));
                     return true;
                 }
             }

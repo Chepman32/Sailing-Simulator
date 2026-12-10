@@ -110,6 +110,8 @@ void USailingFinds::Place(int32 I, FIntPoint Cell)
     Site.Key = FIntVector(Cell.X, Cell.Y, 0);
     if (Props[I]) Props[I]->SetVisibility(false);
     if (Taken.Contains(Site.Key)) return;
+    const auto* Yacht=Cast<ASailingYachtPawn>(GetOwner());
+    if (Yacht && Yacht->Meridian() && Yacht->Meridian()->IsArtifactSiteTaken(Site.Key)) return;
     FRandomStream Random(GetTypeHash(Cell) ^ 0x31a7f4d9u);
     const FVector2D XY((Cell.X + Random.FRandRange(.18f, .82f)) * PatchCm,
                        (Cell.Y + Random.FRandRange(.18f, .82f)) * PatchCm);
@@ -183,8 +185,10 @@ Sailing::FPickupTarget USailingFinds::Target(const Sailing::FPickupAim& Aim, boo
         const auto& Site = Sites[I];
         if (Site.Item == EItem::None || Site.bShore != bShore) continue;
         const FBoxSphereBounds& Bounds = Props[I]->Bounds;
-        const double Alignment = Aim.AlignmentTo(*GetWorld(), Bounds.Origin, Bounds.SphereRadius, 185.);
-        if (Alignment > Best.Alignment) Best = {I, Alignment};
+        const double Alignment=Aim.AlignmentTo(*GetWorld(),Bounds.Origin,185.);
+        if (Alignment<=0.) continue;
+        const Sailing::FPickupTarget Candidate{I,Alignment,FVector::DistSquared(Aim.Eye,Bounds.Origin)};
+        if (Candidate.IsCloserToAimThan(Best)) Best=Candidate;
     }
     return Best;
 }

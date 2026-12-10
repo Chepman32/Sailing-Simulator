@@ -117,6 +117,16 @@ double ASailingTrialHUD::ThrottleAt(double ScreenY) const
     return FMath::Clamp(1.0 - 2.0 * (ScreenY / UIScale - ThrottleTop) / ThrottleHeight, -1.0, 1.0);
 }
 
+void ASailingTrialHUD::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    if (const auto* Yacht=Cast<ASailingYachtPawn>(GetOwningPawn()))
+    {
+        const float Health=Yacht->Explorer().HealthFraction();
+        DisplayedHealth=Health<=DisplayedHealth ? Health : FMath::FInterpTo(DisplayedHealth,Health,DeltaSeconds,4.f);
+    }
+}
+
 void ASailingTrialHUD::DrawHUD()
 {
     Super::DrawHUD();
@@ -203,9 +213,9 @@ void ASailingTrialHUD::DrawHUD()
                 {TEXT("A / D   or   ← / →"), TEXT("Turn the helm")},
                 {TEXT("Space   ·   C"), TEXT("Engine   ·   Center rudder")},
                 {TEXT("Drag throttle lever"), TEXT("Set engine power")},
-                {TEXT("Z / X   ·   Y"), TEXT("Ease / trim   ·   Auto trim")},
+                {TEXT("Z / X   ·   Shift+Y"), TEXT("Ease / trim   ·   Auto trim")},
                 {TEXT("V   ·   P"), TEXT("Cycle view   ·   Cinematic view")},
-                {TEXT("Drag   ·   Wheel"), TEXT("Look around   ·   Zoom")},
+                {TEXT("Mouse   ·   Wheel"), TEXT("Look around   ·   Zoom")},
                 {TEXT("R   or   Double-click"), TEXT("Recenter view")},
                 {TEXT("T   ·   E"), TEXT("Overboard / return   ·   Board / take helm")},
                 {TEXT("WASD   ·   Shift"), TEXT("Walk / swim   ·   Run / swim faster")},
@@ -215,7 +225,8 @@ void ASailingTrialHUD::DrawHUD()
                 {TEXT("J / B   ·   F / G"), TEXT("Horn / bell   ·   Red / green signal flare")},
                 {TEXT("M   ·   O or 0 / Shift+O"), TEXT("Sound   ·   Next / previous radio station")},
                 {TEXT("1–4   ·   L"), TEXT("Weather presets   ·   Squall lightning")},
-                {TEXT(",   ·   H   ·   Esc"), TEXT("World controls   ·   Help   ·   Close or pause")}};
+                {TEXT("Y / ,   ·   H   ·   Esc"), TEXT("World controls   ·   Help   ·   Close or pause")},
+                {TEXT("MMB"), TEXT("Hold to look astern")}};
             float RowY = Y + 54;
             for (const auto& Row : Rows)
             {
@@ -233,7 +244,7 @@ void ASailingTrialHUD::DrawHUD()
     const FString Notice = Player->NoticeText();
     if (const float Fade=Explorer.RecoveryFade(); Fade>0.f)
         DrawRect(FLinearColor(0.f,0.f,0.f,Fade),0.,0.,ScreenWidth,ScreenHeight);
-    constexpr float BarWidth=78.f*1.75f, VitalsWidth=BarWidth+96.f;
+    constexpr float BarWidth=78.f*1.75f, VitalsWidth=BarWidth+96.f, BarHeight=6.f*1.3f;
     const float HealthX=ScreenWidth-VitalsWidth-16.f, HealthY=Explorer.Away() ? 16.f : 52.f;
     Paint.Box(ETile::Card,HealthX,HealthY,VitalsWidth,55,8);
     const FLinearColor HealthTint=FLinearColor(.90f,.31f,.24f);
@@ -241,12 +252,12 @@ void ASailingTrialHUD::DrawHUD()
     DrawRect(HealthTint,HealthX+16,HealthY+11,2,10);
     const auto Vital=[&](float Y,float Amount,FLinearColor Tint)
     {
-        DrawRect(FLinearColor(.15f,.19f,.20f),HealthX+50,Y+5,BarWidth,6);
-        DrawRect(Tint,HealthX+50,Y+5,BarWidth*Amount,6);
+        DrawRect(FLinearColor(.15f,.19f,.20f),HealthX+50,Y+4.1f,BarWidth,BarHeight);
+        DrawRect(Tint,HealthX+50,Y+4.1f,BarWidth*Amount,BarHeight);
         Paint.Label(FString::Printf(TEXT("%d%%"),FMath::RoundToInt(Amount*100)),
             HealthX+58+BarWidth,Y,12,Muted,true,34);
     };
-    Vital(HealthY+8,Explorer.HealthFraction(),HealthTint);
+    Vital(HealthY+8,DisplayedHealth,HealthTint);
     const FLinearColor AirTint(.35f,.78f,.96f);
     Paint.Label(TEXT("Air"),HealthX+12,HealthY+30,10,AirTint,true,34);
     Vital(HealthY+28,Explorer.AirFraction(),AirTint);
@@ -276,6 +287,9 @@ void ASailingTrialHUD::DrawHUD()
         Paint.Box(ETile::Card, 16, 16, 208, 88);
         Paint.Label(Ski->VesselName(), 29, 23, 14, Muted);
         const auto& Drive = Ski->Drive();
+        if (Ski->IsMotoryacht() || Ski->IsHarbourLaunch())
+            FSailingChart::DrawMeridianInset(*Canvas,{16.,ScreenHeight-233.},146.,FVector2D(Ski->GetActorLocation())*.01,
+                Drive.Bow(),Player->ChartView().WaypointPosition());
         Paint.Label(FString::Printf(TEXT("%.1f kn"), Drive.SpeedMps() * Sailing::KnotsPerMps),
             29, 47, 26, Accent, true);
         Paint.Box(ETile::Card, 16, ScreenHeight - 76, 438, 60);
@@ -293,7 +307,8 @@ void ASailingTrialHUD::DrawHUD()
         if (City && (Explorer.Mode()==ESkipperMode::Shore || Explorer.Mode()==ESkipperMode::RoadCar ||
                      Explorer.Mode()==ESkipperMode::SurveyCraft) &&
             Sailing::Meridian::SampleCoast(FVector2D(Yacht->WorldFocus())*.01).Coverage>.5)
-            FSailingChart::DrawMeridianInset(*this,*Canvas,{16.,ScreenHeight-221.},*Yacht);
+            FSailingChart::DrawMeridianInset(*Canvas,{16.,ScreenHeight-221.},154.,FVector2D(Yacht->WorldFocus())*.01,
+                FVector2D(Explorer.GetForwardVector()),Player->ChartView().WaypointPosition());
         if (City && Explorer.Mode()==ESkipperMode::RoadCar)
         {
             Paint.Box(ETile::Card,16,16,134,42);
@@ -319,7 +334,20 @@ void ASailingTrialHUD::DrawHUD()
         if (!Prompt.IsEmpty())
         {
             Paint.Box(ETile::Card, ScreenWidth * .5f - 243, ScreenHeight * .68f, 486, 42);
-            Paint.Label(Prompt, ScreenWidth*.5f-226, ScreenHeight*.68f+8, 15, Accent, true, 452);
+            const bool bVessel=Explorer.AimedVessel(*Yacht)!=nullptr;
+            if (bVessel)
+            {
+                const FVector2D Hub(ScreenWidth*.5f-218,ScreenHeight*.68f+20.5f);
+                constexpr int32 Segments=16;
+                for (int32 I=0;I<Segments;++I)
+                {
+                    const double A=UE_TWO_PI*I/Segments, B=UE_TWO_PI*(I+1)/Segments;
+                    DrawLine(Hub.X+9.*FMath::Cos(A),Hub.Y+9.*FMath::Sin(A),
+                        Hub.X+9.*FMath::Cos(B),Hub.Y+9.*FMath::Sin(B),Accent,1.6f);
+                    if (I%4==0) DrawLine(Hub.X,Hub.Y,Hub.X+11.*FMath::Cos(A),Hub.Y+11.*FMath::Sin(A),Accent,1.6f);
+                }
+            }
+            Paint.Label(Prompt,ScreenWidth*.5f-(bVessel ? 196 : 226),ScreenHeight*.68f+8,15,Accent,true,422);
         }
         return;
     }
@@ -348,7 +376,7 @@ void ASailingTrialHUD::DrawHUD()
         FMath::RadiansToDegrees(Sail.SheetAngleRad)),249,98,13,Silver,false,95);
 
     float MouseX=-1, MouseY=-1;
-    Player->GetMousePosition(MouseX,MouseY);
+    if (Player->ShouldShowMouseCursor()) Player->GetMousePosition(MouseX,MouseY);
     FVector2D Mouse(MouseX,MouseY);
     Mouse /= UIScale;
     const auto Action = [&](const TCHAR* Name, ETile Glyph, const FString& Text, const TCHAR* Key,
@@ -362,16 +390,20 @@ void ASailingTrialHUD::DrawHUD()
         const bool Motor=Glyph==ETile::Engine;
         const float IconSize=bCompact ? 19 : Motor ? 31 : 24;
         Paint.Icon(Glyph,X+(bCompact ? 9 : 14),Y+(H-IconSize)*.5f,IconSize,Ink);
-        const float LabelOffset = IconSize + (bCompact ? 15 : 24);
-        const float KeyRoom = Key && *Key ? (bCompact ? 34 : 41) : 9;
-        Paint.Label(Text, X + LabelOffset, Y + (H - (bCompact ? 21 : 24)) * .5f - 1,
-            bCompact ? 12 : Motor ? 16 : 14, FLinearColor::White, false, W - LabelOffset - KeyRoom);
         if (Key && *Key)
         {
             const float KeySize=bCompact ? 21 : 25;
-            const float KeyX=X+W-KeySize-(bCompact ? 8 : 11);
-            Paint.Box(ETile::Key,KeyX,Y+(H-KeySize-1)*.5f,KeySize,KeySize+1,bCompact ? 5 : 7);
+            const float KeyWidth=FCString::Strlen(Key)>1 ? 47 : KeySize;
+            const float KeyX=X+W-KeyWidth-(bCompact ? 8 : 11);
+            Paint.Box(ETile::Key,KeyX,Y+(H-KeySize-1)*.5f,KeyWidth,KeySize+1,bCompact ? 5 : 7);
             Paint.Label(Key,KeyX+(bCompact ? 4 : 6),Y+(H-(bCompact ? 19 : 23))*.5f,bCompact ? 11 : 13);
+        }
+        if (Hover)
+        {
+            const float TooltipY=Y>ScreenHeight*.5f ? Y-33.f : Y+H+4.f;
+            const float TooltipX=FMath::Clamp(X+W*.5f-75.f,0.f,ScreenWidth-154.f);
+            Paint.Box(ETile::Card,TooltipX,TooltipY,150,28);
+            Paint.Label(Text,TooltipX+8,TooltipY+5,12,FLinearColor::White,false,134);
         }
         Hit(Name,{X,Y},{W,H});
     };
@@ -382,23 +414,22 @@ void ASailingTrialHUD::DrawHUD()
         Action(Name,Glyph,Label,Key,ActionRight-Width,15,Width,38,Style,FLinearColor::White,true);
         ActionRight -= Width+7;
     };
-    TopAction(TEXT("Overboard"),ETile::Overboard,TEXT("Overboard"),TEXT("T"),153,ETile::Emergency);
-    TopAction(TEXT("Radio"),ETile::Radio,TEXT("Radio"),TEXT("0"),113);
-    TopAction(TEXT("Sound"),ETile::Sound,Player->Sound().Enabled() ? TEXT("Sound on") : TEXT("Sound off"),TEXT("M"),136);
-    TopAction(TEXT("Help"),ETile::Help,TEXT("Controls"),TEXT("H"),135);
-    TopAction(TEXT("Chart"),ETile::Chart,TEXT("Map"),TEXT("Q"),112);
-    TopAction(TEXT("View"),ETile::View,Yacht->ViewName(),TEXT("V"),116);
-    TopAction(TEXT("World"),ETile::World,TEXT("World"),nullptr,92);
+    TopAction(TEXT("Overboard"),ETile::Overboard,TEXT("Overboard"),TEXT("T"),65,ETile::Emergency);
+    TopAction(TEXT("Radio"),ETile::Radio,TEXT("Radio"),TEXT("0"),65);
+    TopAction(TEXT("Sound"),ETile::Sound,Player->Sound().Enabled() ? TEXT("Sound on") : TEXT("Sound off"),TEXT("M"),65);
+    TopAction(TEXT("Help"),ETile::Help,TEXT("Controls"),TEXT("H"),65);
+    TopAction(TEXT("Chart"),ETile::Chart,TEXT("Map"),TEXT("Q"),65);
+    TopAction(TEXT("View"),ETile::View,Yacht->ViewName(),TEXT("V"),65);
+    TopAction(TEXT("World"),ETile::World,TEXT("World"),TEXT("Y"),65);
     if (Player->Sound().Station() >= 0) Paint.Label(Player->Sound().StationLabel(),22,139,13);
 
     const float Bottom=ScreenHeight-26, SignalRight=Right-224;
     const float SignalY=Bottom-52;
-    Action(TEXT("Horn"),ETile::Horn,TEXT("Horn"),TEXT("J"),SignalRight-746,SignalY,154,52);
-    Action(TEXT("Bell"),ETile::Bell,TEXT("Bell"),TEXT("B"),SignalRight-583,SignalY,145,52);
-    DrawRect(Silver.CopyWithNewOpacity(.65f),SignalRight-424,SignalY+10,1,32);
-    Action(TEXT("Red"),ETile::Flare,TEXT("Red flare"),TEXT("F"),SignalRight-409,SignalY,184,52,
+    Action(TEXT("Horn"),ETile::Horn,TEXT("Horn"),TEXT("J"),SignalRight-326,SignalY,74,52);
+    Action(TEXT("Bell"),ETile::Bell,TEXT("Bell"),TEXT("B"),SignalRight-244,SignalY,74,52);
+    Action(TEXT("Red"),ETile::Flare,TEXT("Red flare"),TEXT("F"),SignalRight-162,SignalY,74,52,
            ETile::Button,FLinearColor(1.f,.16f,.13f));
-    Action(TEXT("Green"),ETile::Flare,TEXT("Green flare"),TEXT("G"),SignalRight-216,SignalY,197,52,
+    Action(TEXT("Green"),ETile::Flare,TEXT("Green flare"),TEXT("G"),SignalRight-80,SignalY,74,52,
            ETile::Button,FLinearColor(.19f,1.f,.34f));
 
     constexpr float EngineWidth=132, EngineHeight=48;
@@ -420,7 +451,7 @@ void ASailingTrialHUD::DrawHUD()
         Paint.Box(ETile::Handle,Axis-24,Lever-10,48,21,9);
         Hit(TEXT("Throttle"),{Axis-38,ThrottleTop-10},{76,ThrottleHeight+20});
     }
-    Action(TEXT("Engine"),ETile::Engine,Helm.bEngineOn ? TEXT("Engine on") : TEXT("Engine off"),nullptr,
+    Action(TEXT("Engine"),ETile::Engine,Helm.bEngineOn ? TEXT("Engine on") : TEXT("Engine off"),TEXT("Space"),
            EngineX,EngineY,EngineWidth,EngineHeight,Helm.bEngineOn ? ETile::Running : ETile::Stopped,
            FLinearColor::White,true);
 }

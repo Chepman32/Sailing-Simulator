@@ -3,6 +3,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -28,6 +29,14 @@
 namespace
 {
 constexpr int32 RainCount = 4096;
+constexpr int32 LavaBombCount=30;
+constexpr double EruptionInterval=15.*60.;
+constexpr double EruptionDuration=38.;
+#define CORAL_CAY(Name,CX,CY,RX,RY,Rise,Ridge,Phase)
+#define CORAL_VOLCANO(X,Y,Radius,Rim) const FVector2D VolcanoCenterCm(X*100.,Y*100.);
+#include "CoralPassLayout.inl"
+#undef CORAL_VOLCANO
+#undef CORAL_CAY
 
 struct FWeather
 {
@@ -111,6 +120,14 @@ ASailingWeather::ASailingWeather()
     StuntPlane->SetVisibility(false);
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Lens(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Red(TEXT("/Game/MegaIsland/Materials/M_LightRed"));
+    LavaBombs=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Volcanic ejecta"));
+    LavaBombs->SetupAttachment(GetRootComponent());
+    LavaBombs->SetStaticMesh(Lens.Object);
+    LavaBombs->SetMaterial(0,Red.Object);
+    LavaBombs->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    LavaBombs->SetCastShadow(false);
+    LavaBombs->SetVisibleInRayTracing(false);
+    LavaBombs->SetVisibility(false);
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Green(TEXT("/Game/MegaIsland/Materials/M_LightGreen"));
     PortWingLight=Aircraft(TEXT("Port wingtip"),Lens.Object);
     StarboardWingLight=Aircraft(TEXT("Starboard wingtip"),Lens.Object);
@@ -156,6 +173,21 @@ void ASailingWeather::BeginPlay()
 {
     Super::BeginPlay();
     PrepareAircraft();
+    if (GetWorld()->GetMapName().EndsWith(TEXT("CoralPass")))
+    {
+        FHitResult Crater;
+        const FCollisionQueryParams Query(SCENE_QUERY_STAT(VolcanoVent),true,this);
+        if (GetWorld()->LineTraceSingleByChannel(Crater,FVector(VolcanoCenterCm,45000.),
+            FVector(VolcanoCenterCm,10000.),ECC_Visibility,Query))
+        {
+            VolcanoVentCm=Crater.ImpactPoint+FVector(0,0,120.);
+            if (auto* Embers=LavaBombs->CreateDynamicMaterialInstance(0))
+                Embers->SetScalarParameterValue(TEXT("Intensity"),350.f);
+        }
+#if WITH_DEV_AUTOMATION_TESTS
+        FParse::Value(FCommandLine::Get(),TEXT("SailingVolcanoTimeOffset="),VolcanoTimeOffset);
+#endif
+    }
     SeaActor = Cast<ASailingSea>(UGameplayStatics::GetActorOfClass(this, ASailingSea::StaticClass()));
     if (Fog)
     {
@@ -280,6 +312,36 @@ void ASailingWeather::SelectWeather(int32 Choice)
     bAtmosphereDirty = true;
 }
 
+void ASailingWeather::UpdateVolcano(double Time)
+{
+    const double Age=FMath::Fmod(Time,EruptionInterval);
+    const bool bErupting=VolcanoVentCm.IsSet() && Time>=EruptionInterval && Age<EruptionDuration;
+    if (LavaBombs->IsVisible()!=bErupting) LavaBombs->SetVisibility(bErupting);
+    if (!bErupting) return;
+
+    if (LavaBombs->GetInstanceCount()==0)
+    {
+        TArray<FTransform> Bombs;
+        Bombs.Init(FTransform::Identity,LavaBombCount);
+        LavaBombs->AddInstances(Bombs,false);
+    }
+    FRandomStream Burst(FMath::FloorToInt(Time/EruptionInterval)+917);
+    for (int32 I=0;I<LavaBombCount;++I)
+    {
+        const double Launch=I*.54+Burst.FRandRange(0.,.4);
+        const double Up=FMath::Lerp(43.,94.,Burst.GetFraction());
+        const double Out=Burst.FRandRange(13.,42.);
+        const double Angle=Burst.FRandRange(0.,UE_TWO_PI);
+        const double Size=Burst.FRandRange(2.6,5.6);
+        const double Flight=Age-Launch;
+        const double Rise=(Up-4.905*Flight)*Flight;
+        const bool bFlying=Flight>=0. && Rise>=0.;
+        const FVector Offset(FMath::Cos(Angle)*Out*Flight,FMath::Sin(Angle)*Out*Flight,Rise);
+        LavaBombs->UpdateInstanceTransform(I,FTransform(FQuat::Identity,*VolcanoVentCm+Offset*100.,
+            FVector(bFlying ? Size : 0.)),true,I==LavaBombCount-1);
+    }
+}
+
 void ASailingWeather::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -319,6 +381,7 @@ void ASailingWeather::Tick(float DeltaSeconds)
         UpdateSunShadows();
     }
     UpdateAircraft(Time,Eye);
+    UpdateVolcano(Time+VolcanoTimeOffset);
     const FRotator View = Player->PlayerCameraManager->GetCameraRotation();
     const FVector Forward = View.Vector().GetSafeNormal2D();
     const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);

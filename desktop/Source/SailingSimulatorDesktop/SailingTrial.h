@@ -87,6 +87,7 @@ public:
     void SelectView(EYachtView Next);
     EYachtView CurrentView() const { return View; }
     void RecenterView();
+    void SetRearLook(bool bEnabled);
     void OrbitView(FVector2D Pixels);
     void ZoomView(double WheelDelta);
     void SetCinematic(bool bEnabled);
@@ -95,6 +96,7 @@ public:
     USailingExplorer& Explorer() const { return *SkipperView; }
     TConstArrayView<TObjectPtr<ASailingJetSki>> JetSkis() const { return JetSkiFleet; }
     ASailingJetSki* RegisterHarbourLaunch(UStaticMesh* Model,FVector2D BerthM);
+    ASailingJetSki* RegisterMotoryacht(UStaticMesh* Model,FVector2D BerthM,double Heading,FVector SizeM,double DraftM);
     ASailingJetSki* RegisterExpedition(FVector2D Position,double Heading);
     USailingEntryBubbles& EntryBubbles() const { return *Bubbles; }
     void ToggleExplorer();
@@ -154,6 +156,7 @@ private:
     EYachtView View = EYachtView::Chase;
     float ViewPitch = 0;
     float ViewYaw = 0;
+    bool bRearLook = false;
     float ViewDistanceCm = 0;
     float CinematicYaw = 0;
     float CinematicPitch = 0;
@@ -214,6 +217,7 @@ public:
     void BeginPlay() override;
     ASailingTrialHUD();
     void DrawHUD() override;
+    void Tick(float DeltaSeconds) override;
     double ThrottleAt(double ScreenY) const;
     float InputScale() const { return UIScale; }
 
@@ -227,6 +231,7 @@ private:
     float ThrottleTop = 0;
     float ThrottleHeight = 1;
     float UIScale = 1;
+    float DisplayedHealth = 1.f;
 };
 
 UCLASS()

@@ -6,9 +6,54 @@
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
 #include "SailingMooringComponent.h"
+#include "SailingTrial.h"
 
 using namespace Sailing::Meridian;
 using namespace Sailing::Islands;
+
+namespace
+{
+constexpr double CoastalPalmSpacingM=11.;
+constexpr double CoastalPalmHeightCm=800.;
+const FVector CoastalPalmScale(1.17,1.17,1.35);
+const FName SinglePalm(TEXT("Coastal_CoconutPalm1"));
+
+bool ReservePalmPosition(TArray<FVector2D>& PlantedM,FVector2D PlaceM)
+{
+    if (PlantedM.ContainsByPredicate([&](FVector2D Other)
+        { return FVector2D::DistSquared(PlaceM,Other)<FMath::Square(CoastalPalmSpacingM); })) return false;
+    PlantedM.Add(PlaceM);
+    return true;
+}
+}
+
+void ASailingMegaIsland::SpaceOriginalPalms()
+{
+    auto* Singles=Batch(SinglePalm,NAME_None,false,105000);
+    if (!Singles) return;
+    TArray<UInstancedStaticMeshComponent*> Groves;
+    for (TActorIterator<ASailingGrove> It(GetWorld()); It; ++It)
+        if (auto* Grove=It->FindComponentByClass<UInstancedStaticMeshComponent>(); Grove &&
+            Grove->GetStaticMesh() && Grove->GetStaticMesh()->GetName().StartsWith(TEXT("SM_CoconutPalm")))
+            Groves.Add(Grove);
+    Groves.Sort([](const UInstancedStaticMeshComponent& A,const UInstancedStaticMeshComponent& B)
+        { return A.GetOwner()->GetFName().LexicalLess(B.GetOwner()->GetFName()); });
+    TArray<FVector2D> PlantedM;
+    for (auto* Grove : Groves)
+    {
+        TArray<int32> Remove;
+        for (int32 I=0;I<Grove->GetInstanceCount();++I)
+        {
+            FTransform Palm;
+            if (!Grove->GetInstanceTransform(I,Palm,true) || Palm.GetLocation().Z>CoastalPalmHeightCm) continue;
+            Remove.Add(I);
+            if (!ReservePalmPosition(PlantedM,FVector2D(Palm.GetLocation())*.01)) continue;
+            Palm.SetScale3D(Palm.GetScale3D()*CoastalPalmScale);
+            Singles->AddInstance(Palm,true);
+        }
+        if (!Remove.IsEmpty()) Grove->RemoveInstances(Remove);
+    }
+}
 
 void ASailingMegaIsland::PopulateBeach(const TArray<FVector>& Trail,int32 Count)
 {
@@ -117,10 +162,15 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
     {
         const auto Z=Cay.TowerHeights();
         Box(TEXT("Concrete"),FVector(Cay.Centre,(Z.X+Z.Y)*.5),{Cay.TowerSize.X,Cay.TowerSize.Y,Z.Y-Z.X+.32},true);
-        Model(Cay.TowerMesh,FVector(Cay.Centre,Z.Y+.16),Cay.TowerSize,0.,true,0);
+        // Limit the landmark mesh alone; the island and its pier keep their usual visibility.
+        const int32 DrawDistance=FMath::RoundToInt(LandmarkDrawDistanceM*100.);
+        Model(Cay.TowerMesh,FVector(Cay.Centre,Z.Y+.16),Cay.TowerSize,0.,true,DrawDistance);
+        if (auto* Tower=Batch(Cay.TowerMesh,NAME_None,true,DrawDistance,true))
+            Tower->SetCullDistance(DrawDistance);
     }
 
     FRandomStream Plants(83291+Index*157);
+    TArray<FVector2D> PlantedPalms;
     const FName Canopy[]={TEXT("Coastal_CoconutPalm"),TEXT("Coastal_IslandTree02"),TEXT("Coastal_JacarandaTree")};
     const double Density=Cay.Rise<6. ? .004 : .012;
     const int32 Tries=FMath::RoundToInt(Cay.Radii.X*Cay.Radii.Y*Density);
@@ -132,8 +182,15 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
         if (Z<.8 || (Cay.HasPier() && FMath::Abs(Offset.X)<8. && Offset.Y<0.)) continue;
         if (Cay.TowerMesh && FMath::Abs(Offset.X)<Cay.TowerSize.X*.5+5. && FMath::Abs(Offset.Y)<Cay.TowerSize.Y*.5+5.) continue;
         const int32 Kind=I%9==0 ? 2 : (I+Index)%3==0 || Z<2. ? 0 : 1;
-        if (auto* Trees=Batch(Canopy[Kind],NAME_None,false,105000))
-            Trees->AddInstance(FTransform(FRotator(0.,Plants.FRandRange(0.,360.),0.),FVector(P,Z-.15)*100.,FVector(Plants.FRandRange(.54,1.05))));
+        const bool bCoastalPalm=Kind==0 && Z*100.<CoastalPalmHeightCm;
+        if (auto* Trees=Batch(bCoastalPalm ? SinglePalm : Canopy[Kind],NAME_None,false,105000))
+        {
+            const FRotator Rotation(0.,Plants.FRandRange(0.,360.),0.);
+            const double Scale=Plants.FRandRange(.54,1.05);
+            if (!bCoastalPalm || ReservePalmPosition(PlantedPalms,P))
+                Trees->AddInstance(FTransform(Rotation,FVector(P,Z-.15)*100.,
+                    bCoastalPalm ? CoastalPalmScale*Scale : FVector(Scale)));
+        }
         if (I%3==0)
         {
             const FVector2D Rock=P+FVector2D(1.6,1.2);
@@ -180,10 +237,17 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
     const TCHAR* Boats[]={TEXT("MarinaMotorboat"),TEXT("MarinaCruiser"),TEXT("Workboat"),TEXT("MarinaYacht")};
     const FVector Sizes[]={{6.01,2.35,1.79},{10.24,3.14,4.01},{5.4,1.94,1.40},{11.40,3.51,3.64}};
     const int32 Type=Index%4;
+    if (Type==3)
+    {
+        // Tie the longer driveable boat along the outside of the pier; its bow leads into open water.
+        MoorBoat(Boats[Type],{Head+FVector2D(1.,-4.1),Head+FVector2D(-9.5,.35),Head+FVector2D(9.5,.35),
+            {0.,-1.},Sizes[Type],0.,.78});
+        return;
+    }
     const double Side=Index%2 ? 1. : -1.;
     const FVector2D Boat=Head+FVector2D(Side*(1.6+Sizes[Type].Y*.5+.6),10.);
     MoorBoat(Boats[Type],{Boat,Head+FVector2D(1.45*Side,6.),Head+FVector2D(1.45*Side,14.),{0.,-1.},
-        Sizes[Type],-90.,Type==3 ? .78 : .39});
+        Sizes[Type],-90.,.39});
 
 
 }

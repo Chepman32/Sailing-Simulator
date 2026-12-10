@@ -1,4 +1,5 @@
 #include "SailingMegaIsland.h"
+#include "SailingJetSki.h"
 #include "SailingBodyCollision.h"
 #include "SailingMooringComponent.h"
 
@@ -380,6 +381,24 @@ void ASailingMegaIsland::BuildBayGardens()
     }
 }
 
+void ASailingMegaIsland::RegisterMotoryachts(ASailingYachtPawn& Yacht)
+{
+    BayMotoryachts.SetNum(BayBoats.Num());
+    for (int32 I=0;I<BayBoats.Num();++I)
+    {
+        auto* Boat=BayBoats[I].Get();
+        UStaticMesh* Mesh=Boat ? Boat->GetStaticMesh().Get() : nullptr;
+        if (!Mesh || Mesh->GetFName()!=TEXT("SM_MarinaYacht")) continue;
+        const auto& Berth=BayBerths[I];
+        if (auto* Craft=Yacht.RegisterMotoryacht(Mesh,OriginM+Berth.Position,Berth.Yaw,Berth.Size,Berth.Draft))
+        {
+            BayMotoryachts[I]=Craft;
+            BayBoats[I]=nullptr;
+            Boat->DestroyComponent();
+        }
+    }
+}
+
 void ASailingMegaIsland::UpdateBayBoats(const ASailingYachtPawn& Yacht)
 {
     if (BayBerths.IsEmpty() || CityTime<NextBayBoatUpdate) return;
@@ -392,8 +411,18 @@ void ASailingMegaIsland::UpdateBayBoats(const ASailingYachtPawn& Yacht)
     for (int32 I=0; I<BayBerths.Num(); ++I)
     {
         auto* Boat=BayBoats[I].Get();
-        if (!Boat) continue;
+        auto* Craft=BayMotoryachts.IsValidIndex(I) ? BayMotoryachts[I].Get() : nullptr;
+        if (!Boat && !IsValid(Craft)) continue;
         const auto& Berth=BayBerths[I];
+        if (Craft && Craft->HasLeftBerth())
+        {
+            BayHulls[I]->SetWorldLocationAndRotation(Craft->GetActorLocation()+FVector(0,0,(Berth.Size.Z*.19-Berth.Draft)*100.),
+                Craft->GetActorRotation());
+            if (bLines)
+                for (int32 Segment=0;Segment<2*RopeSegments;++Segment)
+                    BayLineSegments[I*2*RopeSegments+Segment]=FTransform(FQuat::Identity,FVector::ZeroVector,FVector::ZeroVector);
+            continue;
+        }
         const FVector2D P=OriginM+Berth.Position;
         const double Phase=.32*CityTime+I*1.57;
         const FRotator Heading(0.,Berth.Yaw+.9*FMath::Sin(Phase),0.);
@@ -403,10 +432,13 @@ void ASailingMegaIsland::UpdateBayBoats(const ASailingYachtPawn& Yacht)
         const double Pitch=FMath::RadiansToDegrees(FMath::Atan2(Yacht.SurfaceHeightM(P+Bow*3.)-H,3.));
         const double Roll=FMath::RadiansToDegrees(FMath::Atan2(Yacht.SurfaceHeightM(P+Beam)-H,1.));
         const FRotator Attitude(Pitch,Heading.Yaw,-Roll);
-        if (Berth.bSailingYacht)
-            Boat->SetWorldTransform(FTransform(Attitude,FVector(P,H)*100.,FVector(Berth.Size.X/11.2)));
-        else
-            Boat->SetWorldTransform(VehiclePose(*Boat,FVector(P,H-Berth.Draft)*100.,Berth.Size,Attitude));
+        if (Boat)
+        {
+            if (Berth.bSailingYacht)
+                Boat->SetWorldTransform(FTransform(Attitude,FVector(P,H)*100.,FVector(Berth.Size.X/11.2)));
+            else
+                Boat->SetWorldTransform(VehiclePose(*Boat,FVector(P,H-Berth.Draft)*100.,Berth.Size,Attitude));
+        }
         BayHulls[I]->SetWorldLocationAndRotation(FVector(P,H-Berth.Draft+Berth.Size.Z*.19)*100.,Attitude);
         if (!bLines) continue;
         for (int32 Line=0; Line<2; ++Line)

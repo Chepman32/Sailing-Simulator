@@ -13,6 +13,8 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "SailingExplorer.h"
+#include "SailingArchipelago.h"
+#include "SailingIslandCoast.h"
 #include "SailingJetSki.h"
 #include "SailingMarineTraffic.h"
 #include "SailingPlayerController.h"
@@ -235,6 +237,105 @@ private:
 };
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMotoryachtHelmTest,"Sailing.JetSki.Motoryacht",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FMotoryachtHelmTest::RunTest(const FString&)
+{
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* PC=World ? Cast<ASailingPlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Home=PC ? PC->GetPawn<ASailingYachtPawn>() : nullptr;
+    if (!Home || !Home->Meridian() || !FParse::Param(FCommandLine::Get(),TEXT("SailingMeridianVolatile"))) return false;
+    const auto Yard=Sailing::Meridian::At(Sailing::Islands::FirstStop(EMeridianService::Yard).Pier());
+    ASailingJetSki* Craft=nullptr;
+    for (ASailingJetSki* Boat : Home->JetSkis())
+        if (Boat->IsMotoryacht() && FVector::DistSquaredXY(Yard,Boat->GetActorLocation())<FMath::Square(1800.))
+        { Craft=Boat; break; }
+    if (!TestTrue(TEXT("The motoryacht at Shipwright Cay has live water and a real display"),
+        Craft && Craft->HasWaterClearance() && Craft->HasNavigationDisplay())) return false;
+    auto& Explorer=Home->Explorer();
+    const auto Key=[&](const FKey& Input,bool bDown)
+    {
+        PC->InputKey(FInputKeyEventArgs::CreateSimulated(Input,bDown ? IE_Pressed : IE_Released,bDown ? 1.f : 0.f));
+    };
+    const auto Tap=[&](const FKey& Input){ Key(Input,true);Key(Input,false); };
+    const auto Step=[&]()
+    {
+        constexpr float Dt=1.f/60.f;
+        PC->PlayerTick(Dt);
+        Craft->Advance(*Home,Dt);
+        Explorer.Advance(*Home,Dt);
+    };
+    FHitResult Floor;
+    if (!TestTrue(TEXT("Actual hull collision supplies cockpit footing"),Craft->MotoryachtDeckFooting(Floor))) return false;
+    const FVector Stationary=Home->GetActorLocation();
+    Tap(EKeys::T);
+    Explorer.Arrive(*Home,Floor.ImpactPoint,true);
+    auto AimAtWheel=[&]
+    {
+        const FRotator Want=(Craft->HelmControl()-Explorer.GetComponentLocation()).Rotation();
+        const auto View=Explorer.GetComponentRotation();
+        Explorer.Look(FMath::FindDeltaAngleDegrees(View.Yaw,Want.Yaw)/.13,(Want.Pitch-View.Pitch)/.13);
+    };
+
+    Key(EKeys::W,true);
+    for (int32 Frame=0;Frame<48;++Frame)
+    {
+        AimAtWheel();
+        if (Explorer.AimedVessel(*Home)==Craft) break;
+        Step();
+    }
+    Key(EKeys::W,false);
+    AimAtWheel();
+    if (!TestTrue(TEXT("Approaching and looking at the wooden wheel offers the helm"),
+        Explorer.AimedVessel(*Home)==Craft && Explorer.Prompt(*Home)==TEXT("E   Take the helm"))) return false;
+    Tap(EKeys::E);
+    if (!TestTrue(TEXT("E transfers control to the approached hull"),Explorer.MountedJetSki()==Craft)) return false;
+    TestTrue(TEXT("The original yacht stays hove to at the original spot"),Home->ReadHelm().bHoveTo &&
+        Home->GetActorLocation().Equals(Stationary,1.));
+    Tap(EKeys::Y);
+    TestTrue(TEXT("Y shows World while driving the motoryacht"),
+        PC->GetPanel()==ESailingPanel::World && PC->ShouldShowMouseCursor());
+    Tap(EKeys::Y);
+    TestFalse(TEXT("Closing World hides the pointer again"),PC->ShouldShowMouseCursor());
+    Step(); // Process the menu's key flush before the next gameplay press.
+
+    const FVector Start=Craft->GetActorLocation();
+    Key(EKeys::W,true);
+    for (int32 StepIndex=0;StepIndex<100;++StepIndex) Step();
+    AddInfo(FString::Printf(TEXT("Berth departure: jet %.2f, speed %.2f m/s, travel %.2f m."),
+        Craft->Drive().Jet,Craft->Drive().SpeedMps(),FVector::DistXY(Start,Craft->GetActorLocation())*.01));
+    TestTrue(TEXT("W takes the selected hull clear of the berth"),
+        Craft->HasLeftBerth() && FVector::DistSquaredXY(Start,Craft->GetActorLocation())>FMath::Square(330.) &&
+        Craft->Drive().SpeedMps()>3.);
+    const double Straight=Craft->Drive().YawRad;
+    Key(EKeys::A,true);
+    for (int32 StepIndex=0;StepIndex<27;++StepIndex) Step();
+    Key(EKeys::A,false);
+    Key(EKeys::W,false);
+    TestTrue(TEXT("A steers the motoryacht away from the pier"), FMath::UnwindRadians(Craft->Drive().YawRad-Straight)<-.19);
+    FString Shot;
+    if (FParse::Value(FCommandLine::Get(),TEXT("SailingMotoryachtShot="),Shot))
+    {
+        Step();
+        if (PC->PlayerCameraManager) PC->PlayerCameraManager->UpdateCamera(1.f/60.f);
+        FScreenshotRequest::RequestScreenshot(Shot,false,false);
+        GEngine->GameViewport->Viewport->Draw(false);
+    }
+    Key(EKeys::S,true);
+    for (int32 StepIndex=0;StepIndex<120 && !Craft->CanDismount();++StepIndex) Step();
+    Key(EKeys::S,false);
+    Tap(EKeys::E);
+    if (!TestTrue(TEXT("E leaves the seat on the motoryacht's real cockpit floor"),
+        Explorer.Mode()==ESkipperMode::Shore && Explorer.MountedJetSki()==nullptr)) return false;
+    const double EyeHeight=Explorer.GetComponentLocation().Z-Explorer.ShoreFooting().Z;
+    TestTrue(TEXT("The skipper stands in the open cockpit when there is headroom"),EyeHeight>145.);
+    AddInfo(FString::Printf(TEXT("Original yacht stayed moored, motoryacht moved %.2f m, cockpit eye height %.0f cm."),
+        FVector::DistXY(Start,Craft->GetActorLocation())*.01,EyeHeight));
+    Tap(EKeys::T);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FJetSkiVoyageTest, "Sailing.JetSki.Voyage",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
@@ -244,12 +345,12 @@ bool FJetSkiVoyageTest::RunTest(const FString&)
     auto* Player = World ? Cast<ASailingPlayerController>(World->GetFirstPlayerController()) : nullptr;
     auto* Yacht = Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
     if (!TestNotNull(TEXT("The playable catamaran"), Yacht)) return false;
-    TestEqual(TEXT("A ski at each island shore and at the quay"), Yacht->JetSkis().Num(), 8);
     TSet<const UStaticMesh*> Models;
     TSet<FName> Sites;
     ASailingJetSki* TestSki = nullptr;
     for (ASailingJetSki* Ski : Yacht->JetSkis())
     {
+        if (Ski->IsMotoryacht() || Ski->IsHarbourLaunch() || Ski->IsExpedition()) continue;
         Sites.Add(Ski->BerthName());
         const UStaticMesh* Mesh = CastChecked<UStaticMeshComponent>(Ski->GetRootComponent())->GetStaticMesh();
         if (TestNotNull(TEXT("A detailed model is loaded"), Mesh))
@@ -261,7 +362,7 @@ bool FJetSkiVoyageTest::RunTest(const FString&)
         if (Ski->BerthName() == TEXT("Long Cay")) TestSki = Ski;
     }
     TestEqual(TEXT("The eight supplied watercraft variants are loaded"), Models.Num(), 8);
-    TestEqual(TEXT("Every berth is distinct"), Sites.Num(), Yacht->JetSkis().Num());
+    TestEqual(TEXT("A ski at each island shore and at the quay"),Sites.Num(),8);
     if (!TestNotNull(TEXT("The Long Cay jet ski"), TestSki)) return false;
     ADD_LATENT_AUTOMATION_COMMAND(FRideJetSki(*Player, *TestSki, *this));
     return true;

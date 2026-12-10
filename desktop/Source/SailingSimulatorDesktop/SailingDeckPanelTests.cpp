@@ -17,6 +17,7 @@
 #include "SailingExplorer.h"
 #include "SailingTrial.h"
 #include "SailingVoyageSound.h"
+#include "SailingViewportClient.h"
 #include "SailingWallet.h"
 #include "SailingLocalization.h"
 #include "Slate/SceneViewport.h"
@@ -184,6 +185,12 @@ public:
         const double Now = FPlatformTime::Seconds();
         if (Now < Next) return false;
         Next = Now + .43;
+        if (Stage == 0 && CastChecked<USailingViewportClient>(Player->GetWorld()->GetGameViewport())->IsStartupLoading())
+        {
+            if (GetCurrentRunTime() < 120.) return false;
+            Test.AddError(TEXT("The startup overlay still covers the game window"));
+            return true;
+        }
         const auto CheckPaused = [&](const TCHAR* Label, ESailingPausePage Page) {
             Test.TestTrue(Label, Player->GetPanel() == ESailingPanel::Pause && Player->PausePage() == Page &&
                 UGameplayStatics::IsGamePaused(Player.Get()));
@@ -204,10 +211,7 @@ public:
         case 3:
             Photo(TEXT("graphics.png"));
             Tap(EKeys::Tab);
-            Test.TestTrue(TEXT("Inventory opens from a paused settings page without advancing the world"),
-                Player->GetPanel()==ESailingPanel::Gear && UGameplayStatics::IsGamePaused(Player.Get()));
-            Tap(EKeys::Tab);
-            CheckPaused(TEXT("Inventory restores the same paused settings page"),ESailingPausePage::Graphics);
+            CheckPaused(TEXT("Tab leaves the paused settings page open"),ESailingPausePage::Graphics);
             break;
         case 4:
             Tap(EKeys::Escape);

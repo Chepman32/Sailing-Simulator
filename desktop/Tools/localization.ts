@@ -336,6 +336,17 @@ const shortcutTemplates: Record<string, string> = {
   "Drag   Pan     Scroll   Zoom     Click   Set waypoint     Enter   Set at map center": "<Drag>   <Pan map>     <Wheel>   <Zoom map>     <Click>   <Set waypoint>     Enter   <Set at map center>",
 };
 
+const frameLimits: Record<LanguageCode, string> = {
+  en: "Frame rate limit", zh: "帧率限制", hi: "फ़्रेम दर सीमा", es: "Límite de FPS", fr: "Limite d’images par seconde",
+  ar: "حد معدل الإطارات", bn: "ফ্রেম রেটের সীমা", pt: "Limite de FPS", ru: "Ограничение FPS",
+  ur: "فریم ریٹ کی حد", id: "Batas laju bingkai", de: "Bildratenlimit", ja: "フレームレート上限",
+  sw: "Kikomo cha kasi ya fremu", mr: "फ्रेम दर मर्यादा", te: "ఫ్రేమ్ రేట్ పరిమితి", tr: "Kare hızı sınırı",
+  ta: "பிரேம் வீத வரம்பு", vi: "Giới hạn tốc độ khung hình", ko: "프레임 속도 제한", it: "Limite FPS",
+  fa: "محدودیت نرخ فریم", pl: "Limit klatek na sekundę", uk: "Обмеження FPS", gu: "ફ્રેમ દર મર્યાદા",
+  th: "จำกัดอัตราเฟรม", nl: "Framesnelheidslimiet", ms: "Had kadar bingkai", fil: "Limitasyon sa frame rate",
+  he: "הגבלת קצב פריימים",
+};
+
 const russian = { ...desktopRussian, ...inventoryRussian };
 const requiredDesktopKeys = new Set([
   ...Object.keys(russian).filter((key) => !localizedInWeb.has(key) && !Object.hasOwn(shortcutTemplates, key)),
@@ -384,7 +395,7 @@ const output = [
 for (const [index, { code }] of LANGUAGE_OPTIONS.entries()) {
   if (code === "en") continue;
   const desktop = desktopTranslations(code);
-  const translations = { ...shared(code, desktop), ...desktop };
+  const translations = { ...shared(code, desktop), ...desktop, "Frame rate limit": frameLimits[code] };
   if (code !== "ru") {
     Object.assign(translations, shortcuts(desktop, code));
   }

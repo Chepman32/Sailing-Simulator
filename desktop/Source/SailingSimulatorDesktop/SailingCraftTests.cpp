@@ -124,8 +124,9 @@ bool FSailingCraftInWorld::RunTest(const FString&)
     };
     TestFalse(TEXT("Craft test is away from the harbour"),Player->AtHarbour(*Yacht));
     for (const auto Item : {EItem::SeaGlass,EItem::Nacre,EItem::Wire})
-        if (!TestTrue(TEXT("Seed real cargo"),Wallet.Add(Item))) return false;
+        if (!TestTrue(TEXT("Seed materials for two crafts"),Wallet.Add(Item) && Wallet.Add(Item))) return false;
     Tap(EKeys::Tab);
+    TestFalse(TEXT("The first inventory visit opens the hold"),Player->InCatalogue());
     Tap(EKeys::Two);
     const int32 GridColumns=Player->InventoryColumns();
     const int32 Target=int32(EItem::Pendant)-GearCount;
@@ -136,7 +137,23 @@ bool FSailingCraftInWorld::RunTest(const FString&)
     for (int32 I=0; I<Target%GridColumns; ++I) Tap(EKeys::Right);
     if (!TestTrue(TEXT("Select the necklace recipe in the normal inventory"),Player->SelectedGear()==EItem::Pendant)) return false;
     Tap(EKeys::C);
-    TestTrue(TEXT("Use the real inventory shortcut to make a pendant"),Wallet.Find(EItem::Pendant)!=INDEX_NONE);
+    const int32 PendantSlot=Wallet.Find(EItem::Pendant);
+    if (!TestTrue(TEXT("C crafts the first pendant"),PendantSlot!=INDEX_NONE)) return false;
+    Tap(EKeys::Tab);
+    Tap(EKeys::Tab);
+    TestTrue(TEXT("Tab reopens the selected recipe"),Player->InCatalogue() && Player->SelectedGear()==EItem::Pendant);
+    Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::C,IE_Repeat,1.f));
+    Tap(EKeys::Escape);
+    TestEqual(TEXT("Reopening, a held key and cancelling spend no materials"),Wallet.Slot(PendantSlot).Count,1);
+    Tap(EKeys::Tab);
+    Tap(EKeys::C);
+    TestEqual(TEXT("Tab then C makes the second pendant"),Wallet.Slot(PendantSlot).Count,2);
+    Tap(EKeys::C);
+    TestEqual(TEXT("Empty ingredients cannot craft a third pendant"),Wallet.Slot(PendantSlot).Count,2);
+    Tap(EKeys::One);
+    Tap(EKeys::Tab);
+    Tap(EKeys::Tab);
+    TestFalse(TEXT("Selecting the hold is also remembered"),Player->InCatalogue());
     TestEqual(TEXT("No discovery bonus or purchase debit"),Wallet.Balance(),Balance);
     TestTrue(TEXT("Crafted artifacts do not count as discoveries"),Journal==Yacht->Meridian()->PhoneRows(1,Wallet));
     Tap(EKeys::Escape);

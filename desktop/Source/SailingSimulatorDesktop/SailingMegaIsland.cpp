@@ -263,6 +263,7 @@ void ASailingMegaIsland::Build()
     const auto Cays=Sailing::Islands::Cays();
     for (int32 I=0; I<Cays.Num(); ++I) BuildIsland(Cays[I],I);
     BuildIslandBoatLines();
+    SpaceOriginalPalms();
     for (const auto& Entry : Batches) Entry.Value->BuildTreeIfOutdated(false,true);
 }
 
