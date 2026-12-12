@@ -19,6 +19,25 @@ struct FMooring
     void Apply(const FRigidState& Boat, FLoads& Loads) const;
 };
 
+struct FMooringPose
+{
+    FVector2D PositionM = FVector2D::ZeroVector;
+    double HeadingRad = 0.;
+    FVector2D Bow() const { return {FMath::Cos(HeadingRad), FMath::Sin(HeadingRad)}; }
+};
+
+struct FMooringDrive
+{
+    FMooringPose Target;
+    double MaxSpeedMps = 0.;
+    double Weight = 0.;
+    void Apply(const FRigidState& Boat, FLoads& Loads) const;
+};
+
+FMooringPose MooringStoppingPose(FMooringPose Pose, FVector2D VelocityMps, double YawRate);
+bool MooringAtRest(FVector2D VelocityMps, double YawRate);
+bool MooringReached(FMooringPose Pose, FMooringPose Target);
+
 namespace Meridian
 {
     inline constexpr double BerthSetbackM=3.85;
@@ -35,6 +54,6 @@ namespace Meridian
     inline constexpr double VisitorPierWidthM=7.0;
     inline constexpr double VisitorDeckM=.62;
     FVector2D BerthCenter(int32 Index);
-    bool CanMoor(FVector2D Position, FVector2D Heading, FVector2D Velocity, int32 Berth);
+    inline constexpr double MooringReachM = 30.;
 }
 }

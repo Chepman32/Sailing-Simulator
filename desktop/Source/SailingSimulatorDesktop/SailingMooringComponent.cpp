@@ -2,7 +2,7 @@
 
 #include "SailingIslandCoast.h"
 #include "SailingArchipelago.h"
-#include "SailingPhysics.h"
+#include "SailingShoreGuard.h"
 
 namespace Sailing
 {
@@ -44,19 +44,53 @@ void FMooring::Apply(const FRigidState& Boat, FLoads& Loads) const
         Loads.ForceN.Y-=Strength*FMath::Clamp(Fender*18000.+Boat.VelocityMps.Y*8000.,0.,20000.);
 }
 
+FMooringPose MooringStoppingPose(FMooringPose Pose, FVector2D VelocityMps, double YawRate)
+{
+    // Reserve room for control latency and use a lower brake rate than the drive can supply.
+    Pose.PositionM += VelocityMps * (.25 + VelocityMps.Size() / (2. * 1.25));
+    Pose.HeadingRad = FMath::UnwindRadians(Pose.HeadingRad + .55 * YawRate);
+    return Pose;
+}
+
+bool MooringAtRest(FVector2D VelocityMps, double YawRate)
+{
+    return VelocityMps.SizeSquared() <= FMath::Square(.24) && FMath::Abs(YawRate) <= .095;
+}
+
+bool MooringReached(FMooringPose Pose, FMooringPose Target)
+{
+    return FVector2D::DistSquared(Pose.PositionM, Target.PositionM) <= FMath::Square(.26) &&
+        FMath::Abs(FMath::UnwindRadians(Pose.HeadingRad - Target.HeadingRad)) <= FMath::DegreesToRadians(3.5);
+}
+
+void FMooringDrive::Apply(const FRigidState& Boat, FLoads& Loads) const
+{
+    if (Weight <= 0.) return;
+
+    const FVector2D Bow(Boat.Rotation.GetForwardVector().GetSafeNormal2D());
+    const FVector2D Offset = Target.PositionM - FVector2D(Boat.OriginM);
+    FVector2D DesiredSpeed = (Offset * 1.08).GetClampedToMaxSize(MaxSpeedMps);
+    // Allow small sideways corrections during docking and favour motion along the hull.
+    const double Sway = FMath::Abs(FVector2D::CrossProduct(Bow, DesiredSpeed));
+    DesiredSpeed *= .60 / FMath::Max(.60, Sway);
+    const double AccelerationLimit = MaxSpeedMps > 0. ? 1.10 : 1.65;
+    const FVector2D Demand = ((DesiredSpeed - FVector2D(Boat.VelocityMps)) * 2.65).GetClampedToMaxSize(AccelerationLimit);
+    const FVector2D Assist = (Demand * MassKg - FVector2D(Loads.ForceN)).GetClampedToMaxSize(1.8 * MassKg);
+    Loads.ForceN += FVector(Assist * Weight, 0.);
+
+    const double Error = FMath::UnwindRadians(Target.HeadingRad - FMath::Atan2(Bow.Y, Bow.X));
+    const double DesiredYawRate = MaxSpeedMps > 0. ? FMath::Clamp(Error * 1.6, -.42, .42) : 0.;
+    constexpr double YawInertia = MassKg * (4. * (HullHalfLengthM * HullHalfLengthM + HullHalfBeamM * HullHalfBeamM)) / 12.;
+    const double YawDemand = FMath::Clamp((DesiredYawRate - Boat.AngularVelocityRad.Z) * 2.75, -.59, .59);
+    Loads.TorqueNm.Z += Weight * FMath::Clamp(YawDemand * YawInertia - Loads.TorqueNm.Z, -.68 * YawInertia, .68 * YawInertia);
+}
+
 namespace Meridian
 {
 FVector2D BerthCenter(int32 Index)
 {
     const auto& Cay=Islands::Cays()[Index];
     return OriginM+Cay.Pier()-FVector2D(0.,Islands::PierHalfWidth+3.42);
-}
-
-bool CanMoor(FVector2D Position, FVector2D Heading, FVector2D Velocity, int32 Berth)
-{
-    const FVector2D Offset=Position-BerthCenter(Berth);
-    return FMath::Abs(Offset.X)<=3. && Offset.Y>=-.38 && Offset.Y<=.40 &&
-        FMath::Abs(Heading.X)>=.9659258 && Velocity.SizeSquared()<=FMath::Square(.65) && FMath::Abs(Velocity.Y)<=.35;
 }
 }
 }

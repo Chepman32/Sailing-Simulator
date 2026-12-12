@@ -17,33 +17,27 @@ namespace
 {
 int32 ClosestBerth(const ASailingYachtPawn& Yacht)
 {
-    const FVector2D P=LocalXY(Yacht.GetActorLocation());
-    const auto Cays=Sailing::Islands::Cays();
-    for (int32 I=0; I<Cays.Num(); ++I)
+    const FVector2D Here = FVector2D(Yacht.GetActorLocation()) * .01;
+    const auto Cays = Sailing::Islands::Cays();
+    int32 Closest = INDEX_NONE;
+    double Best = FMath::Square(MooringReachM);
+    for (int32 I = 0; I < Cays.Num(); ++I)
     {
-        const FVector2D Offset=P-Cays[I].Pier();
-        if (Cays[I].HasPier() && FMath::Abs(Offset.X)<14. && Offset.Y<1. && Offset.Y>-22.) return I;
+        if (!Cays[I].HasPier()) continue;
+        const double Distance = FVector2D::DistSquared(Here, BerthCenter(I));
+        if (Distance < Best)
+        {
+            Closest = I;
+            Best = Distance;
+        }
     }
-    return INDEX_NONE;
-}
-
-bool BerthReady(const ASailingYachtPawn& Yacht, int32 Berth)
-{
-    const FVector Bottom=Yacht.GetActorLocation();
-    if (!CanMoor(FVector2D(Bottom)*.01,FVector2D(Yacht.GetActorForwardVector().GetSafeNormal2D()),
-        FVector2D(Yacht.GetVelocity())*.01,Berth)) return false;
-    const FVector2D Position=BerthCenter(Berth);
-    if (SampleCoast(Position).GroundM>-3.) return false;
-    FCollisionQueryParams Query(SCENE_QUERY_STAT(MeridianBerth),true,&Yacht);
-    const FCollisionShape Hull=FCollisionShape::MakeBox(FVector(580.,270.,86.));
-    return !Yacht.GetWorld()->OverlapBlockingTestByChannel(FVector(Position*100.,Bottom.Z),
-        FQuat::Identity,ECC_PhysicsBody,Hull,Query);
+    return Closest;
 }
 
 bool GangwayEndpoints(const ASailingYachtPawn& Yacht, FVector& Deck, FVector& Pier)
 {
     const auto& Lines=Yacht.ReadHelm().Mooring;
-    if (!Lines.Active() || Lines.Strength<.8 || Lines.bReleasing) return false;
+    if (Yacht.MooringInProgress() || !Lines.Active() || Lines.Strength<.8 || Lines.bReleasing) return false;
     Deck=FVector(-428.,Lines.Bow.X>0. ? 241. : -241.,118.);
     Deck.Z=Yacht.DeckFloor(Deck,136.);
     const FVector WorldDeck=Yacht.GetActorTransform().TransformPosition(Deck);
@@ -71,6 +65,7 @@ TOptional<FVector> WalkingTarget(const ASailingYachtPawn& Yacht, FVector Point)
 
 FString ASailingMegaIsland::HelmPrompt(const ASailingYachtPawn& Yacht) const
 {
+    if (Yacht.MooringInProgress()) return TEXT("Securing the lines…");
     const auto& State=Yacht.ReadHelm().Mooring;
     if (State.Active())
     {
@@ -83,44 +78,49 @@ FString ASailingMegaIsland::HelmPrompt(const ASailingYachtPawn& Yacht) const
         return TEXT("E   Log the delivery");
     if (const auto Target=EventLocation(); Target && Economy->State.EventIndex%3==0 && FVector2D::DistSquared(*Target,Here)<FMath::Square(20.))
         return TEXT("E   Recover floating cargo");
-    const int32 Berth=ClosestBerth(Yacht);
-    if (Berth==INDEX_NONE)
+    const int32 Berth = ClosestBerth(Yacht);
+    if (Berth != INDEX_NONE && Yacht.CanOfferMooring(Berth))
     {
-        for (const auto& Ladder : PierLadders)
-            if (FVector::DistSquared2D(Ladder->GetComponentLocation(),Yacht.GetActorLocation())<FMath::Square(2450.))
-                return TEXT("T   Enter the water   ·   E at a pier ladder");
-        return {};
+        namespace Loc = Sailing::Localization;
+        FString Moor = Loc::Format(TEXT("E   Moor at {0}"), {Loc::String(Sailing::Islands::Cays()[Berth].Name)});
+        Moor.RemoveFromStart(TEXT("E   "));
+        return Loc::String(TEXT("E   Step ashore")) + TEXT(" · ") + Moor;
     }
-    if (BerthReady(Yacht,Berth)) return Sailing::Localization::Format(TEXT("E   Moor at {0}"),{Sailing::Localization::String(Sailing::Islands::Cays()[Berth].Name)});
-    return TEXT("Moor parallel below 1.3 kn   ·   T to swim to a pier ladder");
+    for (const auto& Ladder : PierLadders)
+        if (FVector::DistSquared2D(Ladder->GetComponentLocation(), Yacht.GetActorLocation()) < FMath::Square(2450.))
+            return TEXT("T   Enter the water   ·   E at a pier ladder");
+    return {};
 }
 
 bool ASailingMegaIsland::HelmAction(ASailingYachtPawn& Yacht, USailingWallet& Wallet, FString& Notice)
 {
-    const auto& State=Yacht.ReadHelm().Mooring;
+    if (Yacht.MooringInProgress()) return true;
+    const auto& State = Yacht.ReadHelm().Mooring;
     if (State.Active())
     {
-        if (!State.bReleasing && State.Strength>=.98) { Yacht.ReleaseMooring();Audio->Event(TEXT("Veh_CastOff"),Yacht.GetActorLocation(),.4f); }
-        return true;
-    }
-    const int32 Berth=ClosestBerth(Yacht);
-    if (Berth!=INDEX_NONE)
-    {
-        if (BerthReady(Yacht,Berth))
+        if (!State.bReleasing && State.Strength >= .98)
         {
-            Yacht.SecureMooring(Berth);
-            Audio->Event(TEXT("Veh_MoorLine"),Yacht.GetActorLocation(),.45f);
-            Notice=TEXT("Lines secured. T steps onto the deck.");
+            Yacht.ReleaseMooring();
+            Audio->Event(TEXT("Veh_CastOff"), Yacht.GetActorLocation(), .4f);
         }
-        else Notice=TEXT("Ease alongside the marked berth at walking speed");
         return true;
     }
-    const FVector2D P=FVector2D(Yacht.GetActorLocation())*.01;
-    if (const auto Target=ContractLocation(); Target && FVector2D::DistSquared(*Target,P)<FMath::Square(30.))
-    { Notice=ServiceAction(EMeridianService::Port,4,Yacht,Wallet); return true; }
-    if (const auto Target=EventLocation(); Target && Economy->State.EventIndex%3==0 && FVector2D::DistSquared(*Target,P)<FMath::Square(20.))
-    { Notice=ServiceAction(EMeridianService::Lounge,9,Yacht,Wallet); return true; }
-    return false;
+    const FVector2D P = FVector2D(Yacht.GetActorLocation()) * .01;
+    if (const auto Target = ContractLocation(); Target && FVector2D::DistSquared(*Target, P) < FMath::Square(30.))
+    {
+        Notice = ServiceAction(EMeridianService::Port, 4, Yacht, Wallet);
+        return true;
+    }
+    if (const auto Target = EventLocation(); Target && Economy->State.EventIndex % 3 == 0 &&
+        FVector2D::DistSquared(*Target, P) < FMath::Square(20.))
+    {
+        Notice = ServiceAction(EMeridianService::Lounge, 9, Yacht, Wallet);
+        return true;
+    }
+    const int32 Berth = ClosestBerth(Yacht);
+    if (Berth == INDEX_NONE) return false;
+    if (!Yacht.BeginMooring(Berth)) Notice = TEXT("No safe arrival nearby");
+    return true;
 }
 
 TOptional<int32> ASailingMegaIsland::NearbyPoint(const USailingExplorer& Explorer) const
@@ -138,7 +138,13 @@ TOptional<int32> ASailingMegaIsland::NearbyPoint(const USailingExplorer& Explore
         // Aim at the usable face of a door, including near the sides of the opening.
         if (Point.Kind==EUse::Door)
         {
-            Target.X=FMath::Clamp(Eye.X,Target.X-88.,Target.X+88.);
+            const auto& Door=Doors[Point.Door];
+            if (Door.HingeYaw.IsSet())
+            {
+                const FVector Across=GetActorTransform().TransformVectorNoScale(FRotator(0.,*Door.HingeYaw,0.).Vector());
+                Target+=Across*FMath::Clamp(FVector::DotProduct(Eye-Target,Across),-39.,39.);
+            }
+            else Target.X=FMath::Clamp(Eye.X,Target.X-88.,Target.X+88.);
             Target.Z=FMath::Clamp(Eye.Z,Target.Z-110.,Target.Z+110.);
         }
         const FVector To=Target-Eye;
@@ -171,9 +177,79 @@ int32 ASailingMegaIsland::NearbyResident(const USailingExplorer& Explorer) const
     return Nearest;
 }
 
+TOptional<ASailingMegaIsland::EGlassLiftPanel> ASailingMegaIsland::AimedGlassLiftPanel(const USailingExplorer& Explorer) const
+{
+    const auto* Cabin=GlassLift.Cabin.Get();
+    if (!Cabin || Explorer.Mode()!=ESkipperMode::Shore) return {};
+    const FVector Eye=Explorer.GetComponentLocation();
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(GlassLiftPanel),true,Explorer.GetOwner());
+    const auto AimsAt=[&](FVector Point)
+    {
+        const FVector To=Point-Eye;
+        return To.SizeSquared()<FMath::Square(220.) && FVector::DotProduct(Explorer.GetForwardVector(),To.GetSafeNormal())>.55 &&
+            !GetWorld()->LineTraceTestByChannel(Eye,Point,ECC_Visibility,Query);
+    };
+    if (InsideGlassLift(Explorer))
+        return AimsAt(Cabin->GetComponentTransform().TransformPositionNoScale(GlassLift.CabinButton))
+            ? TOptional<EGlassLiftPanel>(EGlassLiftPanel::Cabin) : TOptional<EGlassLiftPanel>{};
+    for (int32 Stop=0; Stop<2; ++Stop)
+        if (AimsAt(GlassLift.CallButtons[Stop])) return EGlassLiftPanel(Stop);
+    return {};
+}
+
+FString ASailingMegaIsland::GlassLiftPrompt(EGlassLiftPanel Panel) const
+{
+    using EPhase=FGlassLift::EPhase;
+    const auto& Lift=GlassLift;
+    if (Panel==EGlassLiftPanel::Cabin)
+    {
+        if (Lift.Phase!=EPhase::Open) return TEXT("Lift in service");
+        return Lift.Stop==0 ? TEXT("E   Lift to roof") : TEXT("E   Lift to plinth");
+    }
+    const int32 Stop=int32(Panel);
+    if (Stop==Lift.Stop && Lift.Phase==EPhase::Open) return TEXT("Lift here · Step inside");
+    if (Stop==Lift.PendingCall || (Stop==Lift.Destination && Lift.Phase!=EPhase::Open))
+        return TEXT("Lift called");
+    return TEXT("E   Call service lift");
+}
+
+void ASailingMegaIsland::UseGlassLift(EGlassLiftPanel Panel,const USailingExplorer& Explorer,FString& Notice)
+{
+    using EPhase=FGlassLift::EPhase;
+    auto& Lift=GlassLift;
+    if (Panel==EGlassLiftPanel::Cabin)
+    {
+        if (Lift.Phase!=EPhase::Open) return;
+        const auto* Floor=Lift.Floor.Get();
+        if (!Floor || !Explorer.StandingOn(*Floor) || GlassLiftThresholdOccupied(Explorer))
+        {
+            Notice=TEXT("Step fully inside the lift");
+            return;
+        }
+        Lift.Destination=1-Lift.Stop;
+        if (Lift.PendingCall==Lift.Destination) Lift.PendingCall=INDEX_NONE;
+        Lift.bPassengerTrip=true;
+        Lift.Phase=EPhase::Closing;
+        return;
+    }
+    const int32 Stop=int32(Panel);
+    if (Stop==Lift.Stop && Lift.Phase!=EPhase::Travelling)
+    {
+        if (Lift.Phase==EPhase::Closing)
+        {
+            if (!Lift.bPassengerTrip && Lift.PendingCall==INDEX_NONE) Lift.PendingCall=Lift.Destination;
+            Lift.Phase=EPhase::Opening;
+        }
+        return;
+    }
+    if (Stop!=Lift.Destination || Lift.Phase==EPhase::Open) Lift.PendingCall=Stop;
+    Notice=TEXT("Lift called");
+}
+
 FString ASailingMegaIsland::ExplorerPrompt(const ASailingYachtPawn& Yacht) const
 {
     if (NearbyPierLadder(Yacht.Explorer())) return TEXT("E   Climb the pier ladder");
+    if (const auto Panel=AimedGlassLiftPanel(Yacht.Explorer())) return GlassLiftPrompt(*Panel);
     if (NearFlightDeck(Yacht.Explorer())) return TEXT("E   Launch survey drone");
     if (Surveying()) return CanSurveyHere() ? TEXT("E   Record survey") : TEXT("E   Recall survey craft");
     if (const auto Prompt=CranePrompt(Yacht); !Prompt.IsEmpty()) return Prompt;
@@ -198,7 +274,20 @@ FString ASailingMegaIsland::ExplorerPrompt(const ASailingYachtPawn& Yacht) const
         case EUse::Lift: return TEXT("E   Take the lift");
         }
     }
-    return NearbyResident(Explorer)!=INDEX_NONE ? TEXT("E   Talk") : FString();
+    if (NearbyResident(Explorer)!=INDEX_NONE) return TEXT("E   Talk");
+    if (Explorer.Mode()==ESkipperMode::Shore &&
+        FVector::DistSquared(Explorer.ShoreFooting(), Yacht.MooringLanding()) < FMath::Square(800.))
+    {
+        if (Yacht.MooringInterrupted())
+        {
+            if (Yacht.MooringInProgress()) return TEXT("No safe arrival nearby");
+            FString Helm = Sailing::Localization::String(TEXT("E   Take the helm"));
+            Helm.RemoveFromStart(TEXT("E   "));
+            return TEXT("T   ") + Helm;
+        }
+        if (Yacht.MooringInProgress()) return TEXT("Securing the lines…");
+    }
+    return {};
 }
 
 bool ASailingMegaIsland::ExplorerAction(ASailingYachtPawn& Yacht, USailingWallet& Wallet, FString& Notice)
@@ -208,6 +297,11 @@ bool ASailingMegaIsland::ExplorerAction(ASailingYachtPawn& Yacht, USailingWallet
     if (auto* Ladder=NearbyPierLadder(Explorer))
     {
         if (!Explorer.StartPierClimb(Yacht,*Ladder)) Notice=TEXT("The landing is obstructed");
+        return true;
+    }
+    if (const auto Panel=AimedGlassLiftPanel(Explorer))
+    {
+        UseGlassLift(*Panel,Explorer,Notice);
         return true;
     }
     if (NearFlightDeck(Explorer))
@@ -261,7 +355,27 @@ bool ASailingMegaIsland::ExplorerAction(ASailingYachtPawn& Yacht, USailingWallet
         const auto& Point=Points[*I];
         switch (Point.Kind)
         {
-        case EUse::Door: Doors[Point.Door].bOpening=!Doors[Point.Door].bOpening; return true;
+        case EUse::Door:
+        {
+            auto& Door=Doors[Point.Door];
+            if (auto* Leaf=Door.Mesh.Get(); Leaf && Door.HingeYaw.IsSet())
+            {
+                // Wait until the skipper is clear of the hinge sweep before moving a solid leaf.
+                if (FVector::DistSquared2D(Explorer.ShoreFooting(),Leaf->GetComponentLocation())<FMath::Square(112.))
+                {
+                    Notice=TEXT("Step back from the door");
+                    return true;
+                }
+                Door.bOpening=!Door.bOpening;
+                Door.bSoundOpening=Door.bOpening;
+                Door.Open=Door.bOpening ? 1.f : 0.f;
+                Leaf->SetRelativeRotation(FRotator(0.,*Door.HingeYaw+(Door.bOpening ? 90. : 0.),0.));
+                Audio->Event(Door.bOpening ? TEXT("Door_Wood_Open") : TEXT("Door_Wood_Close"),Leaf->GetComponentLocation(),.36f);
+                return true;
+            }
+            Door.bOpening=!Door.bOpening;
+            return true;
+        }
         case EUse::Lift:
             if (const auto Target=WalkingTarget(Yacht,Point.Destination))
             {

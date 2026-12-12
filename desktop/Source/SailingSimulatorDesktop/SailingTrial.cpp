@@ -2,6 +2,8 @@
 #include "SailingBodyCollision.h"
 #include "SailingIslandCoast.h"
 #include "SailingMegaIsland.h"
+#include "SailingMeridianAudio.h"
+#include "SailingArchipelago.h"
 #include "SailingMarineTraffic.h"
 #include "SailingCrabs.h"
 #include "SailingFinds.h"
@@ -38,6 +40,14 @@
 namespace
 {
 constexpr double CmPerM = 100.0;
+constexpr double MooringProbeInterval = .15;
+constexpr double MooringStagingDistanceM = 4.2;
+
+double NearerBow(double Course, double Heading)
+{
+    return FMath::Abs(FMath::UnwindRadians(Course - Heading)) <= UE_DOUBLE_HALF_PI ?
+        FMath::UnwindRadians(Course) : FMath::UnwindRadians(Course + UE_DOUBLE_PI);
+}
 constexpr int32 SeaCells = 112;
 constexpr double CellM = 0.36;
 constexpr double SeaRadiusM = SeaCells * CellM * 0.5;
@@ -334,7 +344,7 @@ void ASailingYachtPawn::SetRudder(double Value)
 
 void ASailingYachtPawn::SetEngineRunning(bool bRunning)
 {
-    if (bRunning && Helm.Mooring.Active()) return;
+    if (bRunning && (Helm.Mooring.Active() || MooringInProgress())) return;
     if (bRunning && !Helm.bEngineOn && FMath::Abs(Helm.Throttle) <= 0.08)
     {
         SetThrottle(0.12);
@@ -344,7 +354,7 @@ void ASailingYachtPawn::SetEngineRunning(bool bRunning)
 
 void ASailingYachtPawn::DriveHelm(float DeltaSeconds, int32 Steering, int32 Throttle, int32 Ease)
 {
-    if (Helm.Mooring.Active()) return;
+    if (Helm.Mooring.Active() || MooringInProgress()) return;
     constexpr double RudderRate = 6.5;
     constexpr double RudderCenteringRate = 8.0;
     if (Steering != 0)
@@ -479,9 +489,36 @@ bool ASailingYachtPawn::TravelTo(FVector ApprovedSpot)
     return true;
 }
 
+void ASailingYachtPawn::PrepareToLeaveHelm()
+{
+    bCinematic = false;
+    SetRudder(0);
+    SetEngineRunning(false);
+    SetThrottle(0);
+    Helm.AnchorM = FVector2D(GetActorLocation()) * .01;
+    Catamaran->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Catamaran->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+    Catamaran->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+    Catamaran->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+}
+
+void ASailingYachtPawn::UpdateExplorerView()
+{
+    Helm.bHoveTo = SkipperView->Away();
+    if (!Helm.bHoveTo) Catamaran->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    SkipperModel->SetVisibility(!Helm.bHoveTo);
+    ActivateView();
+}
+
 void ASailingYachtPawn::ToggleExplorer()
 {
-    if (SkipperView->Incapacitated()) return;
+    if (SkipperView->Incapacitated() || MooringInProgress()) return;
+    if (MooringInterrupted())
+    {
+        Berthing = EBerthing::Idle;
+        MooringDrive = {};
+        ProbeMooringAgainAt = 0.;
+    }
     if (SkipperView->Away())
     {
         if (City) { City->RecallSurvey(*this); City->StopDriving(); }
@@ -489,38 +526,263 @@ void ASailingYachtPawn::ToggleExplorer()
     }
     else
     {
-        bCinematic = false;
-        SetRudder(0);
-        SetEngineRunning(false);
-        SetThrottle(0);
-        Helm.AnchorM = FVector2D(GetActorLocation()) * .01;
-        Catamaran->SetCollisionResponseToAllChannels(ECR_Ignore);
-        Catamaran->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
-        Catamaran->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
-        Catamaran->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+        PrepareToLeaveHelm();
         if (Helm.Mooring.Active() && !Helm.Mooring.bReleasing) SkipperView->BoardAtHelm(*this);
         else SkipperView->Leave(*this);
     }
-    Helm.bHoveTo = SkipperView->Away();
-    if (!Helm.bHoveTo) Catamaran->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    SkipperModel->SetVisibility(!Helm.bHoveTo);
-    ActivateView();
+    UpdateExplorerView();
 }
 
-void ASailingYachtPawn::SecureMooring(int32 Berth)
+bool ASailingYachtPawn::MooringInProgress() const
 {
-    if (Helm.Mooring.Active()) return;
-    SetEngineRunning(false);
-    SetThrottle(0);
-    SetRudder(0);
-    Helm.Mooring.Berth=Berth;
-    Helm.Mooring.CenterM=Sailing::Meridian::BerthCenter(Berth);
-    Helm.Mooring.Bow=FVector2D(GetActorForwardVector().X>=0. ? 1. : -1.,0.);
+    return Berthing != EBerthing::Idle && (Berthing != EBerthing::Stopped ||
+        !Sailing::MooringAtRest(FVector2D(GetVelocity()) * .01, Hull->GetPhysicsAngularVelocityInRadians().Z));
+}
+
+bool ASailingYachtPawn::MooringInterrupted() const
+{
+    return Berthing == EBerthing::Stopping || Berthing == EBerthing::Stopped;
+}
+
+Sailing::FMooringPose ASailingYachtPawn::MooringPose() const
+{
+    return {FVector2D(GetActorLocation()) * .01, FMath::DegreesToRadians(GetActorRotation().Yaw)};
+}
+
+bool ASailingYachtPawn::MooringLegClear(Sailing::FMooringPose From, Sailing::FMooringPose To) const
+{
+    const double Turn = FMath::UnwindRadians(To.HeadingRad - From.HeadingRad);
+    const double Distance = FVector2D::Distance(From.PositionM, To.PositionM);
+    const int32 Segments = FMath::Max(1, FMath::CeilToInt(FMath::Max(Distance / 3., FMath::Abs(Turn) / FMath::DegreesToRadians(9.))));
+    if (Segments > 40) return false;
+
+    const auto DepthClear = [&](Sailing::FMooringPose Pose)
+    {
+        return Sailing::Meridian::SampleCoast(Pose.PositionM).GroundM <= -2. &&
+            (!ShoreMap || ShoreMap->AtHull(Pose.PositionM, Pose.Bow()).ClearanceM >= .85);
+    };
+    if (!DepthClear(From)) return false;
+
+    const FVector Body = Hull->GetScaledBoxExtent();
+    const FQuat Tilt = FQuat(FVector::UpVector, -FMath::DegreesToRadians(GetActorRotation().Yaw)) * GetActorQuat();
+    const FVector Tilted = Tilt.GetAxisX().GetAbs() * Body.X + Tilt.GetAxisY().GetAbs() * Body.Y + Tilt.GetAxisZ().GetAbs() * Body.Z;
+    const FVector Extent = Body.ComponentMax(Tilted);
+    const double TiltRoom = 10., TurnRoom = FVector2D(Extent).Size() * FMath::Abs(Turn) / (2. * Segments);
+    const double Z = GetActorLocation().Z;
+    const double Low = FMath::Min(-110., Z - Extent.Z - 25.), High = FMath::Max(110., Z + Extent.Z + 25.);
+    const FVector BoxExtent(Extent.X + TiltRoom + TurnRoom, Extent.Y + TiltRoom + TurnRoom, (High - Low) * .5);
+    const FCollisionShape Shape = FCollisionShape::MakeBox(BoxExtent);
+    const double CentreZ = (High + Low) * .5;
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(SailingMooringRoute), false, this);
+    FVector Start(From.PositionM * CmPerM, CentreZ);
+    for (int32 I = 1; I <= Segments; ++I)
+    {
+        const double Fraction = double(I) / Segments;
+        const Sailing::FMooringPose End{FMath::Lerp(From.PositionM, To.PositionM, Fraction), From.HeadingRad + Turn * Fraction};
+        if (!DepthClear(End)) return false;
+        const FVector Next(End.PositionM * CmPerM, CentreZ);
+        // Padding covers the swept corners between orientation samples. The pawn
+        // query also sees harbour craft whose hulls are intentionally query-only.
+        const FQuat Heading(FVector::UpVector, End.HeadingRad - Turn / (2. * Segments));
+        for (ECollisionChannel Channel : {ECC_PhysicsBody, ECC_Pawn})
+        {
+            if (GetWorld()->OverlapBlockingTestByChannel(Start, Heading, Channel, Shape, Query) ||
+                (!Start.Equals(Next, .01) && GetWorld()->SweepTestByChannel(Start, Next, Heading, Channel, Shape, Query))) return false;
+        }
+        Start = Next;
+    }
+    return true;
+}
+
+bool ASailingYachtPawn::FindMooringRoute(Sailing::FMooringPose From, Sailing::FMooringPose To, FMooringRoute& Result) const
+{
+    if (FMath::Abs(To.PositionM.Y - From.PositionM.Y) <= MooringStagingDistanceM + .4)
+    {
+        const Sailing::FMooringPose Aligned{From.PositionM, To.HeadingRad};
+        if (MooringLegClear(From, Aligned) && MooringLegClear(Aligned, To))
+        {
+            Result = {Aligned, To};
+            return true;
+        }
+    }
+
+    const FVector2D Outer = To.PositionM - FVector2D(0., MooringStagingDistanceM);
+    const FVector2D Offset = Outer - From.PositionM;
+    const double Course = Offset.SizeSquared() > FMath::Square(.25) ?
+        NearerBow(FMath::Atan2(Offset.Y, Offset.X), From.HeadingRad) : From.HeadingRad;
+    const Sailing::FMooringPose Turn{From.PositionM, Course}, Outbound{Outer, Course}, Alongside{Outer, To.HeadingRad};
+    if (!MooringLegClear(From, Turn) || !MooringLegClear(Turn, Outbound) ||
+        !MooringLegClear(Outbound, Alongside) || !MooringLegClear(Alongside, To)) return false;
+    Result = {Turn, Outbound, Alongside, To};
+    return true;
+}
+
+TOptional<FVector> ASailingYachtPawn::PlanMooring(int32 Berth, Sailing::FMooringPose& Target) const
+{
+    using namespace Sailing;
+    const auto Cays = Islands::Cays();
+    if (!Cays.IsValidIndex(Berth) || !Cays[Berth].HasPier()) return {};
+    const FVector2D Centre = Meridian::BerthCenter(Berth);
+    const FMooringPose Here = MooringPose();
+    if (FVector2D::DistSquared(Here.PositionM, Centre) > FMath::Square(Meridian::MooringReachM)) return {};
+    const FMooringPose Stop = MooringStoppingPose(Here, FVector2D(GetVelocity()) * .01, Hull->GetPhysicsAngularVelocityInRadians().Z);
+    if (FVector2D::DistSquared(Stop.PositionM, Centre) > FMath::Square(Meridian::MooringReachM + 6.) ||
+        !MooringLegClear(Here, Stop)) return {};
+
+    const auto& Cay = Cays[Berth];
+    const double Heading = NearerBow(0., Stop.HeadingRad);
+    for (double Yaw : {Heading, FMath::UnwindRadians(Heading + UE_DOUBLE_PI)})
+    {
+        Target = {Centre, Yaw};
+        FMooringRoute Route;
+        if (!FindMooringRoute(Stop, Target, Route)) continue;
+        // Place the skipper by the end of the ordinary aft-cockpit gangway.
+        const FVector2D Foot = Cay.Pier() - FVector2D(4.28 * Target.Bow().X, Islands::PierHalfWidth - .64);
+        for (double OffsetX : {0., -.65, .65})
+            if (const auto Landing = SkipperView->ClearPierFooting(*this,
+                Meridian::At(Foot + FVector2D(OffsetX, 0.), Meridian::VisitorDeckM))) return Landing;
+    }
+    return {};
+}
+
+bool ASailingYachtPawn::CanOfferMooring(int32 Berth) const
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (Berth != ProbedBerth || Now >= ProbeMooringAgainAt)
+    {
+        Sailing::FMooringPose Target;
+        bProbedMooringOffer = PlanMooring(Berth, Target).IsSet();
+        ProbedBerth = Berth;
+        ProbeMooringAgainAt = Now + .25;
+    }
+    return bProbedMooringOffer;
+}
+
+bool ASailingYachtPawn::BeginMooring(int32 Berth)
+{
+    if (Berthing != EBerthing::Idle || Helm.Mooring.Active() || SkipperView->Away() || SkipperView->Incapacitated()) return false;
+    Sailing::FMooringPose Target;
+    const auto Landing = PlanMooring(Berth, Target);
+    if (!Landing) return false;
+
+    PrepareToLeaveHelm();
+    Berthing = EBerthing::Braking;
+    MooringDrive = {};
+    MooringDrive.Weight = 1.;
+    ApproachingBerth = Berth;
+    BerthTarget = Target;
+    BerthLandingCm = *Landing;
+    MooringCheckIn = 0.;
+    bRefloatRequested.store(false);
+    Hull->WakeRigidBody();
+
+    SkipperView->StepOffAtPier(*this, *Landing);
+    UpdateExplorerView();
+    if (auto* Player = GetController<APlayerController>())
+    {
+        Player->FlushPressedKeys();
+        if (Player->GetViewTarget() != this) Player->SetViewTarget(this);
+    }
+    return true;
+}
+
+void ASailingYachtPawn::AdvanceMooring(double Dt)
+{
+    using namespace Sailing;
+    if (Berthing == EBerthing::Idle || Berthing == EBerthing::Stopped) return;
+    const FMooringPose Here = MooringPose();
+    const FVector2D Velocity = FVector2D(GetVelocity()) * .01;
+    const double YawRate = Hull->GetPhysicsAngularVelocityInRadians().Z;
+    const bool bAtRest = MooringAtRest(Velocity, YawRate);
+    const auto StopSafely = [&]()
+    {
+        Berthing = EBerthing::Stopping;
+        Helm.Mooring = {};
+        MooringDrive = {};
+        MooringDrive.Weight = 1.;
+    };
+    if (Berthing == EBerthing::Stopping)
+    {
+        if (bAtRest)
+        {
+            Helm.AnchorM = Here.PositionM;
+            MooringDrive = {Here, .7, 1.};
+            Berthing = EBerthing::Stopped;
+        }
+        return;
+    }
+
+    MooringCheckIn -= Dt;
+    const bool bProbe = MooringCheckIn <= 0.;
+    if (bProbe)
+    {
+        MooringCheckIn = MooringProbeInterval;
+        if (!MooringLegClear(Here, MooringStoppingPose(Here, Velocity, YawRate)) ||
+            !MooringLegClear(BerthTarget, BerthTarget) ||
+            (Berthing != EBerthing::Braking && !MooringLegClear(Here, MooringDrive.Target)))
+        {
+            StopSafely();
+            return;
+        }
+    }
+    if (Berthing == EBerthing::Securing)
+    {
+        MooringDrive.Weight = 1. - Helm.Mooring.Strength;
+        if (Helm.Mooring.Strength >= 1.) Berthing = EBerthing::Idle;
+        return;
+    }
+    if (Berthing == EBerthing::Braking)
+    {
+        if (!bAtRest) return;
+        if (!FindMooringRoute(Here, BerthTarget, MooringRoute))
+        {
+            StopSafely();
+            return;
+        }
+        Berthing = EBerthing::Following;
+        MooringWaypoint = 0;
+        MooringBestError = DBL_MAX;
+        MooringStalledFor = 0.;
+    }
+
+    while (bAtRest && MooringReached(Here, MooringRoute[MooringWaypoint]))
+    {
+        if (++MooringWaypoint == MooringRoute.Num())
+        {
+            Helm.Mooring.Berth = ApproachingBerth;
+            Helm.Mooring.CenterM = BerthTarget.PositionM;
+            Helm.Mooring.Bow = FVector2D(BerthTarget.Bow().X > 0. ? 1. : -1., 0.);
+            MooringDrive = {BerthTarget, .78, 1.};
+            Berthing = EBerthing::Securing;
+            if (City) City->IslandAudio()->Event(TEXT("Veh_MoorLine"), GetActorLocation(), .45f);
+            return;
+        }
+        MooringBestError = DBL_MAX;
+        MooringStalledFor = 0.;
+        // Test the next leg from the boat's actual pose, including berth tolerances.
+        if (!MooringLegClear(Here, MooringRoute[MooringWaypoint]))
+        {
+            StopSafely();
+            return;
+        }
+    }
+
+    const auto Goal = MooringRoute[MooringWaypoint];
+    MooringDrive = {Goal, MooringWaypoint == MooringRoute.Num() - 1 ? .78 : 2.05, 1.};
+    const double Error = FVector2D::Distance(Here.PositionM, Goal.PositionM) +
+        3. * FMath::Abs(FMath::UnwindRadians(Here.HeadingRad - Goal.HeadingRad));
+    if (Error < MooringBestError - .09)
+    {
+        MooringBestError = Error;
+        MooringStalledFor = 0.;
+    }
+    else if ((MooringStalledFor += Dt) > 7.)
+        StopSafely();
 }
 
 void ASailingYachtPawn::ReleaseMooring()
 {
-    if (Helm.Mooring.Active() && !SkipperView->Away()) Helm.Mooring.bReleasing=true;
+    if (!MooringInProgress() && Helm.Mooring.Active() && !SkipperView->Away()) Helm.Mooring.bReleasing = true;
 }
 
 FVector ASailingYachtPawn::WorldFocus() const
@@ -687,10 +949,16 @@ void ASailingYachtPawn::CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutView
 void ASailingYachtPawn::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    if (!Controller) Helm = {};
+    if (!Controller)
+    {
+        Helm = {};
+        Berthing = EBerthing::Idle;
+        MooringDrive = {};
+    }
     Helm.Mooring.Advance(DeltaSeconds);
-    if (bRefloatRequested.exchange(false)) RefloatIfGrounded();
+    if (bRefloatRequested.exchange(false) && Berthing == EBerthing::Idle) RefloatIfGrounded();
     MarineTraffic->Advance(*this,SeaFrame().TimeS);
+    AdvanceMooring(DeltaSeconds);
     Seabed->Advance(CoastalViewLocation());
     ShoreCrabs->Advance(*this,DeltaSeconds);
     CoastalFinds->Update(*this);
@@ -699,6 +967,7 @@ void ASailingYachtPawn::Tick(float DeltaSeconds)
         FScopeLock Lock(&HelmMutex);
         PhysicsTraffic = MarineTraffic->Field();
         PhysicsHelm = Helm;
+        PhysicsMooringDrive = MooringDrive;
         PhysicsImpacts = Impacts;
         if (WakeTrail.Revision != PhysicsWakeTrail.Revision) WakeTrail = PhysicsWakeTrail;
     }
@@ -738,6 +1007,7 @@ void ASailingYachtPawn::AsyncPhysicsTickActor(float DeltaSeconds, float SimTime)
     }
 
     Sailing::FHelm Controls;
+    Sailing::FMooringDrive DockingDrive;
     Sailing::FWaterImpacts ContactWaves;
     Sailing::FTrafficWater TrafficWaves;
     TSharedPtr<const Sailing::FShoreMap,ESPMode::ThreadSafe> Coast;
@@ -748,6 +1018,7 @@ void ASailingYachtPawn::AsyncPhysicsTickActor(float DeltaSeconds, float SimTime)
     {
         FScopeLock Lock(&HelmMutex);
         Controls = PhysicsHelm;
+        DockingDrive = PhysicsMooringDrive;
         ContactWaves = PhysicsImpacts;
         TrafficWaves = PhysicsTraffic;
         Coast = ShoreMap;
@@ -763,8 +1034,10 @@ void ASailingYachtPawn::AsyncPhysicsTickActor(float DeltaSeconds, float SimTime)
         OriginCm / CmPerM, CenterOfMassCm / CmPerM, Rotation, Body->V() / CmPerM, Body->W()
     };
     const float Scale = SeaScale.load(std::memory_order_relaxed);
+    if (DockingDrive.Weight > 0.) Controls.AnchorM = FVector2D(State.OriginM);
     Sailing::FLoads Loads = Sailing::CalculateLoads(State, Controls, SimTime, Scale, bCoralPass, &ContactWaves, &PhysicsWakeTrail, &TrafficWaves);
-    if (Coast && PhysicsShoreGuard.Constrain(*Coast,State,Controls,DeltaSeconds,Loads))
+    DockingDrive.Apply(State, Loads);
+    if (Coast && PhysicsShoreGuard.Constrain(*Coast,State,Controls,DeltaSeconds,Loads) && DockingDrive.Weight <= 0.)
         bRefloatRequested.store(true);
     Body->AddForce(Loads.ForceN * CmPerM);
     Body->AddTorque(Loads.TorqueNm * FMath::Square(CmPerM));

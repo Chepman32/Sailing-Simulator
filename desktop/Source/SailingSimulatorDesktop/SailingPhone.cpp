@@ -17,6 +17,7 @@ struct FOrder
     EItem Item;
     int32 Count;
     int32 Reward;
+    bool HasItems(int32 InHold) const { return InHold>=Count; }
 };
 // Indexes are saved. Append new orders rather than reordering shipped ones.
 constexpr FOrder Orders[]={
@@ -25,6 +26,43 @@ constexpr FOrder Orders[]={
     {TEXT("Ina"),TEXT("Send a piece of nacre"),TEXT("Look for finds among coral and rocks."),EItem::Nacre,1,900}
 };
 enum { PhonePrice=3500, SonarPrice=6000, LaunchPrice=9500 };
+
+struct FPhoneNote
+{
+    const TCHAR* Row;
+    const TCHAR* Detail;
+};
+
+const FPhoneNote* BasePhoneNote(const FSailingPortProgress* Progress,int64 Balance)
+{
+    static constexpr FPhoneNote FirstFind[]={
+        {TEXT("Start the journal · Aim at a beach find and press E"),
+         TEXT("Try the sand above the surf on either side of Skipper Cay pier.")},
+        {TEXT("First find logged · New types earn credits · Choose 2 Collection"),
+         TEXT("Complete collections for bonus credits. Your find stays in the hold.")}
+    };
+    static constexpr FPhoneNote Sonar{
+        TEXT("Sonar available · 3 Store"),
+        TEXT("Sonar adds yellow dive contacts to Q Chart.")
+    };
+    static constexpr FPhoneNote Handset{
+        TEXT("Survey Phone available · 3 Store"),
+        TEXT("The Survey Phone pays for pairs of one recorded coast type and one underwater type.")
+    };
+    static constexpr FPhoneNote MoreFinds{
+        TEXT("Set bonuses help fund upgrades · 2 Collection"),
+        TEXT("Collect different types for set bonuses. Optional upgrades are in 3 Store.")
+    };
+    const bool bHasSonar=Progress && Progress->bSonar;
+    if (!bHasSonar && Balance>=SonarPrice) return &Sonar;
+    if (Balance>=PhonePrice) return &Handset;
+    const uint32 Journal=Progress ? Progress->FieldJournal : 0;
+    if (Progress && Progress->PhoneOrders)
+        return !bHasSonar && Journal!=Sailing::Collection::AllowedMask() ? &MoreFinds : nullptr;
+    if (bHasSonar || (Progress && Progress->bWorkboat)) return nullptr;
+    const int32 Found=FPlatformMath::CountBits(Journal);
+    return Found<UE_ARRAY_COUNT(FirstFind) ? &FirstFind[Found] : nullptr;
+}
 
 int32 CountItem(const USailingWallet& Wallet,EItem Item)
 {
@@ -47,7 +85,7 @@ TArray<FString> ASailingMegaIsland::PhoneRows(int32 Page,const USailingWallet& W
     const FSailingPortProgress* P=Economy ? &Economy->State : nullptr;
     if (Page==2) return {
         P && P->bSurveyPhone ? TEXT("Survey Phone · Owned") : Loc::Format(TEXT("Survey Phone · {0} · unlock paid field reports"),{PhonePrice}),
-        P && P->bSonar ? TEXT("Sonar · Owned · See chart") : TEXT("Fit sonar · 6000"),
+        P && P->bSonar ? Loc::String(TEXT("Sonar · Owned · Q Chart")) : TEXT("Fit sonar · 6000"),
         P && P->bWorkboat ? TEXT("Launch · Owned · Shipwright Cay pier") : TEXT("Buy harbour launch · 9500"),
         FString::Printf(TEXT("Buy full reserve cylinder · %d"),Sailing::Cargo::Get(EItem::FullFlask).Buy)
     };
@@ -69,20 +107,30 @@ TArray<FString> ASailingMegaIsland::PhoneRows(int32 Page,const USailingWallet& W
         }
         return Rows;
     }
+    const uint32 Journal=P ? P->FieldJournal : 0;
+    bool bGuideFirstOrder=!P || P->PhoneOrders==0;
     for (int32 I=0; I<UE_ARRAY_COUNT(Orders); ++I)
     {
         const auto& Order=Orders[I];
         const bool bDone=P && (P->PhoneOrders&(1<<I));
         const int32 Count=CountItem(Wallet,Order.Item);
-        Rows.Add(FString::Printf(TEXT("%s: %s · %d/%d · %s"),
+        FString Label=FString::Printf(TEXT("%s: %s · %d/%d · %s"),
             Order.Sender,Order.Request,FMath::Min(Count,Order.Count),Order.Count,
-            bDone ? TEXT("Sent") : *FString::Printf(TEXT("%d credits"),Order.Reward)));
+            bDone ? TEXT("Sent") : *FString::Printf(TEXT("%d credits"),Order.Reward));
+        if (bGuideFirstOrder && Order.HasItems(Count))
+        {
+            Label+=TEXT(" · ")+Loc::String(TEXT("Ready · Select to send"));
+            bGuideFirstOrder=false;
+        }
+        Rows.Add(MoveTemp(Label));
     }
     const int32 Paid=P ? P->PaidSurveyPairs : 0;
-    const uint32 Journal=P ? P->FieldJournal : 0;
     const int32 Ready=Sailing::Collection::SurveyPairs(Journal)-Paid;
     if (!P || !P->bSurveyPhone)
-        Rows.Add(Loc::Format(TEXT("Survey Phone · 1 coast + 1 underwater type · {0} credits"),{SurveyPairCredit}));
+    {
+        if (const auto* Note=BasePhoneNote(P,Wallet.Balance())) Rows.Add(Loc::String(Note->Row));
+        else Rows.Add(Loc::Format(TEXT("Survey Phone · 1 coast + 1 underwater type · {0} credits"),{SurveyPairCredit}));
+    }
     else if (Ready>0)
         Rows.Add(Loc::Format(TEXT("Send field report · Pairs: {0} · {1} credits"),{Ready,Ready*SurveyPairCredit}));
     else
@@ -117,7 +165,11 @@ FString ASailingMegaIsland::PhoneAction(int32 Page,int32 Index,USailingWallet& W
     };
     if (Page==0 && Index==UE_ARRAY_COUNT(Orders))
     {
-        if (!P.bSurveyPhone) return Loc::String(TEXT("A Survey Phone can send field reports."));
+        if (!P.bSurveyPhone)
+        {
+            if (const auto* Note=BasePhoneNote(&P,Wallet.Balance())) return Loc::String(Note->Detail);
+            return Loc::String(TEXT("A Survey Phone can send field reports."));
+        }
         const int32 Pairs=Sailing::Collection::SurveyPairs(P.FieldJournal);
         const int32 Credit=(Pairs-P.PaidSurveyPairs)*SurveyPairCredit;
         if (Credit<=0) return Loc::String(P.FieldJournal==Sailing::Collection::AllowedMask() ?
@@ -131,7 +183,7 @@ FString ASailingMegaIsland::PhoneAction(int32 Page,int32 Index,USailingWallet& W
         const auto& Order=Orders[Index];
         const int32 Bit=1<<Index;
         if (P.PhoneOrders&Bit) return TEXT("This order has already been paid.");
-        if (CountItem(Wallet,Order.Item)<Order.Count)
+        if (!Order.HasItems(CountItem(Wallet,Order.Item)))
             return P.bSurveyPhone ? Order.Hint : TEXT("Not enough items to send yet.");
         for (int32 Sent=0; Sent<Order.Count; ++Sent)
         {

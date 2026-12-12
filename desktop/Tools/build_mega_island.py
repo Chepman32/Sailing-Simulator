@@ -9,11 +9,13 @@ import sys
 import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import coastal_materials as mat
-import world_surfaces as surfaces
-import meridian_facades
-from meridian_skyline import bay_buildings, towers
-from world_surface_bindings import BUILDING_FINISHES, STREETS
+PILOT_HOUSE_STAGE = os.environ.get("SAILING_PILOT_HOUSE_STAGE")
+if not PILOT_HOUSE_STAGE:
+    import coastal_materials as mat
+    import world_surfaces as surfaces
+    import meridian_facades
+    from meridian_skyline import bay_buildings, towers
+    from world_surface_bindings import BUILDING_FINISHES, STREETS
 
 DESKTOP = Path(__file__).resolve().parents[1]
 WORK = DESKTOP / "Saved/MegaIsland"
@@ -555,7 +557,94 @@ def refresh_building_finishes():
                     surface(f"M_{key}",desc)
 
 
+
+def import_pilot_house(stage):
+    """Import just the three Moon Shell meshes and their source materials."""
+    root = f"{ROOT}/IslandHouses/PilotHouse"
+    finishes = {}
+    for key, desc in json.loads((stage/"materials.json").read_text()).items():
+        name = f"M_PilotHouse_{key}"
+        path = f"{root}/Materials/{name}"
+        if ASSETS.does_asset_exist(path):
+            base = ASSETS.load_asset(path)
+            EDIT.delete_all_material_expressions(base)
+        else:
+            base = TOOLS.create_asset(name,f"{root}/Materials",unreal.Material,unreal.MaterialFactoryNew())
+        if base is None:
+            raise RuntimeError(f"Could not create pilot material {key}")
+        tint = EDIT.create_material_expression(base,unreal.MaterialExpressionConstant3Vector,-480,0)
+        settings(tint,constant=unreal.LinearColor(*desc["tint"],1.))
+        if "color" in desc:
+            file = desc["color"]
+            task = unreal.AssetImportTask()
+            settings(task,filename=str(stage/file),destination_path=f"{root}/Textures",
+                     automated=True,replace_existing=True,save=False)
+            TOOLS.import_asset_tasks([task])
+            image = next(iter(task.get_objects()),None)
+            if image is None:
+                raise RuntimeError(f"Could not import pilot texture {file}")
+            settings(image,srgb=True)
+            save(image)
+            sample = EDIT.create_material_expression(base,unreal.MaterialExpressionTextureSample,-480,-180)
+            settings(sample,texture=image)
+            multiply = EDIT.create_material_expression(base,unreal.MaterialExpressionMultiply,-240,0)
+            if not EDIT.connect_material_expressions(sample,"",multiply,"A") or not EDIT.connect_material_expressions(tint,"",multiply,"B"):
+                raise RuntimeError(f"Could not connect pilot texture for {key}")
+            tint = multiply
+        if not EDIT.connect_material_property(tint,"",PROP.MP_BASE_COLOR):
+            raise RuntimeError(f"Could not connect pilot base color for {key}")
+        parameters = [(PROP.MP_ROUGHNESS,desc["roughness"]), (PROP.MP_METALLIC,desc["metal"])]
+        if "opacity" in desc:
+            settings(base,blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT,
+                     translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING,
+                     two_sided=True)
+            parameters.append((PROP.MP_OPACITY,desc["opacity"]))
+        for i,(prop,value) in enumerate(parameters):
+            node = EDIT.create_material_expression(base,unreal.MaterialExpressionConstant,-300,120+i*70)
+            settings(node,r=value)
+            if not EDIT.connect_material_property(node,"",prop):
+                raise RuntimeError(f"Could not connect pilot material {key}/{prop}")
+        EDIT.recompile_material(base)
+        save(base)
+        finishes[key] = base
+
+    interchange = unreal.InterchangeManager.get_interchange_manager_scripted()
+    for role in ("Shell","Interior","FrontDoor"):
+        name = f"SM_PilotHouse{role}"
+        source = unreal.InterchangeManager.create_source_data(str(stage/f"{name}.glb"))
+        params = unreal.ImportAssetParameters(is_automated=True,replace_existing=True,destination_name=name)
+        if not interchange.import_asset(root,source,params):
+            raise RuntimeError(f"Could not import pilot mesh {name}")
+        mesh = ASSETS.load_asset(f"{root}/{name}/StaticMeshes/{name}")
+        if not isinstance(mesh,unreal.StaticMesh):
+            raise RuntimeError(f"Missing pilot mesh {name}")
+        nanite = mesh.get_editor_property("nanite_settings")
+        if nanite.get_editor_property("enabled"):
+            settings(nanite,enabled=False)
+            settings(mesh,nanite_settings=nanite)
+        slots = mesh.get_editor_property("static_materials")
+        for i, slot in enumerate(slots):
+            key = str(slot.get_editor_property("imported_material_slot_name")).lower()
+            match = re.search(r"material_?(\d+)",key)
+            key = f"material{match.group(1)}" if match else key
+            if key not in finishes:
+                raise RuntimeError(f"Unknown pilot slot {name}/{key}")
+            mesh.set_material(i,finishes[key])
+        # The hinged leaf is queryable and moves without physics simulation.
+        settings(mesh.get_editor_property("body_setup"),
+                 collision_trace_flag=unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE,
+                 double_sided_geometry=True)
+        save(mesh)
+        bounds = mesh.get_bounding_box()
+        unreal.log(f"Pilot house {role} bounds {bounds.min} .. {bounds.max}, slots={len(slots)}, "
+                   f"collision={mesh.get_editor_property('body_setup').get_editor_property('collision_trace_flag')}")
+    unreal.log("Pilot house assets imported")
+
+
 def main():
+    if PILOT_HOUSE_STAGE:
+        import_pilot_house(Path(PILOT_HOUSE_STAGE))
+        return
     unreal.SystemLibrary.execute_console_command(None,"Interchange.FeatureFlags.Import.FBX 0")
     chosen = os.environ.get("SAILING_MODELS_ONLY", "").split(",")
     if any(chosen):

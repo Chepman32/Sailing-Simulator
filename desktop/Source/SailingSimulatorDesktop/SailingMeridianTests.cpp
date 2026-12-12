@@ -18,6 +18,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "SailingExplorer.h"
 #include "SailingHarbourFX.h"
 #include "SailingJetSki.h"
@@ -270,6 +271,366 @@ bool FMeridianPierMantle::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianShoreMantle,"Sailing.Meridian.ShoreMantle",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FMeridianShoreMantle::RunTest(const FString&)
+{
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Player=World ? Cast<ASailingPlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Boat=Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
+    if (!TestNotNull(TEXT("Coral Pass is running"),Boat ? Boat->Meridian() : nullptr)) return false;
+    auto& Explorer=Boat->Explorer();
+    if (!Explorer.Away()) Boat->ToggleExplorer();
+    ON_SCOPE_EXIT { Player->FlushPressedKeys(); if (Explorer.Away()) Boat->ToggleExplorer(); };
+
+    const auto Key=[&](FKey Input,bool bDown)
+    {
+        Player->InputKey(FInputKeyEventArgs::CreateSimulated(Input,bDown ? IE_Pressed : IE_Released,bDown ? 1.f : 0.f));
+    };
+    const auto Place=[&](FVector Feet,double Yaw)
+    {
+        Player->FlushPressedKeys();
+        Explorer.Arrive(*Boat,Feet,true);
+        const FRotator View=Explorer.GetComponentRotation();
+        Explorer.Look(FMath::FindDeltaAngleDegrees(View.Yaw,Yaw)/.13,-View.Pitch/.13);
+    };
+    const auto Step=[&]
+    {
+        Player->PlayerTick(1.f/60.f);
+        Explorer.Advance(*Boat,1.f/60.f);
+    };
+    const auto Jump=[&]{ Key(EKeys::SpaceBar,true); Key(EKeys::SpaceBar,false); };
+    const auto TryJump=[&](FKey Toward)
+    {
+        Key(Toward,true);
+        Jump();
+        for (int32 I=0; I<30 && Explorer.Mode()!=ESkipperMode::PierMantle; ++I) Step();
+        Key(Toward,false);
+        return Explorer.Mode()==ESkipperMode::PierMantle;
+    };
+
+    // The fixture is clear of the existing Coral Pass terrain and buildings.
+    const FVector Base=At({-155.,-545.},34.);
+    TArray<AActor*,TInlineAllocator<7>> Fixture;
+    ON_SCOPE_EXIT { for (auto* Actor : Fixture) Actor->Destroy(); };
+    const auto MakeBox=[&](FVector Centre,FVector Extent)
+    {
+        auto* Actor=World->SpawnActor<AActor>();
+        Fixture.Add(Actor);
+        auto* Mesh=NewObject<UBoxComponent>(Actor);
+        Actor->SetRootComponent(Mesh);
+        Mesh->InitBoxExtent(Extent);
+        Mesh->SetCollisionProfileName(TEXT("BlockAll"));
+        Mesh->RegisterComponent();
+        Actor->SetActorLocation(Base+Centre);
+        return Mesh;
+    };
+    auto* FixtureFloor=MakeBox({0,0,-25},{800,500,25});
+    auto* Ledge=MakeBox({150,0,70},{150,110,70});
+    const FVector FixtureApproach=Base+FVector(-89.,0,0);
+    Place(FixtureApproach,0.);
+    Key(EKeys::W,true);
+    bool bWalkedIntoMantle=false;
+    for (int32 I=0; I<28; ++I)
+    {
+        Step();
+        bWalkedIntoMantle|=Explorer.Mode()==ESkipperMode::PierMantle;
+    }
+    Key(EKeys::W,false);
+    TestTrue(TEXT("Walking into a dry facade neither climbs nor passes it"),
+        !bWalkedIntoMantle && Explorer.Mode()==ESkipperMode::Shore && Explorer.ShoreFooting().X<Base.X);
+
+    Place(FixtureApproach,90.);
+    if (!TestTrue(TEXT("A Space jump toward the dry ledge with A grabs it sideways"),TryJump(EKeys::A))) return false;
+    auto* Hands=Cast<UProceduralMeshComponent>(Boat->FindComponentByTag(UProceduralMeshComponent::StaticClass(),TEXT("ClimbingHands")));
+    if (!TestTrue(TEXT("The dry jump uses the visible climbing hands"),Hands && Hands->IsVisible() &&
+        Hands->GetProcMeshSection(0))) return false;
+    const auto InitialHand=Hands->GetProcMeshSection(0)->ProcVertexBuffer[0].Position;
+    const double InitialPitch=Explorer.GetComponentRotation().Pitch;
+    double Tilt=0., LargestStep=0.;
+    FVector LastEye=Explorer.GetComponentLocation();
+    for (int32 I=0; I<105 && Explorer.Mode()==ESkipperMode::PierMantle; ++I)
+    {
+        Step();
+        Tilt=FMath::Max(Tilt,FMath::Abs(Explorer.GetComponentRotation().Pitch-InitialPitch));
+        LargestStep=FMath::Max(LargestStep,FVector::Dist(LastEye,Explorer.GetComponentLocation()));
+        LastEye=Explorer.GetComponentLocation();
+    }
+    TestTrue(TEXT("Hands and camera animate on the dry ledge without a positional snap"),Tilt>20. &&
+        LargestStep<18. && !InitialHand.Equals(Hands->GetProcMeshSection(0)->ProcVertexBuffer[0].Position,1.));
+    TestTrue(TEXT("The dry ledge supports the player after the hands release"),
+        Explorer.StandingOn(*Ledge) && !Hands->IsVisible() && Explorer.ShoreFooting().Equals(Base+FVector(73.,0,140.),3.));
+
+    auto* Ceiling=MakeBox({89.,0,278.},{68.,100.,12.});
+    Place(FixtureApproach,0.);
+    TestFalse(TEXT("The same ledge rejects a grab under a low ceiling"),TryJump(EKeys::W));
+    TestTrue(TEXT("The ceiling keeps the player on the approach side"),Explorer.ShoreFooting().X<Base.X);
+    Ceiling->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+    auto* HandObstruction=MakeBox({-4.,27.,145.},{9.,2.,11.});
+    Place(FixtureApproach,0.);
+    TestFalse(TEXT("A protrusion in the hand path stops the grab while the standing area is open"),TryJump(EKeys::W));
+    HandObstruction->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+    Place(FixtureApproach,0.);
+    if (!TestTrue(TEXT("The dry ledge is available once the obstructions are removed"),TryJump(EKeys::W))) return false;
+    for (int32 I=0; I<26; ++I) Step();
+    Ledge->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Step();
+    TestTrue(TEXT("Losing the dry support drops the player into shore movement"),Explorer.Mode()==ESkipperMode::Shore &&
+        !Hands->IsVisible());
+    for (int32 I=0; I<60; ++I) Step();
+    TestTrue(TEXT("The player recovers on the ground below the vanished ledge"),
+        Explorer.Mode()==ESkipperMode::Shore && FMath::IsNearlyEqual(Explorer.ShoreFooting().Z,Base.Z,2.));
+
+    const FVector Flat=Base+FVector(-190.,240.,0.);
+    Place(Flat,0.);
+    Jump();
+    double Apex=0.;
+    for (int32 I=0; I<65; ++I)
+    {
+        Step();
+        Apex=FMath::Max(Apex,Explorer.ShoreFooting().Z-Flat.Z);
+    }
+    TestTrue(TEXT("An ordinary Space jump reaches its usual apex and lands normally on flat ground"),
+        Apex>80. && Apex<95. && Explorer.Mode()==ESkipperMode::Shore && Explorer.ShoreFooting().Equals(Flat,2.));
+
+    auto* StepTop=MakeBox({90.,-252.,17.},{90.,65.,17.});
+    auto* StepRoof=MakeBox({94.,-252.,196.},{120.,65.,10.});
+    const FVector StepStart=Base+FVector(-72.,-252.,0.);
+    const auto WalkFor=[&](int32 Frames)
+    {
+        Key(EKeys::W,true);
+        for (int32 I=0; I<Frames; ++I) Step();
+        Key(EKeys::W,false);
+    };
+    Place(StepStart,0.);
+    WalkFor(24);
+    TestTrue(TEXT("Walking refuses a low step when stepping up would hit the roof"),
+        Explorer.ShoreFooting().X<=Base.X && FMath::IsNearlyEqual(Explorer.ShoreFooting().Z,Base.Z,2.));
+    StepRoof->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Place(StepStart,0.);
+    WalkFor(21);
+    TestTrue(TEXT("The same height is an ordinary walkable step with headroom"),Explorer.StandingOn(*StepTop));
+
+    auto* Ramp=MakeBox({190.,315.,100.},{160.,62.,9.});
+    Ramp->SetWorldRotation(FRotator(-12.,0.,0.));
+    const FVector TopOfSlope=Ramp->GetComponentTransform().TransformPosition({45.,0.,9.});
+    Place(TopOfSlope,0.);
+    Key(EKeys::W,true);
+    bool bDescendedOnRamp=false, bFell=false, bRebounded=false;
+    for (int32 I=0; I<70 && !bFell; ++I)
+    {
+        Step();
+        bDescendedOnRamp|=Explorer.StandingOn(*Ramp) && Explorer.ShoreFooting().Z<TopOfSlope.Z-9.;
+        if (bDescendedOnRamp && !Explorer.StandingOn(*Ramp) && Explorer.ShoreFooting().Z>Base.Z+35.)
+        {
+            bFell=true;
+            const double BeforeJump=Explorer.ShoreFooting().Z;
+            Jump();
+            Step();
+            bRebounded=Explorer.ShoreFooting().Z>BeforeJump+.5 || Explorer.Mode()==ESkipperMode::PierMantle;
+        }
+    }
+    Key(EKeys::W,false);
+    for (int32 I=0; I<70; ++I) Step();
+    TestTrue(TEXT("A descent keeps footing until the lip, then becomes a fall without an extra jump"),
+        bDescendedOnRamp && bFell && !bRebounded);
+    TestTrue(TEXT("The controlled drop settles on the level below"),
+        Explorer.StandingOn(*FixtureFloor) && FMath::IsNearlyEqual(Explorer.ShoreFooting().Z,Base.Z,2.));
+
+    // Walk and jump from the higher eastern terrain on the existing island.
+    const auto& Tower=FirstStop(EMeridianService::Gallery);
+    const FVector2D Edge=Tower.Centre+FVector2D(Tower.TowerSize.X*.5,2.);
+    const double PlinthZ=Tower.TowerHeights().Y+.16;
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(GlassCayMantle),true,Boat);
+    const FVector2D StartEast=Edge+FVector2D(5.,0.);
+    FHitResult Ground, Facade;
+    if (!TestTrue(TEXT("The Glass Cay approach starts on the existing island terrain"),
+        World->LineTraceSingleByChannel(Ground,At(StartEast,PlinthZ+2.),At(StartEast,0.),ECC_Visibility,Query) &&
+        Ground.GetComponent() && Ground.GetComponent()->ComponentHasTag(TEXT("IslandTerrain")))) return false;
+    Place(Ground.ImpactPoint,180.);
+    const double EdgeX=At(Edge).X;
+    Key(EKeys::W,true);
+    for (int32 I=0; I<90 && Explorer.ShoreFooting().X>EdgeX+91.; ++I) Step();
+    Key(EKeys::W,false);
+    const FVector ApproachFoot=Explorer.ShoreFooting();
+    const FVector Chest=ApproachFoot+FVector(0,0,100.);
+    if (!TestTrue(TEXT("W walks to within jumping range of the real east plinth"),
+        ApproachFoot.X>EdgeX && ApproachFoot.X<=EdgeX+96. &&
+        World->LineTraceSingleByChannel(Facade,Chest,Chest-FVector(130.,0,0),ECC_Visibility,Query) &&
+        Facade.GetActor()==Boat->Meridian())) return false;
+    const double Rise=PlinthZ-ApproachFoot.Z*.01;
+    AddInfo(FString::Printf(TEXT("Glass Cay east approach: concrete lip %.2f m above the player's feet"),Rise));
+    if (!TestTrue(TEXT("W and Space take hold of the real eastern ledge"),TryJump(EKeys::W))) return false;
+    for (int32 I=0; I<105 && Explorer.Mode()==ESkipperMode::PierMantle; ++I) Step();
+    if (!TestTrue(TEXT("The player finishes on the real plinth"),Explorer.Mode()==ESkipperMode::Shore &&
+        FMath::IsNearlyEqual(Explorer.ShoreFooting().Z,PlinthZ*100.,3.) && Explorer.ShoreFooting().X<EdgeX-55.))
+        return false;
+    const FVector OnPlinth=Explorer.ShoreFooting();
+    WalkFor(19);
+    TestTrue(TEXT("W continues along the top without a second grab"),Explorer.Mode()==ESkipperMode::Shore &&
+        Explorer.ShoreFooting().X<OnPlinth.X-115. && FMath::IsNearlyEqual(Explorer.ShoreFooting().Z,OnPlinth.Z,3.));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianGlassLift,"Sailing.Meridian.GlassCayLift",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FMeridianGlassLift::RunTest(const FString&)
+{
+    if (!TestTrue(TEXT("Use a volatile Coral Pass profile"),FParse::Param(FCommandLine::Get(),TEXT("SailingMeridianVolatile"))))
+        return false;
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Player=World ? Cast<ASailingPlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Boat=Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
+    auto* Island=Boat ? Boat->Meridian() : nullptr;
+    if (!TestNotNull(TEXT("Coral Pass is running"),Island)) return false;
+    auto& Lift=Island->GlassLift;
+    auto* Cabin=Lift.Cabin.Get();
+    auto* Floor=Lift.Floor.Get();
+    if (!TestTrue(TEXT("Glass Cay starts with a physical cabin at the plinth"),Cabin && Floor && Lift.Stop==0)) return false;
+    using EPhase=ASailingMegaIsland::FGlassLift::EPhase;
+
+    auto& Explorer=Boat->Explorer();
+    if (!Explorer.Away()) Boat->ToggleExplorer();
+    ON_SCOPE_EXIT { Player->FlushPressedKeys(); if (Explorer.Away()) Boat->ToggleExplorer(); };
+    const auto Key=[&](FKey Input,bool bDown)
+    {
+        Player->InputKey(FInputKeyEventArgs::CreateSimulated(Input,bDown ? IE_Pressed : IE_Released,bDown ? 1.f : 0.f));
+    };
+    const auto Tap=[&](FKey Input){ Key(Input,true); Key(Input,false); };
+    const auto Step=[&](float Dt=1.f/60.f)
+    {
+        Player->PlayerTick(Dt);
+        Island->AdvanceGlassLift(Explorer,Dt);
+        Explorer.Advance(*Boat,Dt);
+    };
+    const auto LookAt=[&](FVector Target)
+    {
+        const FRotator Current=Explorer.GetComponentRotation();
+        const FRotator Wanted=(Target-Explorer.GetComponentLocation()).Rotation();
+        Explorer.Look(FMath::FindDeltaAngleDegrees(Current.Yaw,Wanted.Yaw)/.13,(Wanted.Pitch-Current.Pitch)/.13);
+    };
+    const auto WalkTo=[&](FVector Goal,int32 Frames=600)
+    {
+        Key(EKeys::W,true);
+        for (int32 Frame=0; Frame<Frames && FVector::DistSquared2D(Explorer.ShoreFooting(),Goal)>FMath::Square(13.); ++Frame)
+        {
+            LookAt({Goal.X,Goal.Y,Explorer.GetComponentLocation().Z});
+            Step();
+        }
+        Key(EKeys::W,false);
+        for (int32 Frame=0; Frame<12; ++Frame) Step();
+        return FVector::DistSquared2D(Explorer.ShoreFooting(),Goal)<FMath::Square(25.) &&
+            FMath::Abs(Explorer.ShoreFooting().Z-Goal.Z)<4.;
+    };
+    const auto CabinButton=[&]{ return Cabin->GetComponentTransform().TransformPositionNoScale(Lift.CabinButton); };
+    const auto AwaitOpen=[&](int32 Stop,bool bRide)
+    {
+        const double StartZ=Cabin->GetComponentLocation().Z;
+        bool bHeldOn=true, bCheckedGate=false;
+        for (int32 Frame=0; Frame<490 && (Lift.Stop!=Stop || Lift.Phase!=EPhase::Open); ++Frame)
+        {
+            Step(.10f);
+            if (bRide && Lift.Phase==EPhase::Travelling)
+            {
+                bHeldOn&=Explorer.StandingOn(*Floor) &&
+                    FMath::Abs(Explorer.ShoreFooting().Z-Cabin->GetComponentLocation().Z)<4.;
+                if (!bCheckedGate && FMath::Abs(Cabin->GetComponentLocation().Z-StartZ)>500.)
+                {
+                    const FVector Eye=Cabin->GetComponentLocation()+FVector(0,0,106.);
+                    const FCollisionQueryParams Query(SCENE_QUERY_STAT(GlassLiftCabinGate),true,Boat);
+                    FHitResult Hit;
+                    TestTrue(TEXT("The cabin doors physically block exit between floors"),
+                        World->SweepSingleByChannel(Hit,Eye,Eye-FVector(250.,0,0),FQuat::Identity,ECC_Pawn,
+                            FCollisionShape::MakeCapsule(23.,65.),Query) &&
+                        (Hit.GetComponent()==Lift.CabinDoors[0].Get() || Hit.GetComponent()==Lift.CabinDoors[1].Get()));
+                    for (int32 Landing : {0,1})
+                    {
+                        const FVector Threshold=At(Lift.Stops[Landing])+FVector(-218.,0,106.);
+                        FHitResult Gate;
+                        TestTrue(TEXT("An empty landing stays guarded while the cabin travels"),
+                            World->SweepSingleByChannel(Gate,Threshold,Threshold+FVector(165.,0,0),FQuat::Identity,
+                                ECC_Pawn,FCollisionShape::MakeCapsule(23.,65.),Query) &&
+                            (Gate.GetComponent()==Lift.LandingDoors[Landing][0].Get() ||
+                                Gate.GetComponent()==Lift.LandingDoors[Landing][1].Get()));
+                    }
+                    bCheckedGate=true;
+                }
+            }
+        }
+        if (bRide) TestTrue(TEXT("The moving floor supports the rider throughout the trip"),bHeldOn && bCheckedGate);
+        return Lift.Stop==Stop && Lift.Phase==EPhase::Open &&
+            FMath::IsNearlyEqual(Cabin->GetComponentLocation().Z,At(Lift.Stops[Stop]).Z,.1);
+    };
+
+    const auto& Cay=FirstStop(EMeridianService::Gallery);
+    const double Plinth=Cay.TowerHeights().Y+.16, East=Cay.Centre.X+Cay.TowerSize.X*.5;
+    const FVector2D LiftFootpathStart(East+.89,Cay.Centre.Y+2.);
+    const FCollisionQueryParams GroundQuery(SCENE_QUERY_STAT(GlassLiftApproach),true,Boat);
+    FHitResult Ground;
+    if (!TestTrue(TEXT("The lift route starts on the real east hillside"),
+        World->LineTraceSingleByChannel(Ground,At(LiftFootpathStart,Plinth+.5),At(LiftFootpathStart,0.),ECC_Visibility,GroundQuery) &&
+        Ground.GetComponent() && Ground.GetComponent()->ComponentHasTag(TEXT("IslandTerrain")))) return false;
+    Explorer.Arrive(*Boat,Ground.ImpactPoint,true);
+    LookAt(Explorer.GetComponentLocation()-FVector(100,0,0));
+    Key(EKeys::W,true);
+    Tap(EKeys::SpaceBar);
+    for (int32 I=0; I<36 && Explorer.Mode()!=ESkipperMode::PierMantle; ++I) Step();
+    Key(EKeys::W,false);
+    if (!TestTrue(TEXT("W and Space reach the actual east plinth"),Explorer.Mode()==ESkipperMode::PierMantle)) return false;
+    for (int32 I=0; I<100 && Explorer.Mode()==ESkipperMode::PierMantle; ++I) Step();
+    if (!TestTrue(TEXT("The route arrives on the existing plinth"),Explorer.Mode()==ESkipperMode::Shore &&
+        FMath::IsNearlyEqual(Explorer.ShoreFooting().Z,Plinth*100.,4.))) return false;
+
+    const FVector Lower=At(Lift.Stops[0]), Upper=At(Lift.Stops[1]);
+    const double TurningX=At({East-2.65,Cay.Centre.Y},Plinth).X;
+    Tap(EKeys::C); // Walk slowly enough to stop precisely beside the controls.
+    if (!TestTrue(TEXT("Walking from the east plinth reaches the cabin through the open gate"),
+        WalkTo({TurningX,Explorer.ShoreFooting().Y,Lower.Z}) && WalkTo({TurningX,Lower.Y,Lower.Z}) &&
+        WalkTo(Lower-FVector(64.,0,0)) && Explorer.StandingOn(*Floor))) return false;
+    LookAt(CabinButton());
+    Tap(EKeys::E);
+    if (!TestTrue(TEXT("E on the cabin control begins closing the doors"),Lift.Phase==EPhase::Closing)) return false;
+    Key(EKeys::S,true);
+    for (int32 I=0; I<30 && Lift.Phase==EPhase::Closing; ++I) Step();
+    Key(EKeys::S,false);
+    if (!TestTrue(TEXT("Moving back into the doorway reopens it without departure"),Lift.Phase==EPhase::Opening &&
+        FMath::IsNearlyEqual(Cabin->GetComponentLocation().Z,Lower.Z,.1))) return false;
+    if (!TestTrue(TEXT("The interrupted trip leaves the cabin available to board again"),AwaitOpen(0,false) && WalkTo(Lower)))
+        return false;
+
+    LookAt(CabinButton());
+    Tap(EKeys::E);
+    Tap(EKeys::E);
+    if (!TestTrue(TEXT("One E request takes the rider to roof level"),AwaitOpen(1,true))) return false;
+    const FVector RoofPlatform=Upper-FVector((ASailingMegaIsland::FGlassLift::HalfLength+
+        ASailingMegaIsland::FGlassLift::BridgeLength+1.20)*100.,0,0);
+    if (!TestTrue(TEXT("The rider can walk across the bridge onto the roof landing and back"),
+        WalkTo(RoofPlatform) && !Explorer.StandingOn(*Floor) && WalkTo(Upper) && Explorer.StandingOn(*Floor)))
+        return false;
+    LookAt(CabinButton());
+    Tap(EKeys::E);
+    if (!TestTrue(TEXT("E returns the rider to the plinth"),AwaitOpen(0,true))) return false;
+    if (!TestTrue(TEXT("The lower landing can be exited on foot"),WalkTo({TurningX,Lower.Y,Lower.Z}) &&
+        !Explorer.StandingOn(*Floor))) return false;
+
+    // Stage at the other landing to exercise an empty call at each end.
+    for (int32 Stop : {1,0})
+    {
+        const FVector Level=At(Lift.Stops[Stop]);
+        Explorer.Arrive(*Boat,Level-FVector(220.,0,0),true);
+        LookAt(Lift.CallButtons[Stop]);
+        Tap(EKeys::E);
+        Tap(EKeys::E);
+        if (!TestTrue(TEXT("Repeated E queues one empty call from the other landing"),Lift.PendingCall==Stop &&
+            AwaitOpen(Stop,false))) return false;
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianSkylineTest,"Sailing.Meridian.Skyline",
     EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -330,8 +691,6 @@ bool FMeridianSurveyTest::RunTest(const FString&)
         if (!Cay.HasPier()) continue;
         const FVector2D P=BerthCenter(I);
         TestTrue(Cay.Name,SampleCoast(P).GroundM< -3. && Sailing::InPortWater(P));
-        TestTrue(TEXT("Either longways heading can moor"),CanMoor(P,{-1,0},{.3,-.2},I) && CanMoor(P,{1,0},{.3,.2},I));
-        TestFalse(TEXT("A fast or perpendicular approach cannot moor"),CanMoor(P,{0,1},{.1,0},I) || CanMoor(P,{1,0},{.9,0},I));
     }
     TestEqual(TEXT("Every new island has a distinct name"),Names.Num(),33);
     return true;
@@ -416,6 +775,180 @@ bool FMeridianMooringTest::RunTest(const FString&)
     TestEqual(TEXT("Casting off eases the load"),Half.ForceN.Y,Loads.ForceN.Y*.5,.0001);
     Lines.Advance(.25);
     TestFalse(TEXT("The mooring is cleared after half a second"),Lines.Active());
+
+    const Sailing::FMooringPose Here{P + FVector2D(-8.,-13.), 1.};
+    const FVector2D Way = Here.Bow() * 3.;
+    const auto Stop = Sailing::MooringStoppingPose(Here, Way, .2);
+    TestTrue(TEXT("A yacht at almost six knots reserves a braking corridor"),
+        FVector2D::DistSquared(Here.PositionM, Stop.PositionM) > FMath::Square(4.));
+    TestFalse(TEXT("Position alone cannot secure a yacht that is still moving or turning"),
+        Sailing::MooringAtRest(Way, 0.) || Sailing::MooringAtRest(FVector2D::ZeroVector, .2));
+    TestFalse(TEXT("A skewed heading is outside the final tolerance"), Sailing::MooringReached({P, 1.}, {P, 0.}));
+    Boat = {FVector(Here.PositionM, .45), FVector(Here.PositionM, .15),
+        FQuat(FVector::UpVector, Here.HeadingRad), FVector(Way, .32), FVector(.1,.2,.22)};
+    const Sailing::FMooringDrive Brake{Here, 0., 1.};
+    Sailing::FLoads Braking;
+    Braking.ForceN.Z = 415.;
+    Braking.TorqueNm = FVector(92., 124., 0.);
+    Brake.Apply(Boat, Braking);
+    TestTrue(TEXT("The drive brakes headway and yaw"), FVector2D::DotProduct(FVector2D(Braking.ForceN), Way) < 0. && Braking.TorqueNm.Z < 0.);
+    TestTrue(TEXT("Docking leaves heave and the righting moments to the water"),
+        Braking.ForceN.Z == 415. && Braking.TorqueNm.X == 92. && Braking.TorqueNm.Y == 124.);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianAutoMooringTest, "Sailing.Meridian.AutoMooring",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FMeridianAutoMooringTest::RunTest(const FString&)
+{
+    if (!TestTrue(TEXT("Run in Coral Pass with -SailingMeridianVolatile"),
+        FParse::Param(FCommandLine::Get(), TEXT("SailingMeridianVolatile")))) return false;
+    UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Player = World ? Cast<ASailingPlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Yacht = Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
+    if (!TestTrue(TEXT("The local skipper is at the Coral Pass helm"),
+        Yacht && Yacht->Meridian() && !Yacht->Explorer().Away() && !Yacht->ReadHelm().Mooring.Active())) return false;
+
+    const FVector2D Berth = BerthCenter(0);
+    auto* Hull = CastChecked<UPrimitiveComponent>(Yacht->GetRootComponent());
+    const FTransform Original = Yacht->GetActorTransform();
+    const FVector OriginalVelocity = Yacht->GetVelocity();
+    const FVector OriginalSpin = Hull->GetPhysicsAngularVelocityInRadians();
+    auto* Obstruction = World->SpawnActor<AActor>();
+    if (!TestNotNull(TEXT("A test obstruction can be placed in the berth"), Obstruction)) return false;
+    auto* Box = NewObject<UBoxComponent>(Obstruction);
+    Obstruction->SetRootComponent(Box);
+    Box->SetBoxExtent(FVector(150.,110.,105.));
+    Box->SetCollisionProfileName(TEXT("BlockAll"));
+    Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Box->RegisterComponent();
+    const auto Restore = [=]()
+    {
+        Obstruction->Destroy();
+        Yacht->SetActorTransform(Original, false, nullptr, ETeleportType::TeleportPhysics);
+        Hull->SetPhysicsLinearVelocity(OriginalVelocity);
+        Hull->SetPhysicsAngularVelocityInRadians(OriginalSpin);
+        Player->FlushPressedKeys();
+    };
+    bool bScheduled=false;
+    ON_SCOPE_EXIT { if (!bScheduled) Restore(); };
+
+    const auto Place = [=](FVector2D P, double Yaw, double Speed)
+    {
+        const FRotator Rotation(0., Yaw, 0.);
+        Yacht->SetActorLocationAndRotation(FVector(P, Yacht->SurfaceHeightM(P)+.05)*100., Rotation,
+            false, nullptr, ETeleportType::TeleportPhysics);
+        Hull->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
+        Hull->SetPhysicsLinearVelocity(Rotation.Vector()*Speed);
+    };
+    const auto Tap = [=](FKey Key)
+    {
+        Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f));
+        Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0.f));
+    };
+    const auto Refused = [&](const TCHAR* Reason)
+    {
+        const FTransform Before = Yacht->GetActorTransform();
+        Tap(EKeys::E);
+        return TestTrue(Reason, !Yacht->Explorer().Away() && !Yacht->MooringInProgress() &&
+            !Yacht->ReadHelm().Mooring.Active() && Yacht->GetActorTransform().Equals(Before));
+    };
+    Place(Berth + FVector2D(0.,-43.), 65., 290.);
+    if (!Refused(TEXT("A distant berth cannot disembark or acquire a yacht"))) return false;
+    Place(OriginM + Cays()[0].Rim(-UE_DOUBLE_HALF_PI) - FVector2D(0.,2.), 0., 0.);
+    if (!Refused(TEXT("A shallow approach cannot disembark or acquire a yacht"))) return false;
+
+    const auto Stage = [=]() { Place(Berth + FVector2D(-8.,-13.), 62., 300.); };
+    Stage();
+    Obstruction->SetActorLocation(FVector(Berth, .25)*100.);
+    Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+    if (!Refused(TEXT("An occupied berth cannot disembark or acquire a yacht"))) return false;
+    Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+    const FVector2D Head = Cays()[0].Pier();
+    Box->SetBoxExtent(FVector(690.,40.,90.));
+    Obstruction->SetActorLocation(At(Head - FVector2D(0.,PierHalfWidth-.64), VisitorDeckM+.95));
+    Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+    if (!Refused(TEXT("A blocked standing capsule prevents disembarking"))) return false;
+    Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Box->SetBoxExtent(FVector(150.,110.,105.));
+    Obstruction->SetActorLocation(FVector(Berth, .25)*100.);
+
+    const FTransform Start = Yacht->GetActorTransform();
+    const FVector Way = Yacht->GetVelocity();
+    Tap(EKeys::E);
+    const auto& Explorer = Yacht->Explorer();
+    const FVector Landing = Explorer.ShoreFooting();
+    if (!TestTrue(TEXT("E accepts the pier at 62 degrees and 5.8 knots, moving only the player"),
+        Explorer.Mode()==ESkipperMode::Shore && Explorer.IsActive() && Yacht->MooringInProgress() &&
+        !Yacht->ReadHelm().Mooring.Active() && Yacht->GetActorTransform().Equals(Start) &&
+        Yacht->GetVelocity().Equals(Way, 1.) && Landing.Equals(Yacht->MooringLanding(), .1))) return false;
+    Tap(EKeys::E);
+    Tap(EKeys::T);
+    TestTrue(TEXT("Repeated E and T during approach keep the skipper on the same pier"),
+        Explorer.Mode()==ESkipperMode::Shore && Explorer.ShoreFooting().Equals(Landing, .1) && Yacht->MooringInProgress());
+
+    // Add the obstacle after accepting the manoeuvre. Then run both recovery
+    // and a second, free approach using the normal world and physics ticks.
+    Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+    bScheduled=true;
+    const double Deadline = World->GetTimeSeconds() + 100.;
+    ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(
+        [=, this, Phase = 0, Previous = Start.GetLocation(), LargestStep = 0.]() mutable
+        {
+            const FVector Current = Yacht->GetActorLocation();
+            LargestStep = FMath::Max(LargestStep, FVector::Dist2D(Current, Previous));
+            Previous = Current;
+            if (World->GetTimeSeconds() >= Deadline)
+            {
+                AddError(TEXT("The manoeuvre did not finish with uninterrupted world and physics ticks"));
+                Restore();
+                return true;
+            }
+            if (Yacht->MooringInProgress()) return false;
+            if (Phase==0)
+            {
+                const bool bStopped = TestTrue(TEXT("A new obstruction brakes in place without acquiring lines"),
+                    Yacht->MooringInterrupted() && !Yacht->ReadHelm().Mooring.Active() && Yacht->GetVelocity().Size2D()<=24.);
+                Tap(EKeys::T);
+                const bool bReturned = TestTrue(TEXT("T returns to the helm when the aborted yacht is still"),
+                    !Yacht->Explorer().Away());
+                if (!bStopped || !bReturned) { Restore(); return true; }
+
+                Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Stage();
+                Previous=Yacht->GetActorLocation();
+                Tap(EKeys::E);
+                Phase=1;
+                return false;
+            }
+            if (Phase==1)
+            {
+                const auto& Lines=Yacht->ReadHelm().Mooring;
+                const bool bSecured = TestTrue(TEXT("The yacht reaches the free berth continuously and then makes fast"),
+                    Lines.Berth==0 && Lines.Strength>=1. && FVector2D::DistSquared(FVector2D(Current)*.01, Berth)<FMath::Square(.65)
+                    && FMath::Abs(Yacht->GetActorForwardVector().X)>.992 && LargestStep<160.);
+                if (!bSecured) { Tap(EKeys::T); Restore(); return true; }
+                Tap(EKeys::E);
+                TestTrue(TEXT("The pier landing can board via the ordinary gangway"), Yacht->Explorer().Mode()==ESkipperMode::Gangway);
+                Phase=2;
+                return false;
+            }
+            if (Phase==2)
+            {
+                if (Yacht->Explorer().Mode()==ESkipperMode::Gangway) return false;
+                TestTrue(TEXT("The gangway gets the player aboard"), Yacht->Explorer().Mode()==ESkipperMode::Deck);
+                Tap(EKeys::T);
+                Tap(EKeys::E);
+                Phase=3;
+                return false;
+            }
+            if (Yacht->ReadHelm().Mooring.Active()) return false;
+            TestFalse(TEXT("Cast-off returns control to the helm"), Yacht->Explorer().Away());
+            Restore();
+            return true;
+        }));
     return true;
 }
 
@@ -530,22 +1063,27 @@ bool FMeridianVisitTest::RunTest(const FString&)
         Place(BerthCenter(Berth),Berth%2==0 ? 0. : 180.);
         City.Advance(*Yacht,.02f);
         Tap(EKeys::E);
-        if (!TestEqual(TEXT("E secures the selected wooden pier"),Yacht->ReadHelm().Mooring.Berth,Berth)) return false;
-        for (int32 I=0; I<10; ++I) Yacht->Tick(.1f);
-        Tap(EKeys::T);
-        if (!TestTrue(TEXT("T places the skipper on the cockpit deck"),Explorer.Mode()==ESkipperMode::Deck)) return false;
-        Tap(EKeys::E);
-        if (!TestTrue(TEXT("The deck and pontoon support a gangway crossing"),Explorer.Mode()==ESkipperMode::Gangway))
+        if (!Explorer.Away())
         {
-            AddInfo(FString::Printf(TEXT("Berth %d, heading %.0f, feet %s, prompt %s"),Berth,Yacht->GetActorRotation().Yaw,
-                *Explorer.ShoreFooting().ToCompactString(),*City.ExplorerPrompt(*Yacht)));
+            // Some visitor berths are already occupied by the local fleet.
+            TestFalse(TEXT("A refused berth acquires no lines"), Yacht->ReadHelm().Mooring.Active());
+            continue;
+        }
+        if (!TestTrue(TEXT("E disembarks onto the wooden pier"), Explorer.Mode()==ESkipperMode::Shore)) return false;
+        for (int32 I=0; I<12; ++I) Yacht->Tick(.1f);
+        if (!TestEqual(TEXT("The yacht secures the selected wooden pier"), Yacht->ReadHelm().Mooring.Berth, Berth)) return false;
+        Tap(EKeys::E);
+        if (!TestTrue(TEXT("The pier landing reaches the gangway"), Explorer.Mode()==ESkipperMode::Gangway))
+        {
+            AddInfo(FString::Printf(TEXT("Berth %d, heading %.0f, feet %s, prompt %s"), Berth, Yacht->GetActorRotation().Yaw,
+                *Explorer.ShoreFooting().ToCompactString(), *City.ExplorerPrompt(*Yacht)));
             return false;
         }
         Explorer.Advance(*Yacht,.51f);
-        if (!TestTrue(TEXT("The skipper reaches the wooden pier"),Explorer.Mode()==ESkipperMode::Shore)) return false;
+        if (!TestTrue(TEXT("The gangway leads back aboard"), Explorer.Mode()==ESkipperMode::Deck)) return false;
         Tap(EKeys::E);
         Explorer.Advance(*Yacht,.51f);
-        if (!TestTrue(TEXT("The same gangway leads back aboard"),Explorer.Mode()==ESkipperMode::Deck)) return false;
+        if (!TestTrue(TEXT("The gangway also leads back to the pier"), Explorer.Mode()==ESkipperMode::Shore)) return false;
         Tap(EKeys::T);
         Tap(EKeys::E);
         for (int32 I=0; I<6; ++I) Yacht->Tick(.1f);

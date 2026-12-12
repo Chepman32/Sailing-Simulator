@@ -10,7 +10,9 @@ namespace
 {
 // Ladder space is centimetres, facing inland. The origin is the top edge of the deck.
 constexpr double RailX=-21., RailY=30.5, CrownZ=65., Bend=23., RailBottom=-385., RungSpace=30.;
-constexpr double LadderLandingX=81., MantleLandingX=73., StandingEye=162.;
+constexpr double LadderLandingX=81., MantleLandingX=73.;
+constexpr double ShoreMantleReach=116., ShoreMantleMinRise=56., ShoreMantleMaxRise=190.;
+constexpr double MantleEyeClearance=14., MantleHandSpacing=26., UpperArmLength=32., ForearmLength=27.;
 struct FRing { FVector Center; double Width, Depth; };
 
 struct FSurface
@@ -104,7 +106,8 @@ void DrawArm(FSurface& Surface,const FVector& Eye,const FVector& GripCenter,int3
     const FVector Axis=Reach/Distance;
     const FVector Hint=Out*.53-FVector::UpVector;
     const FVector Pole=(Hint-Axis*FVector::DotProduct(Hint,Axis)).GetSafeNormal();
-    const double Upper=32.,Lower=27.,Span=FMath::Clamp(Distance,Upper-Lower+.01,Upper+Lower-.01);
+    const double Upper=UpperArmLength, Lower=ForearmLength;
+    const double Span=FMath::Clamp(Distance,Upper-Lower+.01,Upper+Lower-.01);
     const double Along=(Upper*Upper-Lower*Lower+Span*Span)/(2.*Span);
     const FVector Elbow=Shoulder+Axis*Along+Pole*FMath::Sqrt(FMath::Max(0.,Upper*Upper-Along*Along));
     const FVector Fore=(Wrist-Elbow).GetSafeNormal();
@@ -145,21 +148,121 @@ FTransform NoScale(const USceneComponent& Component)
     return FTransform(Component.GetComponentQuat(),Component.GetComponentLocation());
 }
 
+bool FindClimbFloor(UWorld& World,const FCollisionQueryParams& Query,FVector& Foot,
+    const UPrimitiveComponent* Support,double MinNormal=.72,int32 Instance=INDEX_NONE)
+{
+    FHitResult Floor;
+    if (!World.LineTraceSingleByChannel(Floor,Foot+FVector(0,0,24),Foot-FVector(0,0,24),ECC_Visibility,Query) ||
+        Floor.ImpactNormal.Z<MinNormal || FMath::Abs(Floor.ImpactPoint.Z-Foot.Z)>17. ||
+        (Support && Floor.GetComponent()!=Support) ||
+        (Instance!=INDEX_NONE && Floor.Item!=INDEX_NONE && Floor.Item!=Instance)) return false;
+    Foot.Z=Floor.ImpactPoint.Z;
+    return true;
+}
+
 bool ClearLanding(UWorld& World,const ASailingYachtPawn& Yacht,const FTransform& Frame,double X,FVector& Foot,
-                  const UPrimitiveComponent* Rail,const UPrimitiveComponent* Deck=nullptr)
+    const UPrimitiveComponent* Rail,const UPrimitiveComponent* Support=nullptr)
 {
     Foot=Frame.TransformPositionNoScale({X,0,0});
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PierLadderLanding),true);
     Query.AddIgnoredComponent(Cast<UPrimitiveComponent>(Yacht.GetRootComponent()));
     if (Rail) Query.AddIgnoredComponent(Rail);
-    FHitResult Floor;
-    if (!World.LineTraceSingleByChannel(Floor,Foot+FVector(0,0,24),Foot-FVector(0,0,24),ECC_Visibility,Query) ||
-        Floor.ImpactNormal.Z<.72 || FMath::Abs(Floor.ImpactPoint.Z-Foot.Z)>17. ||
-        (Deck && Floor.GetComponent()!=Deck)) return false;
-    Foot.Z=Floor.ImpactPoint.Z;
+    if (!FindClimbFloor(World,Query,Foot,Support)) return false;
     const FVector Over=Foot+FVector(0,0,89.);
     return !World.SweepTestByChannel(Over-Frame.GetUnitAxis(EAxis::X)*112.,Over,FQuat::Identity,
         ECC_Pawn,FCollisionShape::MakeCapsule(23.,80.),Query);
+}
+
+double MantlePull(double T,bool bFromShore)
+{
+    return bFromShore ? FMath::SmoothStep(.23,.54,T) : FMath::SmoothStep(.15,.59,T);
+}
+
+double MantleStand(double T)
+{
+    return FMath::SmoothStep(.68,1.,T);
+}
+
+double MantleBrace(double T)
+{
+    return FMath::SmoothStep(.12,.33,T)-FMath::SmoothStep(.46,.75,T);
+}
+
+double MantleReachHeight(double StartZ)
+{
+    return FMath::Clamp(StartZ,12.,58.);
+}
+
+FVector MantleEyeAt(const FVector& Start,double T,bool bFromShore,double StandingEye,double CrouchedEye)
+{
+    const double Reach=FMath::SmoothStep(0.,.22,T);
+    const double Across=FMath::SmoothStep(bFromShore ? .46 : .38,.88,T);
+    const double ReachZ=bFromShore ? FMath::Lerp(Start.Z,MantleReachHeight(Start.Z),Reach) : Start.Z;
+    return FVector(FMath::Lerp(FMath::Lerp(Start.X,bFromShore ? -31. : -43.,Reach),MantleLandingX,Across),
+        Start.Y*(1.-Reach)-3.6*MantleBrace(T),
+        FMath::Lerp(ReachZ,CrouchedEye,MantlePull(T,bFromShore))+(StandingEye-CrouchedEye)*MantleStand(T));
+}
+
+struct FMantleHand
+{
+    FVector Centre;
+    double Closure, Angle;
+};
+
+FMantleHand MantleHandAt(const FVector& Eye,double T,int32 Side,bool bFromShore)
+{
+    const double Delay=Side>0 ? (bFromShore ? .048 : .088) : 0.;
+    FVector From=Eye+FVector(20.,Side*MantleHandSpacing,-47.);
+    FVector Recover=Eye+FVector(5.,Side*30.,-81.);
+    if (bFromShore)
+    {
+        // Bring the palm above the lip before it moves across the edge.
+        From.X=FMath::Min(From.X,-6.);
+        const double Raise=FMath::SmoothStep(.020+Delay,.15+Delay,T);
+        From=FMath::Lerp(From,FVector(-8.,Side*MantleHandSpacing,8.),Raise);
+        Recover.Z=FMath::Max(6.,Recover.Z);
+    }
+    const double Contact=FMath::SmoothStep((bFromShore ? .125 : .015)+Delay,(bFromShore ? .235 : .20)+Delay,T);
+    const double Transfer=FMath::SmoothStep((bFromShore ? .34 : .45)+Delay,(bFromShore ? .51 : .66)+Delay,T);
+    const double Release=FMath::SmoothStep((bFromShore ? .298 : .63)+Delay,(bFromShore ? .535 : .91)+Delay,T);
+    const FVector Palm(3.+(Side>0 ? 27. : 10.)*Transfer,Side*MantleHandSpacing,(bFromShore ? 3.4 : 2.7)+2.4*Transfer);
+    return {FMath::Lerp(FMath::Lerp(From,Palm,Contact),Recover,Release),
+        Contact*(1.-Transfer),.17*(1.-Contact)-.14*Release};
+}
+
+bool DryMantleGrip(UWorld& World,const FCollisionQueryParams& Query,const FTransform& Frame,
+    const UPrimitiveComponent& Support,int32 Instance=INDEX_NONE)
+{
+    for (int32 Side : {-1,1})
+    {
+        FVector Top=Frame.TransformPositionNoScale({8.,Side*MantleHandSpacing,0.});
+        const double ExpectedZ=Top.Z;
+        if (!FindClimbFloor(World,Query,Top,&Support,.78,Instance) || FMath::Abs(Top.Z-ExpectedZ)>5.) return false;
+        const FVector Front=Frame.TransformPositionNoScale({-10.,Side*MantleHandSpacing,-5.});
+        const FVector Back=Frame.TransformPositionNoScale({12.,Side*MantleHandSpacing,-5.});
+        FHitResult Face;
+        if (!World.LineTraceSingleByChannel(Face,Front,Back,ECC_Visibility,Query) || !Face.IsValidBlockingHit() ||
+            Face.GetComponent()!=&Support || FMath::Abs(Face.ImpactNormal.Z)>.42 ||
+            (Instance!=INDEX_NONE && Face.Item!=INDEX_NONE && Face.Item!=Instance)) return false;
+    }
+    return true;
+}
+
+bool DryMantleHandsClear(UWorld& World,const FCollisionQueryParams& Query,const FTransform& Frame,
+    const FVector& From,const FVector& To,double Before,double After)
+{
+    for (int32 Side : {-1,1})
+    {
+        const FMantleHand A=MantleHandAt(From,Before,Side,true), B=MantleHandAt(To,After,Side,true);
+        const FVector Shoulder=To+FVector(-9.,Side*19.,-38.);
+        const FVector Wrist=B.Centre+FQuat(FVector::RightVector,B.Angle).RotateVector({-7.,Side*4.,2.5});
+        if (FVector::DistSquared(Shoulder,Wrist)>FMath::Square(UpperArmLength+ForearmLength+1.) ||
+            World.SweepTestByChannel(Frame.TransformPositionNoScale(A.Centre),Frame.TransformPositionNoScale(B.Centre),
+                FQuat::Identity,ECC_Pawn,FCollisionShape::MakeSphere(2.),Query) ||
+            World.LineTraceTestByChannel(Frame.TransformPositionNoScale(Shoulder),Frame.TransformPositionNoScale(Wrist),
+                ECC_Pawn,Query)) return false;
+    }
+    return true;
 }
 }
 
@@ -237,6 +340,7 @@ USceneComponent* ASailingMegaIsland::NearbyPierLadder(const USailingExplorer& Ex
 void USailingExplorer::FoldClimbingArms()
 {
     ClimbSupport.Reset();
+    MantleStartEyeHeight.Reset();
     if (ClimbingArms) ClimbingArms->SetVisibility(false);
 }
 
@@ -308,7 +412,7 @@ void USailingExplorer::StepPierClimb(const ASailingYachtPawn& Yacht,float Dt)
     const double Lift=(Rung+FMath::SmoothStep(.075,.88,Progress-Rung))/Pulls;
     const double Sway=FMath::Sin(Progress*UE_PI)*(Mount*(1.-Over));
     const FVector Local(FMath::Lerp(FMath::Lerp(ClimbStartEye.X,-62.,Mount),LadderLandingX,Over),
-        ClimbStartEye.Y*(1.-Mount)+2.6*Sway,FMath::Lerp(ClimbStartEye.Z,139.,Lift)+(StandingEye-139.)*Over);
+        ClimbStartEye.Y*(1.-Mount)+2.6*Sway,FMath::Lerp(ClimbStartEye.Z,139.,Lift)+(EyeHeight-139.)*Over);
     const double ViewPitch=13.-42.*FMath::SmoothStep(.44,.77,T)+19.*Over;
     const FRotator Pose(FMath::Lerp(ClimbStartView.Pitch,ViewPitch,Mount),
         ClimbStartView.Yaw+Mount*FMath::FindDeltaAngleDegrees(double(ClimbStartView.Yaw),Frame.Rotator().Yaw),
@@ -359,91 +463,192 @@ bool USailingExplorer::TryPierMantle(const ASailingYachtPawn& Yacht)
     if (Eye.Z<Water-19.) return false;
     const FVector Looking=FRotator(0,Yaw,0).Vector();
     const FVector Forward=Movement.X>.15 ? MoveDirection().GetSafeNormal2D() : Looking;
-    FCollisionQueryParams Query(SCENE_QUERY_STAT(WoodenPierEdge),true);
+    return TryMantle(Yacht,Forward,Water,false);
+}
+
+double USailingExplorer::MantleBodyDepth(double StartHeight,double LocalStartZ,double Progress)
+{
+    // When reaching down for a low edge, bend the legs while the feet keep
+    // their height. The same capsule then follows the pull over the lip.
+    const double Duck=FMath::Min(0.,MantleReachHeight(LocalStartZ)-LocalStartZ)*FMath::SmoothStep(0.,.22,Progress);
+    return FMath::Lerp(StartHeight+Duck,CrouchEyeHeight,MantlePull(Progress,true))+
+        (EyeHeight-CrouchEyeHeight)*MantleStand(Progress);
+}
+
+bool USailingExplorer::MantleSegmentClear(const FCollisionQueryParams& Query,FVector From,FVector To,
+    double Before,double After,TOptional<double> StartHeight,double LocalStartZ) const
+{
+    if (!StartHeight)
+        return !GetWorld()->SweepTestByChannel(From,To,FQuat::Identity,ECC_Pawn,
+            FCollisionShape::MakeSphere(MantleEyeClearance),Query);
+
+    const double FromDepth=MantleBodyDepth(*StartHeight,LocalStartZ,Before);
+    const double ToDepth=MantleBodyDepth(*StartHeight,LocalStartZ,After);
+    // The legs tuck during the pull. Sweep the taller capsule from the two
+    // poses with its base at the height of the feet at each endpoint.
+    constexpr double FloorClearance=4.;
+    const double HalfHeight=.5*(FMath::Max(FromDepth,ToDepth)+CrownAboveEyeCm-FloorClearance);
+    From.Z+=HalfHeight+FloorClearance-FromDepth;
+    To.Z+=HalfHeight+FloorClearance-ToDepth;
+    return !GetWorld()->SweepTestByChannel(From,To,FQuat::Identity,ECC_Pawn,
+        FCollisionShape::MakeCapsule(BodyRadius,HalfHeight),Query);
+}
+
+bool USailingExplorer::TryMantle(const ASailingYachtPawn& Yacht,FVector Direction,double ReferenceZ,bool bFromShore)
+{
+    const FVector Eye=GetComponentLocation();
+    const FVector Looking=FRotator(0,Yaw,0).Vector();
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(SailingMantle),true);
     Query.AddIgnoredComponent(Cast<UPrimitiveComponent>(Yacht.GetRootComponent()));
-    for (double Height : {26.,49.,73.,94.})
+    TOptional<double> StartHeight;
+    if (bFromShore) StartHeight=Eye.Z-Feet.Z;
+    constexpr double ShoreProbes[]={55.,75.,95.,115.,135.,155.,175.}, PierProbes[]={26.,49.,73.,94.};
+    const auto Heights=bFromShore ? MakeArrayView(ShoreProbes) : MakeArrayView(PierProbes);
+    for (double Height : Heights)
     {
-        const FVector From(Eye.X,Eye.Y,Water+Height);
+        const FVector From(Eye.X,Eye.Y,ReferenceZ+Height);
         FHitResult Ledge;
-        if (!GetWorld()->LineTraceSingleByChannel(Ledge,From,From+Forward*128.,ECC_Visibility,Query)) continue;
-        auto* Deck=Ledge.GetComponent();
-        if (!Deck || !Deck->ComponentHasTag(TEXT("ClimbablePierDeck")) || FMath::Abs(Ledge.ImpactNormal.Z)>.42) continue;
+        if (!GetWorld()->LineTraceSingleByChannel(Ledge,From,From+Direction*(bFromShore ? ShoreMantleReach : 128.),
+            ECC_Visibility,Query) || Ledge.bStartPenetrating || FMath::Abs(Ledge.ImpactNormal.Z)>.42) continue;
+        auto* Support=Ledge.GetComponent();
+        if (!Support || Support->GetCollisionResponseToChannel(ECC_Pawn)!=ECR_Block ||
+            Support->IsSimulatingPhysics() || (!bFromShore && !Support->ComponentHasTag(TEXT("ClimbablePierDeck")))) continue;
         const FVector Inland=-Ledge.ImpactNormal.GetSafeNormal2D();
-        if (FVector::DotProduct(Looking,Inland)<.53 || FVector::DotProduct(Forward,Inland)<.47) continue;
-        const FVector Probe=Ledge.ImpactPoint+Inland*MantleLandingX;
+        if (FVector::DotProduct(Direction,Inland)<.47 || (!bFromShore && FVector::DotProduct(Looking,Inland)<.53)) continue;
+
+        const FVector Probe=Ledge.ImpactPoint+Inland*(bFromShore ? 9. : MantleLandingX);
+        const double Upper=ReferenceZ+(bFromShore ? ShoreMantleMaxRise+8. : 122.);
+        const double Lower=ReferenceZ+(bFromShore ? ShoreMantleMinRise-4. : -9.);
         FHitResult Top;
-        if (!GetWorld()->LineTraceSingleByChannel(Top,FVector(Probe.X,Probe.Y,Water+122.),
-            FVector(Probe.X,Probe.Y,Water-9.),ECC_Visibility,Query) || Top.GetComponent()!=Deck ||
-            Top.ImpactNormal.Z<.78 || Top.ImpactPoint.Z<Water+4. ||
+        if (!GetWorld()->LineTraceSingleByChannel(Top,FVector(Probe.X,Probe.Y,Upper),FVector(Probe.X,Probe.Y,Lower),
+            ECC_Visibility,Query) || Top.GetComponent()!=Support || Top.ImpactNormal.Z<.78 ||
             (Top.Item!=INDEX_NONE && Ledge.Item!=INDEX_NONE && Top.Item!=Ledge.Item)) continue;
+        const double Rise=Top.ImpactPoint.Z-ReferenceZ;
+        if (bFromShore)
+        {
+            if (Rise<ShoreMantleMinRise || Rise>ShoreMantleMaxRise ||
+                Top.ImpactPoint.Z<Feet.Z+18. || Top.ImpactPoint.Z>Eye.Z+42.) continue;
+        }
+        else if (Rise<4.) continue;
+
         const FTransform Frame(Inland.Rotation(),FVector(Ledge.ImpactPoint.X,Ledge.ImpactPoint.Y,Top.ImpactPoint.Z));
         FVector Foot;
-        if (!ClearLanding(*GetWorld(),Yacht,Frame,MantleLandingX,Foot,nullptr,Deck)) continue;
-        const FVector Entry=Frame.TransformPosition({-43.,0.,FMath::Max(Eye.Z-Top.ImpactPoint.Z,22.)});
-        if (GetWorld()->SweepTestByChannel(Eye,Entry,FQuat::Identity,ECC_Pawn,FCollisionShape::MakeSphere(15.),Query)) continue;
-        BeginPierMotion(*Deck,Frame,FMath::Lerp(1.21,1.48,FMath::SmoothStep(32.,104.,Top.ImpactPoint.Z-Water)),
-            ESkipperMode::PierMantle);
-        StepPierMantle(Yacht,0.);
+        if (!ClearLanding(*GetWorld(),Yacht,Frame,MantleLandingX,Foot,nullptr,Support)) continue;
+        if (bFromShore)
+        {
+            if (!DryMantleGrip(*GetWorld(),Query,Frame,*Support,Top.Item)) continue;
+            const auto HasFooting=[&](FVector Offset)
+            {
+                FVector Edge=Foot+Frame.TransformVectorNoScale(Offset);
+                return FindClimbFloor(*GetWorld(),Query,Edge,Support,.78,Top.Item) && FMath::Abs(Edge.Z-Foot.Z)<9.;
+            };
+            constexpr double Footprint=BodyRadius-3.;
+            if (!HasFooting({Footprint,0,0}) || !HasFooting({-Footprint,0,0}) ||
+                !HasFooting({0,Footprint,0}) || !HasFooting({0,-Footprint,0})) continue;
+        }
+
+        const FVector LocalStart=Frame.InverseTransformPositionNoScale(Eye);
+        constexpr int32 PathSamples=20;
+        FVector Previous=LocalStart;
+        bool bPathClear=true;
+        for (int32 I=1; I<=PathSamples; ++I)
+        {
+            const double T=double(I)/PathSamples, Before=double(I-1)/PathSamples;
+            const FVector Next=MantleEyeAt(LocalStart,T,bFromShore,EyeHeight,CrouchEyeHeight);
+            if (!MantleSegmentClear(Query,Frame.TransformPosition(Previous),Frame.TransformPosition(Next),
+                    Before,T,StartHeight,LocalStart.Z) ||
+                (bFromShore && !DryMantleHandsClear(*GetWorld(),Query,Frame,Previous,Next,Before,T)))
+            {
+                bPathClear=false;
+                break;
+            }
+            Previous=Next;
+        }
+        if (!bPathClear) continue;
+
+        const double Duration=FMath::Lerp(1.21,1.48,FMath::SmoothStep(bFromShore ? ShoreMantleMinRise : 32.,
+            bFromShore ? ShoreMantleMaxRise : 104.,Rise));
+        BeginPierMotion(*Support,Frame,Duration,ESkipperMode::PierMantle);
+        MantleStartEyeHeight=StartHeight;
+        StepMantle(Yacht,0.);
         return true;
     }
     return false;
 }
 
-void USailingExplorer::StepPierMantle(const ASailingYachtPawn& Yacht,float Dt)
+void USailingExplorer::FallFromMantle(const ASailingYachtPawn& Yacht,double Progress)
 {
-    const auto* Deck=Cast<UPrimitiveComponent>(ClimbSupport.Get());
-    if (!Deck)
+    const FVector Eye=GetComponentLocation();
+    if (!MantleStartEyeHeight)
     {
         FoldClimbingArms();
-        EnterWater(Yacht,GetComponentLocation(),FVector::ZeroVector,0.);
+        EnterWater(Yacht,Eye,FVector::ZeroVector,0.);
         return;
     }
-    const FTransform Frame=ClimbAnchor*NoScale(*Deck);
+
+    const double BodyDepth=MantleBodyDepth(*MantleStartEyeHeight,ClimbStartEye.Z,Progress);
+    FoldClimbingArms();
+    State=ESkipperMode::Shore;
+    StandAt(Eye-FVector(0,0,BodyDepth),FVector::ZeroVector);
+    bGrounded=false;
+    bStandWhenClear=bCrouched=!HasHeadroom(Feet,EyeHeight);
+    EyeHeightCm=BodyDepth;
+}
+
+void USailingExplorer::StepMantle(const ASailingYachtPawn& Yacht,float Dt)
+{
     const double Before=ClimbTime/ClimbDuration;
+    auto* Support=Cast<UPrimitiveComponent>(ClimbSupport.Get());
+    if (!Support || !Support->IsQueryCollisionEnabled() || Support->GetCollisionResponseToChannel(ECC_Pawn)!=ECR_Block)
+    {
+        FallFromMantle(Yacht,Before);
+        return;
+    }
+
+    const bool bFromShore=MantleStartEyeHeight.IsSet();
+    const FTransform Frame=ClimbAnchor*NoScale(*Support);
     FVector Foot;
-    if (Before>.43 && !bClimbReturning && !ClearLanding(*GetWorld(),Yacht,Frame,MantleLandingX,Foot,nullptr,Deck))
+    if ((bFromShore || Before>.43) && !bClimbReturning &&
+        !ClearLanding(*GetWorld(),Yacht,Frame,MantleLandingX,Foot,nullptr,Support))
         bClimbReturning=true;
-    ClimbTime=FMath::Max(0.,ClimbTime+(bClimbReturning ? -Dt : Dt));
-    const double T=FMath::Min(1.,ClimbTime/ClimbDuration);
-    const double Reach=FMath::SmoothStep(0.,.22,T), Pull=FMath::SmoothStep(.15,.59,T);
-    const double Across=FMath::SmoothStep(.38,.88,T), Stand=FMath::SmoothStep(.68,1.,T);
-    const double Brace=FMath::SmoothStep(.12,.33,T)-FMath::SmoothStep(.46,.75,T);
-    const FVector Local(FMath::Lerp(FMath::Lerp(ClimbStartEye.X,-43.,Reach),MantleLandingX,Across),
-        ClimbStartEye.Y*(1.-Reach)-3.6*Brace,FMath::Lerp(ClimbStartEye.Z,103.,Pull)+(StandingEye-103.)*Stand);
+    const double Time=FMath::Clamp(ClimbTime+(bClimbReturning ? -Dt : Dt),0.,ClimbDuration);
+    const double T=Time/ClimbDuration;
+    const double Reach=FMath::SmoothStep(0.,.22,T), Stand=MantleStand(T), Brace=MantleBrace(T);
+    const FVector Local=MantleEyeAt(ClimbStartEye,T,bFromShore,EyeHeight,CrouchEyeHeight);
     const double Tilt=FMath::SmoothStep(.20,.58,T)-FMath::SmoothStep(.67,.99,T);
     const double PitchUp=FMath::SmoothStep(.0,.19,T)-FMath::SmoothStep(.21,.40,T);
     const FRotator Pose(FMath::Lerp(ClimbStartView.Pitch,-7.,Reach)+16.*PitchUp-31.*Tilt,
         ClimbStartView.Yaw+Reach*FMath::FindDeltaAngleDegrees(double(ClimbStartView.Yaw),Frame.Rotator().Yaw),
         ClimbStartView.Roll*(1.-Reach)-4.6*Brace+1.4*(FMath::SmoothStep(.49,.66,T)-Stand));
     const FVector NextEye=Frame.TransformPosition(Local);
-    FCollisionQueryParams Query(SCENE_QUERY_STAT(PierMantleEye),true);
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(SailingMantlePath),true);
     Query.AddIgnoredComponent(Cast<UPrimitiveComponent>(Yacht.GetRootComponent()));
-    if (!bClimbReturning && Dt>0. && GetWorld()->SweepTestByChannel(GetComponentLocation(),NextEye,FQuat::Identity,
-        ECC_Pawn,FCollisionShape::MakeSphere(14.),Query))
+    if (bFromShore && !bClimbReturning && Before<.59 && !DryMantleGrip(*GetWorld(),Query,Frame,*Support))
     {
-        ClimbTime=Before*ClimbDuration;
         bClimbReturning=true;
         return;
     }
+    if (Dt>0. && (!MantleSegmentClear(Query,GetComponentLocation(),NextEye,Before,T,MantleStartEyeHeight,ClimbStartEye.Z) ||
+        (bFromShore && !DryMantleHandsClear(*GetWorld(),Query,Frame,
+            Frame.InverseTransformPosition(GetComponentLocation()),Local,Before,T))))
+    {
+        if (bClimbReturning) FallFromMantle(Yacht,Before);
+        else bClimbReturning=true;
+        return;
+    }
+    ClimbTime=Time;
     SetWorldLocationAndRotation(NextEye,Pose);
     Yaw=Pose.Yaw; Pitch=Pose.Pitch;
-    Depth=FMath::Max(0.,Yacht.RenderedSurfaceHeightM(FVector2D(NextEye)*.01)-NextEye.Z*.01);
+    Depth=bFromShore ? 0. : FMath::Max(0.,Yacht.RenderedSurfaceHeightM(FVector2D(NextEye)*.01)-NextEye.Z*.01);
     FSurface Arms;
     for (int32 Side : {-1,1})
     {
-        const double Delay=Side>0 ? .088 : 0.;
-        const double Contact=FMath::SmoothStep(.015+Delay,.20+Delay,T);
-        const double Transfer=FMath::SmoothStep(.45+Delay,.66+Delay,T);
-        const double Release=FMath::SmoothStep(.63+Delay,.91+Delay,T);
-        const FVector ReachFrom=Local+FVector(20.,Side*26.,-47.);
-        const FVector Palm(3.+(Side>0 ? 27. : 10.)*Transfer,Side*26.,2.7+2.4*Transfer);
-        const FVector Recover=Local+FVector(5.,Side*30.,-81.);
-        DrawArm(Arms,Local,FMath::Lerp(FMath::Lerp(ReachFrom,Palm,Contact),Recover,Release),Side,
-            Contact*(1.-Transfer),.17*(1.-Contact)-.14*Release,true);
+        const FMantleHand Hand=MantleHandAt(Local,T,Side,bFromShore);
+        DrawArm(Arms,Local,Hand.Centre,Side,Hand.Closure,Hand.Angle,true);
     }
     ClimbingArms->SetWorldTransform(Frame);
     Arms.Apply(*ClimbingArms,0);
-    if (auto* City=Yacht.Meridian())
+    if (auto* City=Yacht.Meridian(); City && !bFromShore)
     {
         auto* Audio=City->IslandAudio();
         if (Before<.08 && T>=.08) Audio->Event(TEXT("Move_SwimStroke"),Frame.TransformPosition({-52.,0.,-37.}),.36f);
@@ -452,17 +657,20 @@ void USailingExplorer::StepPierMantle(const ASailingYachtPawn& Yacht,float Dt)
     }
     if (bClimbReturning)
     {
-        if (T<=0.)
-        {
-            FoldClimbingArms();
-            EnterWater(Yacht,GetComponentLocation(),FVector::ZeroVector,0.);
-        }
+        if (T<=0.) FallFromMantle(Yacht,0.);
         return;
     }
     if (T<1.) return;
-    if (!ClearLanding(*GetWorld(),Yacht,Frame,MantleLandingX,Foot,nullptr,Deck)) { bClimbReturning=true; return; }
+    if (!ClearLanding(*GetWorld(),Yacht,Frame,MantleLandingX,Foot,nullptr,Support)) { bClimbReturning=true; return; }
+    const FVector StandingPosition=Foot+FVector(0,0,EyeHeight);
+    if (bFromShore && !MantleSegmentClear(Query,NextEye,StandingPosition,1.,1.,MantleStartEyeHeight,ClimbStartEye.Z))
+    {
+        bClimbReturning=true;
+        return;
+    }
     FoldClimbingArms();
     State=ESkipperMode::Shore;
     StandAt(Foot,FVector::ZeroVector);
-    SetWorldLocationAndRotation(Foot+FVector(0.,0.,EyeHeightCm),FRotator(Pitch,Yaw,0.));
+    GroundSupport=Support;
+    SetWorldLocationAndRotation(StandingPosition,FRotator(Pitch,Yaw,0.));
 }

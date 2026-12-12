@@ -62,7 +62,11 @@ public:
     USailingFinds& Finds() const { return *CoastalFinds; }
     bool HasCoralCoast() const { return bCoralPass; }
     ASailingMegaIsland* Meridian() const { return City.Get(); }
-    void SecureMooring(int32 Berth);
+    bool CanOfferMooring(int32 Berth) const;
+    bool BeginMooring(int32 Berth);
+    bool MooringInProgress() const;
+    bool MooringInterrupted() const;
+    FVector MooringLanding() const { return BerthLandingCm; }
     void ReleaseMooring();
     const Sailing::FShoreMap* ShoreGeometry() const { return ShoreMap.Get(); }
     double SurfaceHeightM(FVector2D XYm) const;
@@ -80,7 +84,7 @@ public:
     Sailing::FSail ReadSail() const;
     void DriveHelm(float DeltaSeconds, int32 Steering, int32 Throttle, int32 Ease);
     void SetRudder(double Value);
-    void SetThrottle(double Value) { Helm.Throttle = Helm.Mooring.Active() ? 0. : FMath::Clamp(Value, -1.0, 1.0); }
+    void SetThrottle(double Value) { Helm.Throttle = Helm.Mooring.Active() || MooringInProgress() ? 0. : FMath::Clamp(Value, -1.0, 1.0); }
     void SetEngineRunning(bool bRunning);
     void ResumeAutoTrim() { Helm.bAutoTrim = true; }
     void CycleView();
@@ -137,6 +141,25 @@ private:
     Sailing::FHelm Helm;
     FCriticalSection HelmMutex;
     Sailing::FHelm PhysicsHelm;
+    Sailing::FMooringDrive MooringDrive, PhysicsMooringDrive;
+    enum class EBerthing : uint8 { Idle, Braking, Following, Securing, Stopping, Stopped };
+    using FMooringRoute = TArray<Sailing::FMooringPose, TInlineAllocator<4>>;
+    EBerthing Berthing = EBerthing::Idle;
+    int32 ApproachingBerth = INDEX_NONE, MooringWaypoint = 0;
+    FVector BerthLandingCm = FVector::ZeroVector;
+    Sailing::FMooringPose BerthTarget;
+    FMooringRoute MooringRoute;
+    double MooringCheckIn = 0., MooringStalledFor = 0., MooringBestError = DBL_MAX;
+    mutable int32 ProbedBerth = INDEX_NONE;
+    mutable bool bProbedMooringOffer = false;
+    mutable double ProbeMooringAgainAt = 0.;
+    void PrepareToLeaveHelm();
+    void UpdateExplorerView();
+    Sailing::FMooringPose MooringPose() const;
+    bool MooringLegClear(Sailing::FMooringPose From, Sailing::FMooringPose To) const;
+    bool FindMooringRoute(Sailing::FMooringPose From, Sailing::FMooringPose To, FMooringRoute& Result) const;
+    TOptional<FVector> PlanMooring(int32 Berth, Sailing::FMooringPose& Target) const;
+    void AdvanceMooring(double Dt);
     TSharedPtr<const Sailing::FShoreMap, ESPMode::ThreadSafe> ShoreMap;
     Sailing::FShoreGuard PhysicsShoreGuard;
     std::atomic<bool> bRefloatRequested{false};

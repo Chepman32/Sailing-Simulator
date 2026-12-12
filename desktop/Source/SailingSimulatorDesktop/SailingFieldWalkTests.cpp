@@ -1,14 +1,17 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Camera/PlayerCameraManager.h"
+#include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Engine.h"
+#include "GameFramework/HUDHitBox.h"
 #include "InputKeyEventArgs.h"
 #include "Slate/SceneViewport.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/ScopeExit.h"
 #include "SailingArchipelago.h"
 #include "SailingCollection.h"
 #include "SailingExplorer.h"
@@ -184,6 +187,7 @@ bool FSailingFieldWalk::RunTest(const FString&)
     auto* Yacht=Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
     if (!Yacht || !Yacht->Meridian() || !World->GetMapName().EndsWith(TEXT("CoralPass"))) return false;
     auto& Diver=Yacht->Explorer();
+    auto& Island=*Yacht->Meridian();
     auto& Wallet=*World->GetGameInstance()->GetSubsystem<USailingWallet>();
     if (!TestTrue(TEXT("Fresh helm and wallet"),!Diver.Away() && Wallet.Balance()==1000)) return false;
     const auto Tap=[&](FKey Key)
@@ -194,7 +198,6 @@ bool FSailingFieldWalk::RunTest(const FString&)
     if (FParse::Param(FCommandLine::Get(),TEXT("SailingFieldCompareLaunch")))
     {
         // The driving comparison starts after ownership and leaves the wallet alone.
-        auto& Island=*Yacht->Meridian();
         Island.InitFieldCollection(Wallet);
         Island.Economy->State.bWorkboat=true;
         Island.Advance(*Yacht,.1f);
@@ -223,6 +226,19 @@ bool FSailingFieldWalk::RunTest(const FString&)
     bool Continuing=false,PhoneBought=false,ThreePaid=false,FourthPaid=false;
     const bool Phone=FParse::Param(FCommandLine::Get(),TEXT("SailingFieldPhone"));
     const bool Recover=FParse::Param(FCommandLine::Get(),TEXT("SailingFieldRecover"));
+    const bool Tutorial=FParse::Param(FCommandLine::Get(),TEXT("SailingFieldTutorial"));
+    const auto ReloadProgress=[&](USailingPortSave* Profile)
+    {
+        TArray<uint8> Bytes;
+        if (!TestTrue(TEXT("Serialize the temporary profile"),UGameplayStatics::SaveGameToMemory(Profile,Bytes))) return false;
+        auto* Saved=Cast<USailingPortSave>(UGameplayStatics::LoadGameFromMemory(Bytes));
+        if (!TestTrue(TEXT("Reload valid progress and wallet"),Saved && Saved->State.Valid() &&
+            Wallet.RestoreSnapshot(Saved->Balance,Saved->Cargo))) return false;
+        Island.Economy=Saved;
+        return true;
+    };
+    const FString OrderHint=Sailing::Localization::String(TEXT("Ready · Select to send"));
+    const auto TeachesNacreOrder=[&] { return Island.PhoneRows(0,Wallet)[2].EndsWith(OrderHint); };
     const auto StoreKey=[&](FKey Key)
     {
         Tap(EKeys::I);
@@ -237,6 +253,9 @@ bool FSailingFieldWalk::RunTest(const FString&)
         if (Phone && !PhoneBought && Wallet.Balance()>=3500)
         {
             const int64 Before=Wallet.Balance();
+            if (Tutorial)
+                TestTrue(TEXT("The base phone points to Store when an upgrade is affordable"),
+                    Island.PhoneRows(0,Wallet).Last().Contains(TEXT("3 Store")));
             StoreKey(EKeys::Four);
             PhoneBought=TestEqual(TEXT("Buy survey handset"),Wallet.Balance(),Before-3500);
         }
@@ -374,6 +393,18 @@ bool FSailingFieldWalk::RunTest(const FString&)
                         const auto Bit=Sailing::Collection::ItemBit(Entry.Item);
                         if (!(Recorded&Bit)) AddInfo(FString::Printf(TEXT("%s new type %s; wallet %lld"),
                             Continuing ? TEXT("Continuation") : TEXT("Start"),Sailing::Cargo::Get(Entry.Item).Name,Wallet.Balance()));
+                        if (Tutorial && !Recorded)
+                        {
+                            Tap(EKeys::I);
+                            TestEqual(TEXT("The first actual beach pickup explains the collection"),
+                                Island.PhoneRows(0,Wallet).Last(),
+                                Sailing::Localization::String(TEXT("First find logged · New types earn credits · Choose 2 Collection")));
+                            Tap(EKeys::Two);
+                            TestTrue(TEXT("2 opens Collection with the beach pickup"),
+                                Player->GetPanel()==ESailingPanel::Phone && Player->GetPhonePage()==1 &&
+                                Island.PhoneRows(1,Wallet)[0].Contains(TEXT("1/8")));
+                            Tap(EKeys::I);
+                        }
                         Recorded|=Bit;
                     }
                 CheckPurchases();
@@ -423,6 +454,35 @@ bool FSailingFieldWalk::RunTest(const FString&)
             FCrc::MemCrc32(Cargo.GetData(),Cargo.Num()*sizeof(int32)),Wallet.Balance()));
         if (!TestTrue(TEXT("Matched western checkpoint"),Count(Recorded,EHabitat::Coast)==3 &&
             Count(Recorded,EHabitat::Reef)==2 && Wallet.Balance()==2020)) return false;
+        if (Tutorial)
+        {
+            if (!TestTrue(TEXT("The western shore left real nacre in the hold"),
+                Wallet.Find(Sailing::Cargo::EItem::Nacre)!=INDEX_NONE)) return false;
+            if (!TestTrue(TEXT("Save the current hold to the temporary checkpoint"),Island.SaveFieldInventory(Wallet))) return false;
+            USailingPortSave* Checkpoint=Island.Economy;
+            auto* Legacy=DuplicateObject(Checkpoint,&Island);
+            Legacy->Schema=1;
+            Legacy->State.FieldJournal=0;
+            if (!ReloadProgress(Legacy)) return false;
+            TestTrue(TEXT("A schema 1 profile with untracked cargo sees its ready order"),
+                Island.Economy->State.FieldJournal==0 && TeachesNacreOrder());
+            Island.Economy->State.FieldJournal=ItemBit(Sailing::Cargo::EItem::Nacre);
+            TestTrue(TEXT("An order can be ready after only one recorded find type"),TeachesNacreOrder());
+
+            if (!ReloadProgress(Checkpoint)) return false;
+            Tap(EKeys::I);
+            Tap(EKeys::One);
+            TestTrue(TEXT("Reopening the actual checkpoint shows the ready order"),TeachesNacreOrder());
+            const int64 BeforeOrder=Wallet.Balance();
+            Tap(EKeys::Six);
+            TestEqual(TEXT("6 ships the naturally collected nacre and pays the usual reward"),Wallet.Balance(),BeforeOrder+900);
+            TestEqual(TEXT("After payment the base phone points to Collection while upgrades are out of reach"),
+                Island.PhoneRows(0,Wallet).Last(),
+                Sailing::Localization::String(TEXT("Set bonuses help fund upgrades · 2 Collection")));
+            TestFalse(TEXT("The submission tip is gone after payment"),TeachesNacreOrder());
+            AddInfo(FString::Printf(TEXT("Tutorial order: natural nacre, wallet %lld -> %lld"),BeforeOrder,Wallet.Balance()));
+            Tap(EKeys::I);
+        }
         Continuing=true;
         if (Branch==TEXT("Pier"))
         {
@@ -447,8 +507,10 @@ bool FSailingFieldWalk::RunTest(const FString&)
     }
     if (Recover)
     {
-        auto& Island=*Yacht->Meridian();
         if (!TestTrue(TEXT("Recover after buying sonar on the field route"),Island.HasSonar())) return false;
+        if (Tutorial)
+            TestEqual(TEXT("The Store still tells owners how to open the sonar chart"),
+                Island.PhoneRows(2,Wallet)[1],Sailing::Localization::String(TEXT("Sonar · Owned · Q Chart")));
         Island.Advance(*Yacht,.1f);
         FVector Target;
         int32 Nearest=INDEX_NONE;
@@ -480,7 +542,11 @@ bool FSailingFieldWalk::RunTest(const FString&)
             return true;
         };
         // A surface approach west of Long Cay, then follow its southern shelf.
+        const double SwimBeforeLongCay=SwimM;
         if (!SwimTo({6500.,35000.,0.}) || !SwimTo({9500.,4800.,0.}) || !SwimTo(Target)) return false;
+        if (Tutorial)
+            AddInfo(FString::Printf(TEXT("Skipper Cay to Long Cay: %.0f m swimming on the surface approach"),
+                SwimM-SwimBeforeLongCay));
         TestTrue(TEXT("The selected signal remains the waypoint on approach"),Player->ChartView().HasWaypoint());
         const auto SeekCrate=[&]()
         {
@@ -516,12 +582,19 @@ bool FSailingFieldWalk::RunTest(const FString&)
         if (!Go(Target,false,false)) return false;
         Tap(EKeys::E);
         TestEqual(TEXT("Return to the site cannot pay twice"),Wallet.Balance(),Before+Reward);
-        TArray<uint8> Bytes;
-        if (!TestTrue(TEXT("Serialize the actual recovery transaction"),UGameplayStatics::SaveGameToMemory(Island.Economy,Bytes))) return false;
-        auto* Saved=Cast<USailingPortSave>(UGameplayStatics::LoadGameFromMemory(Bytes));
-        if (!TestTrue(TEXT("Reload valid progress and wallet"),Saved && Saved->State.Valid() &&
-            Wallet.RestoreSnapshot(Saved->Balance,Saved->Cargo))) return false;
-        Island.Economy=Saved;
+        if (!ReloadProgress(Island.Economy)) return false;
+        if (Tutorial)
+        {
+            Tap(EKeys::I);
+            Tap(EKeys::One);
+            TestTrue(TEXT("A loaded advanced profile still shows the order as sent"),Island.PhoneRows(0,Wallet)[2].EndsWith(TEXT("Sent")));
+            TestFalse(TEXT("Reloading after an upgrade does not restart the order tip"),TeachesNacreOrder());
+            Tap(EKeys::Six);
+            TestEqual(TEXT("The same order cannot pay on reload"),Wallet.Balance(),Before+Reward);
+            TestEqual(TEXT("The saved completion is recognized on the normal send key"),Player->NoticeText(),
+                FString(TEXT("This order has already been paid.")));
+            Tap(EKeys::I);
+        }
         // Recreate the sonar sites as a new level does, from saved recovery bits.
         for (auto& Cache : Island.SurveyCaches) if (Cache) Cache->DestroyComponent();
         Island.SurveyCaches.Reset();
@@ -533,25 +606,37 @@ bool FSailingFieldWalk::RunTest(const FString&)
         Tap(EKeys::E);
         TestEqual(TEXT("Persisted recovery pays once"),Wallet.Balance(),Before+Reward);
 
-        // Stage the next approach near East Cay; the dive and recovery still use
-        // player movement and input. This does not cover the ocean crossing.
         constexpr int32 Second=2;
         if (!TestTrue(TEXT("East Cay is a distinct second contact"),Second!=Nearest)) return false;
         const auto SecondSite=Island.SurveyLocation(Second);
         if (!TestTrue(TEXT("East Cay remains available after loading"),SecondSite.IsSet())) return false;
         Target=*SecondSite;
-        TOptional<FVector> Entry;
-        for (int32 I=0; I<8 && !Entry.IsSet(); ++I)
+        if (Tutorial)
         {
-            const double A=I*UE_PI/4.;
-            FVector Candidate=Target+FVector(800.*FMath::Cos(A),800.*FMath::Sin(A),0.);
-            Candidate.Z=100.*Yacht->SurfaceHeightM(FVector2D(Candidate)*.01);
-            FVector Ground,Normal;
-            if (SailingCoastalGround(*Yacht,FVector2D(Candidate),Ground,Normal,30000.) && Ground.Z<Candidate.Z-200.)
-                Entry=Candidate;
+            const FVector From=Diver.GetComponentLocation();
+            const double ChannelY=FMath::Min(From.Y,Target.Y)-4500.;
+            const double SwimBefore=SwimM;
+            if (!SwimTo({From.X,ChannelY,0.}) || !SwimTo({Target.X,ChannelY,0.}) || !SwimTo(Target)) return false;
+            const double Crossed=SwimM-SwimBefore;
+            if (!TestTrue(TEXT("The Long Cay to East Cay leg crosses open water by swimming"),Crossed>400.)) return false;
+            AddInfo(FString::Printf(TEXT("Long Cay to East Cay: %.0f m of continuous swimming"),Crossed));
         }
-        if (!TestTrue(TEXT("Open water entry near East Cay"),Entry.IsSet())) return false;
-        Diver.Arrive(*Yacht,*Entry,false);
+        else
+        {
+            // The older probe stages the approach and covers only the second dive.
+            TOptional<FVector> Entry;
+            for (int32 I=0; I<8 && !Entry.IsSet(); ++I)
+            {
+                const double A=I*UE_PI/4.;
+                FVector Candidate=Target+FVector(800.*FMath::Cos(A),800.*FMath::Sin(A),0.);
+                Candidate.Z=100.*Yacht->SurfaceHeightM(FVector2D(Candidate)*.01);
+                FVector Ground,Normal;
+                if (SailingCoastalGround(*Yacht,FVector2D(Candidate),Ground,Normal,30000.) && Ground.Z<Candidate.Z-200.)
+                    Entry=Candidate;
+            }
+            if (!TestTrue(TEXT("Open water entry near East Cay"),Entry.IsSet())) return false;
+            Diver.Arrive(*Yacht,*Entry,false);
+        }
         if (!TestTrue(TEXT("Dive to the East Cay recovery prompt"),SeekCrate())) return false;
         const int64 SecondBefore=Wallet.Balance();
         constexpr int32 SecondReward=3300+640*Second;
@@ -592,5 +677,184 @@ bool FSailingFieldWalk::RunTest(const FString&)
         }
     }
     return TestTrue(TEXT("The route includes a dive and a natural pickup"),Deepest>1. && Collected>0);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingFieldPickupInput,"SailingProbe.FieldPickupInput",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::NonNullRHI|EAutomationTestFlags::EngineFilter)
+
+bool FSailingFieldPickupInput::RunTest(const FString&)
+{
+    if (!TestTrue(TEXT("Use -SailingMeridianVolatile to isolate pickup transactions"),
+        FParse::Param(FCommandLine::Get(),TEXT("SailingMeridianVolatile")))) return false;
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Player=World ? Cast<ASailingPlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Yacht=Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
+    if (!TestNotNull(TEXT("Live Coral Pass yacht and collection"),Yacht ? Yacht->Meridian() : nullptr)) return false;
+    auto& Explorer=Yacht->Explorer();
+    auto& Wallet=*World->GetGameInstance()->GetSubsystem<USailingWallet>();
+    auto* View=World->GetGameViewport()->GetGameViewport();
+    auto* HUD=Cast<ASailingTrialHUD>(Player->GetHUD());
+    if (!TestNotNull(TEXT("The game viewport accepts mouse input"),View) ||
+        !TestNotNull(TEXT("Inventory HUD"),HUD)) return false;
+
+    const auto Tap=[&](FKey Key)
+    {
+        Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Pressed,1.f));
+        Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Released,0.f));
+    };
+    if (!Explorer.Away()) Tap(EKeys::T);
+    ON_SCOPE_EXIT
+    {
+        if (Player->GetPanel()!=ESailingPanel::None) Tap(EKeys::Escape);
+        if (Explorer.Away()) Tap(EKeys::T);
+    };
+
+    const auto& Cay=Sailing::Islands::FirstStop(EMeridianService::Port);
+    const auto AimAtBeachFind=[&]() -> UStaticMeshComponent*
+    {
+        for (double Angle : {-2.1,-1.85,-1.6,-1.35,-1.1,-.86})
+        {
+            const FVector2D Sample=Cay.Rim(Angle,-8.);
+            FVector Ground,Normal;
+            if (!SailingCoastalGround(*Yacht,(Sailing::Meridian::OriginM+Sample)*100.,Ground,Normal,1200.)) continue;
+            Explorer.Arrive(*Yacht,Ground,true);
+            Yacht->Finds().Update(*Yacht);
+            TInlineComponentArray<UStaticMeshComponent*> Meshes(Yacht);
+            for (auto* Mesh : Meshes)
+            {
+                if (!Mesh->IsVisible() || !Mesh->GetName().StartsWith(TEXT("CoastalFind"))) continue;
+                const FVector Site=Mesh->Bounds.Origin;
+                if (Site.Z<0. || Site.Z>350.) continue;
+                for (FVector2D Offset : {FVector2D(105,0),FVector2D(-105,0),FVector2D(0,105),FVector2D(0,-105)})
+                {
+                    if (!SailingCoastalGround(*Yacht,FVector2D(Site)+Offset,Ground,Normal,650.) ||
+                        Normal.Z<.78 || FMath::Abs(Ground.Z-Site.Z)>32.) continue;
+                    Explorer.Arrive(*Yacht,Ground,true);
+                    const auto Target=(Site-Explorer.GetComponentLocation()).Rotation();
+                    const auto ViewRotation=Explorer.GetComponentRotation();
+                    Explorer.Look(FMath::FindDeltaAngleDegrees(ViewRotation.Yaw,Target.Yaw)/.13,
+                        (Target.Pitch-ViewRotation.Pitch)/.13);
+                    const Sailing::FPickupAim Aim{Explorer.GetComponentLocation(),Explorer.GetForwardVector(),Ground};
+                    if (Aim.AlignmentTo(*World,Site,185.)>.99 && Yacht->Finds().Target(Aim,true).Index!=INDEX_NONE)
+                        return Mesh;
+                }
+            }
+        }
+        return nullptr;
+    };
+    auto* First=AimAtBeachFind();
+    if (!TestNotNull(TEXT("A naturally spawned Skipper Cay beach pickup can be aimed at"),First)) return false;
+
+    const FVector2D Size(View->GetSizeXY());
+    const FGeometry Geometry=FGeometry::MakeRoot(Size,FSlateLayoutTransform());
+    const auto Click=[&](FVector2D Point,bool bDouble=false)
+    {
+        const FPointerEvent Button(0,Point,Point,{EKeys::LeftMouseButton},EKeys::LeftMouseButton,0,{});
+        if (bDouble) View->OnMouseButtonDoubleClick(Geometry,Button);
+        else View->OnMouseButtonDown(Geometry,Button);
+        View->OnMouseButtonUp(Geometry,Button);
+    };
+    const FVector2D Crosshair=Size*.5;
+    TArray<int32> Before,After;
+    Wallet.ReadSnapshot(Before);
+    Tap(EKeys::Tab);
+    if (!TestTrue(TEXT("Tab opens the inventory while the find is in reach"),Player->GetPanel()==ESailingPanel::Gear))
+        return false;
+    View->Draw(false);
+    Tap(EKeys::E);
+    Click(Crosshair);
+    Wallet.ReadSnapshot(After);
+    TestTrue(TEXT("E and a menu click leave the aimed world pickup untouched"),
+        Player->GetPanel()==ESailingPanel::Gear && Before==After && First->IsVisible());
+
+    const double Scale=HUD->InputScale();
+    const double Width=Size.X/Scale;
+    const double Margin=FMath::Max(32.,(Width-1320.)*.5);
+    const FVector2D CloseButton=FVector2D(Width-Margin-80.,42.)*Scale;
+    const auto* CloseBox=HUD->GetHitBoxAtCoordinates(CloseButton);
+    if (!TestTrue(TEXT("The inventory Close control is under the pointer"),CloseBox && CloseBox->GetName()==TEXT("Close")))
+        return false;
+    Click(CloseButton);
+    if (!TestTrue(TEXT("A click closes the inventory"),Player->GetPanel()==ESailingPanel::None)) return false;
+    Click(CloseButton,true);
+    Wallet.ReadSnapshot(After);
+    TestTrue(TEXT("A double click on Close cannot also collect from the world"),Before==After && First->IsVisible());
+    const FVector Eye=Explorer.GetComponentLocation();
+    const FVector Site=First->Bounds.Origin;
+    const FVector Sight=Site-Eye;
+    const FVector Right=FVector::CrossProduct(FVector::UpVector,Sight).GetSafeNormal();
+    const FVector BarrierCentre=Eye+Sight*.5;
+    auto* Barrier=World->SpawnActor<AActor>();
+    ON_SCOPE_EXIT { Barrier->Destroy(); };
+    auto* PanelBlocker=NewObject<UBoxComponent>(Barrier);
+    Barrier->SetRootComponent(PanelBlocker);
+    PanelBlocker->InitBoxExtent({3.,55.,55.});
+    PanelBlocker->SetCollisionProfileName(TEXT("BlockAll"));
+    PanelBlocker->RegisterComponent();
+    Barrier->SetActorLocationAndRotation(BarrierCentre,Sight.Rotation());
+    Tap(EKeys::E);
+    Click(Crosshair);
+    Wallet.ReadSnapshot(After);
+    TestTrue(TEXT("A solid wall blocks both E and left click"),Before==After && First->IsVisible());
+    PanelBlocker->SetCollisionResponseToChannel(ECC_Visibility,ECR_Ignore);
+    Tap(EKeys::E);
+    Click(Crosshair);
+    Wallet.ReadSnapshot(After);
+    TestTrue(TEXT("A Pawn-only barrier still blocks the pickup"),Before==After && First->IsVisible());
+    PanelBlocker->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
+
+    // Occlude one side of the find while leaving the path to its centre free.
+    const double HalfWidth=FVector::DotProduct(Right.GetAbs(),First->Bounds.BoxExtent);
+    PanelBlocker->SetBoxExtent({1.,HalfWidth*.18,35.});
+    Barrier->SetActorLocation(BarrierCentre+Right*(HalfWidth*.38));
+    const FCollisionQueryParams SightQuery(SCENE_QUERY_STAT(FieldPickupSight),true);
+    TestTrue(TEXT("Only the side of the find is screened"),!World->LineTraceTestByChannel(Eye,Site,ECC_Visibility,SightQuery) &&
+        World->LineTraceTestByChannel(Eye,Site+Right*(HalfWidth*.76),ECC_Visibility,SightQuery));
+
+    TInlineComponentArray<UStaticMeshComponent*> Meshes(Yacht);
+    auto** FoundNeighbour=Meshes.FindByPredicate([First](const auto* Mesh)
+    {
+        return Mesh!=First && Mesh->IsVisible() && Mesh->GetName().StartsWith(TEXT("CoastalFind")) &&
+            Mesh->Bounds.Origin.Z>=0. && Mesh->Bounds.Origin.Z<315.;
+    });
+    auto* Neighbour=FoundNeighbour ? *FoundNeighbour : nullptr;
+    if (!TestNotNull(TEXT("A second real beach find can be placed alongside the first"),Neighbour)) return false;
+    const FTransform NeighbourOriginal=Neighbour->GetComponentTransform();
+    ON_SCOPE_EXIT { Neighbour->SetWorldTransform(NeighbourOriginal); };
+    Neighbour->AddWorldOffset(Site+Right*37.-Neighbour->Bounds.Origin);
+    Explorer.Look(-7./.13,0.);
+    Tap(EKeys::E);
+    Wallet.ReadSnapshot(After);
+    if (!TestTrue(TEXT("E chooses the offset visible find beside its neighbour"),Before!=After &&
+        !First->IsVisible() && Neighbour->IsVisible())) return false;
+
+    // Stage the adjacent find at hand height and outside the old foot-based
+    // reach. It remains the same live pickup entry and uses the regular wallet.
+    PanelBlocker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    const FVector Feet=Explorer.ShoreFooting();
+    const FVector HighFind=Feet+Sight.GetSafeNormal2D()*125.+FVector(0,0,152.);
+    Neighbour->AddWorldOffset(HighFind-Neighbour->Bounds.Origin);
+    const FRotator HighAim=(HighFind-Eye).Rotation();
+    const FRotator CurrentAim=Explorer.GetComponentRotation();
+    Explorer.Look(FMath::FindDeltaAngleDegrees(CurrentAim.Yaw,HighAim.Yaw)/.13,(HighAim.Pitch-CurrentAim.Pitch)/.13);
+    Before=MoveTemp(After);
+    const FVector Reach=Feet+FVector(0,0,94.);
+    PanelBlocker->SetBoxExtent({3.,34.,10.});
+    Barrier->SetActorLocationAndRotation(FMath::Lerp(Reach,HighFind,.5),(HighFind-Reach).Rotation());
+    PanelBlocker->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    TestTrue(TEXT("The raised find is visible above a barrier in its reach path"),
+        !World->LineTraceTestByChannel(Eye,HighFind,ECC_Visibility,SightQuery) &&
+        World->LineTraceTestByChannel(Reach,HighFind,ECC_Pawn,SightQuery));
+    Tap(EKeys::E);
+    Click(Crosshair);
+    Wallet.ReadSnapshot(After);
+    TestTrue(TEXT("A clear view alone cannot pick up an elevated find across the barrier"),
+        Before==After && Neighbour->IsVisible());
+    PanelBlocker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Click(Crosshair,true);
+    Wallet.ReadSnapshot(After);
+    TestTrue(TEXT("A second world click can collect the raised neighbour within reach of the hands"),
+        Before!=After && !Neighbour->IsVisible());
+    return true;
 }
 #endif

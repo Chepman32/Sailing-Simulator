@@ -721,8 +721,106 @@ void ASailingMegaIsland::AdvanceTradeBoat(const ASailingYachtPawn& Yacht,int32 S
     TradeBoat->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 }
 
+bool ASailingMegaIsland::InsideGlassLift(const USailingExplorer& Explorer) const
+{
+    const auto* Cabin=GlassLift.Cabin.Get();
+    if (!Cabin || Explorer.Mode()!=ESkipperMode::Shore) return false;
+    const FVector Feet=Explorer.ShoreFooting()-Cabin->GetComponentLocation();
+    return FMath::Abs(Feet.X)<FGlassLift::HalfLength*100. && FMath::Abs(Feet.Y)<FGlassLift::HalfWidth*100. &&
+        Feet.Z>=-5. && Feet.Z<=110.;
+}
+
+bool ASailingMegaIsland::GlassLiftThresholdOccupied(const USailingExplorer& Explorer) const
+{
+    if (Explorer.Mode()!=ESkipperMode::Shore) return false;
+    const FVector Feet=Explorer.ShoreFooting()-At(GlassLift.Stops[GlassLift.Stop]);
+    constexpr double SensorMargin=32.;
+    return Feet.X>FGlassLift::LandingDoorX*100.-SensorMargin && Feet.X<FGlassLift::CabinDoorX*100.+SensorMargin &&
+        FMath::Abs(Feet.Y)<100. && Feet.Z> -1.25*100. && Feet.Z<FGlassLift::DoorHeight*100.;
+}
+
+void ASailingMegaIsland::PositionGlassLiftDoors()
+{
+    auto& Lift=GlassLift;
+    const auto Position=[](const FGlassLift::FDoors& Doors,double CentreY,double Open)
+    {
+        const double Offset=(FGlassLift::ClosedLeafY+FGlassLift::Slide*Open)*100.;
+        for (int32 Leaf=0; Leaf<2; ++Leaf)
+            if (auto* Door=Doors[Leaf].Get())
+            {
+                FVector Location=Door->GetRelativeLocation();
+                Location.Y=CentreY+(Leaf==0 ? -Offset : Offset);
+                Door->SetRelativeLocation(Location);
+            }
+    };
+    Position(Lift.CabinDoors,0.,Lift.DoorOpen);
+    for (int32 Stop=0; Stop<2; ++Stop)
+        Position(Lift.LandingDoors[Stop],Lift.Stops[Stop].Y*100.,Stop==Lift.Stop ? Lift.DoorOpen : 0.);
+}
+
+void ASailingMegaIsland::AdvanceGlassLift(USailingExplorer& Explorer,float DeltaSeconds)
+{
+    auto& Lift=GlassLift;
+    auto* Cabin=Lift.Cabin.Get();
+    if (!Cabin) return;
+    using EPhase=FGlassLift::EPhase;
+    const double Dt=FMath::Clamp(double(DeltaSeconds),0.,.10);
+    if (Lift.Phase==EPhase::Open)
+    {
+        if (Lift.PendingCall==Lift.Stop) Lift.PendingCall=INDEX_NONE;
+        if (Lift.PendingCall!=INDEX_NONE && !InsideGlassLift(Explorer) && !GlassLiftThresholdOccupied(Explorer))
+        {
+            Lift.Destination=Lift.PendingCall;
+            Lift.PendingCall=INDEX_NONE;
+            Lift.bPassengerTrip=false;
+            Lift.Phase=EPhase::Closing;
+        }
+    }
+    else if (Lift.Phase==EPhase::Opening || Lift.Phase==EPhase::Closing)
+    {
+        if (Lift.Phase==EPhase::Closing &&
+            (GlassLiftThresholdOccupied(Explorer) || InsideGlassLift(Explorer)!=Lift.bPassengerTrip))
+        {
+            // Reopen without departing. An empty call can resume after the doorway clears.
+            if (!Lift.bPassengerTrip && Lift.PendingCall==INDEX_NONE) Lift.PendingCall=Lift.Destination;
+            Lift.Phase=EPhase::Opening;
+        }
+        const bool bOpening=Lift.Phase==EPhase::Opening;
+        Lift.DoorOpen=FMath::Clamp(Lift.DoorOpen+(bOpening ? Dt : -Dt)/.95,0.,1.);
+        PositionGlassLiftDoors();
+        if (bOpening && Lift.DoorOpen>=1.) Lift.Phase=EPhase::Open;
+        if (!bOpening && Lift.DoorOpen<=0.)
+        {
+            Lift.Speed=0.;
+            Lift.Phase=EPhase::Travelling;
+        }
+    }
+    else
+    {
+        constexpr double Acceleration=175., CruiseSpeed=450.; // Centimetres per second squared and per second.
+        const FTransform Before=Cabin->GetComponentTransform();
+        const bool bCarry=InsideGlassLift(Explorer);
+        FVector Position=Cabin->GetRelativeLocation();
+        const double Remaining=Lift.Stops[Lift.Destination].Z*100.-Position.Z;
+        const double Distance=FMath::Abs(Remaining);
+        const double TargetSpeed=FMath::Min(CruiseSpeed,FMath::Sqrt(2.*Acceleration*Distance));
+        const double NextSpeed=FMath::FInterpConstantTo(Lift.Speed,TargetSpeed,Dt,Acceleration);
+        const double Step=FMath::Min(Distance,(Lift.Speed+NextSpeed)*.5*Dt);
+        Lift.Speed=NextSpeed;
+        Position.Z+=FMath::Sign(Remaining)*Step;
+        Cabin->SetRelativeLocation(Position);
+        if (bCarry) Explorer.CarryOnStreet(Before,Cabin->GetComponentTransform());
+        if (Step>=Distance)
+        {
+            Lift.Stop=Lift.Destination;
+            Lift.Phase=EPhase::Opening;
+        }
+    }
+}
+
 void ASailingMegaIsland::Advance(ASailingYachtPawn& Yacht, float Dt)
 {
+    AdvanceGlassLift(Yacht.Explorer(),Dt);
     CityTime+=Dt;
     LastWorldFocus=LocalXY(Yacht.WorldFocus());
     if (!LawnExclusions.IsEmpty() && LastWorldFocus.SizeSquared()<FMath::Square(855.)) BuildLawns();

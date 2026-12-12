@@ -309,7 +309,153 @@ def convert(name, source, skyline_size=None):
     return {"animated":bool(rigs), "materials":model_data}
 
 
+
+def prepare_pilot_house(archive, stage):
+    """Stage the supplied Moon Shell house without changing the project."""
+    import bmesh
+    import hashlib
+    import zipfile
+    from mathutils import Vector
+
+    stage.mkdir(parents=True, exist_ok=True)
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != \
+            "2b4c969d83f591a37b03dc10b1e4d0f518ecbbfe9378d1f259fce51a963557fc":
+        raise ValueError("Pilot house ZIP differs from the verified source")
+    with zipfile.ZipFile(archive) as package:
+        data = package.read("source/untitled.glb")
+    gltf_size, = struct.unpack_from("<I", data, 12)
+    gltf = json.loads(data[20:20+gltf_size])
+    binary = memoryview(data)[28+gltf_size:]
+    source = stage / "PilotHouseSource.glb"
+    source.write_bytes(data)
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.unit_settings.system = "METRIC"
+    bpy.ops.import_scene.gltf(filepath=str(source))
+    bpy.context.view_layer.update()
+    shell = [obj for obj in bpy.context.scene.objects if obj.type == "MESH"]
+    interior = [bpy.data.objects[f"VisualSceneNode1.{node:03d}"] for node in (34, 35)]
+    for obj in interior:
+        shell.remove(obj)
+    origin = Vector((3.50102, 2.77623, 0.))
+
+    def split_leaf(frame):
+        # The glass above the moving leaf is a fixed transom. The sculpted
+        # panels and handles share the moving leaf, even where the frame uses
+        # the same material slot.
+        coords = [frame.matrix_world @ v.co for v in frame.data.vertices]
+        width = max((0, 1), key=lambda i: max(p[i] for p in coords)-min(p[i] for p in coords))
+        depth = 1-width
+        centre = (min(p[width] for p in coords)+max(p[width] for p in coords))*.5
+        faces = frame.data.polygons
+        names = [m.name for m in frame.data.materials]
+        panels = [coords[i][depth] for f in faces if names[f.material_index]=="Material11" and
+                  all(abs(coords[i][width]-centre)<.295 and .35<coords[i].z<2.1 for i in f.vertices)
+                  for i in f.vertices]
+        limit = min(panels)-.0005, max(panels)+.0005
+        move = {f.index for f in faces if names[f.material_index]=="Material15" or
+                (names[f.material_index]=="Material11" and all(
+                    abs(coords[i][width]-centre)<=.4225 and coords[i].z<=2.2125 and
+                    limit[0]<=coords[i][depth]<=limit[1] for i in f.vertices))}
+        if len(move)!=1684:
+            raise RuntimeError(f"Unexpected leaf geometry for {frame.name}: {len(move)} faces")
+        handles = [coords[i][width] for f in faces if names[f.material_index]=="Material15" for i in f.vertices]
+        side = 1. if sum(handles)/len(handles)<centre else -1.
+        pivot = Vector((0.,0.,0.))
+        pivot[width] = centre+side*.421
+        pivot[depth] = (limit[0]+limit[1])*.5
+
+        leaf = frame.copy()
+        leaf.data = frame.data.copy()
+        leaf.name = f"{frame.name}_Leaf"
+        bpy.context.scene.collection.objects.link(leaf)
+        for obj, keep_leaf in ((leaf, True), (frame, False)):
+            mesh = bmesh.new()
+            mesh.from_mesh(obj.data)
+            mesh.faces.ensure_lookup_table()
+            bmesh.ops.delete(mesh, geom=[f for f in mesh.faces if (f.index in move)!=keep_leaf], context="FACES")
+            mesh.to_mesh(obj.data)
+            mesh.free()
+        return leaf, pivot
+
+    # The second outside entrance retains its original closed position.
+    # Bake the six inside leaves open so the player's route reaches both bedrooms.
+    for node, swing in enumerate((-1.,-1.,-1.,-1.,-1.,1.), start=27):
+        leaf, hinge = split_leaf(bpy.data.objects[f"VisualSceneNode1.{node:03d}"])
+        leaf.matrix_world = (Matrix.Translation(hinge) @ Matrix.Rotation(swing*math.pi/2, 4, "Z") @
+                             Matrix.Translation(-hinge) @ leaf.matrix_world)
+        shell.append(leaf)
+    door, hinge = split_leaf(bpy.data.objects["VisualSceneNode1.033"])
+
+    materials = {}
+    for original in gltf["materials"]:
+        name = original["name"]
+        pbr = original.get("pbrMetallicRoughness", {})
+        factor = pbr.get("baseColorFactor", [1.,1.,1.,1.])
+        material = {"tint":factor[:3], "roughness":pbr.get("roughnessFactor",1.),
+                    "metal":pbr.get("metallicFactor",1.)}
+        if original.get("alphaMode")=="BLEND":
+            material["opacity"] = factor[3]
+        if ref := pbr.get("baseColorTexture"):
+            im = gltf["images"][gltf["textures"][ref["index"]]["source"]]
+            view = gltf["bufferViews"][im["bufferView"]]
+            start = view.get("byteOffset", 0)
+            file = f"T_PilotHouse_{name}.jpeg"
+            (stage/file).write_bytes(binary[start:start+view["byteLength"]])
+            material["color"] = file
+        materials[name.lower()] = material
+
+    def export(name, meshes, pivot):
+        bpy.ops.object.select_all(action="DESELECT")
+        for obj in meshes:
+            mesh = obj.data
+            empty_faces = [face.index for face in mesh.polygons if face.area < 1.e-9]
+            if empty_faces:
+                edit = bmesh.new()
+                edit.from_mesh(mesh)
+                edit.faces.ensure_lookup_table()
+                bmesh.ops.delete(edit,geom=[edit.faces[i] for i in empty_faces],context="FACES")
+                edit.to_mesh(mesh)
+                edit.free()
+                mesh.update()
+            uv = mesh.uv_layers.active
+            if uv:
+                for face in mesh.polygons:
+                    if "color" in materials[mesh.materials[face.material_index].name.lower()]:
+                        continue
+                    a,b,c = (uv.data[i].uv.copy() for i in face.loop_indices)
+                    if abs((b-a).cross(c-a)) > 1.e-8:
+                        continue
+                    # Solid-colour faces have no texture to remap. A planar
+                    # projection supplies a tangent frame for these faces.
+                    axes = [i for i in range(3) if i != max(range(3),key=lambda k:abs(face.normal[k]))]
+                    for loop in face.loop_indices:
+                        v = mesh.vertices[mesh.loops[loop].vertex_index].co
+                        uv.data[loop].uv = (v[axes[0]],v[axes[1]])
+            obj.matrix_world = Matrix.Translation(-pivot) @ obj.matrix_world
+            obj.select_set(True)
+        bpy.context.view_layer.objects.active = meshes[0]
+        bpy.ops.object.transform_apply(location=True,rotation=True,scale=True)
+        if len(meshes)>1:
+            bpy.ops.object.join()
+        combined = bpy.context.view_layer.objects.active
+        combined.name = name
+        combined.data.name = name
+        bpy.ops.export_scene.gltf(filepath=str(stage/f"{name}.glb"),use_selection=True,
+            export_format="GLB",export_materials="EXPORT",export_animations=False)
+
+    export("SM_PilotHouseShell", shell, origin)
+    export("SM_PilotHouseInterior", interior, origin)
+    export("SM_PilotHouseFrontDoor", [door], hinge)
+    (stage/"materials.json").write_text(json.dumps(materials, sort_keys=True))
+    print(f"Pilot house front hinge in Blender metres: {tuple(hinge-origin)}")
+
+
 if __name__ == "__main__":
+    if "--pilot-house" in sys.argv:
+        _, archive, stage = sys.argv[sys.argv.index("--pilot-house"):]
+        prepare_pilot_house(Path(archive), Path(stage))
+        sys.exit(0)
     OUT.mkdir(parents=True,exist_ok=True)
     layout = json.loads(LAYOUT.read_text())
     if "--models" in sys.argv:

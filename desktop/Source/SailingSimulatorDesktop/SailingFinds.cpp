@@ -1,9 +1,12 @@
 #include "SailingFinds.h"
 #include "SailingCoastalVisibility.h"
+#include "Chaos/TriangleMeshImplicitObject.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "SailingExplorer.h"
 #include "SailingTrial.h"
 #include "SailingMegaIsland.h"
 #include "SailingWallet.h"
@@ -67,12 +70,13 @@ void USailingFinds::Update(const ASailingYachtPawn& Yacht)
 {
     if (!Yacht.HasCoralCoast()) return;
     static_assert((Side / 2) * PatchCm >= Sailing::CoastalVisibility::RetireCm);
+    auto* Island=Yacht.Meridian();
     const FVector Focus = Yacht.CoastalViewLocation();
     const FIntPoint Centre(FMath::FloorToInt(Focus.X / PatchCm), FMath::FloorToInt(Focus.Y / PatchCm));
     if (Props.IsEmpty())
     {
         Props.SetNum(SiteCount);
-        if (auto* Island=Yacht.Meridian())
+        if (Island)
             if (auto* Instance=GetWorld()->GetGameInstance())
                 if (auto* Wallet=Instance->GetSubsystem<USailingWallet>())
                     Island->InitFieldCollection(*Wallet);
@@ -80,12 +84,68 @@ void USailingFinds::Update(const ASailingYachtPawn& Yacht)
     if (!LastCell || *LastCell != Centre)
     {
         LastCell = Centre;
-        for (int32 Dy = -Side/2; Dy <= Side/2; ++Dy)
-        for (int32 Dx = -Side/2; Dx <= Side/2; ++Dx)
+        using FHouseFind = ASailingMegaIsland::FHouseFind;
+        const FHouseFind* LegacyFind=nullptr;
+        TArray<const FHouseFind*,TInlineAllocator<4>> NearbyHouses;
+        if (Island)
         {
-            const FIntPoint Cell = Centre + FIntPoint(Dx, Dy);
-            const int32 I = RingIndex(Cell, Side);
-            if (Sites[I].Key != FIntVector(Cell.X, Cell.Y, 0)) Place(I, Cell);
+            const FVector2D Min(Centre.X*PatchCm,Centre.Y*PatchCm);
+            const FVector2D Max=Min+FVector2D(PatchCm,PatchCm);
+            for (const auto& Find : Island->HouseFinds)
+            {
+                if (Find.Key.Z==-1)
+                {
+                    LegacyFind=&Find;
+                    continue;
+                }
+                const FVector2D XY(Find.FloorCm);
+                const FVector2D Closest(FMath::Clamp(XY.X,Min.X,Max.X),FMath::Clamp(XY.Y,Min.Y,Max.Y));
+                if (FVector2D::DistSquared(XY,Closest)<=FMath::Square(double(Sailing::CoastalVisibility::RetireCm)))
+                    NearbyHouses.Add(&Find);
+            }
+            NearbyHouses.Sort([&](const FHouseFind& A,const FHouseFind& B)
+            {
+                return FVector::DistSquared2D(Focus,A.FloorCm)<FVector::DistSquared2D(Focus,B.FloorCm);
+            });
+        }
+
+        const auto PlaceHouseFind=[&](int32 I,const FHouseFind& Find)
+        {
+            auto& Site=Sites[I];
+            if (Site.Key==Find.Key) return true;
+            const auto* Shell=Find.Shell.Get();
+            FHitResult Floor;
+            if (!Shell ||
+                !GetWorld()->LineTraceSingleByChannel(Floor,Find.FloorCm+FVector(0.,0.,100.),
+                    Find.FloorCm-FVector(0.,0.,80.),ECC_Visibility,
+                    FCollisionQueryParams(SCENE_QUERY_STAT(IslandHouseFind),true,GetOwner())) ||
+                Floor.GetComponent()!=Shell) return false;
+
+            Site={Find.Key,EItem::None,true};
+            if (Props[I]) Props[I]->SetVisibility(false);
+            if (!Taken.Contains(Site.Key) && !Island->IsArtifactSiteTaken(Site.Key))
+                Show(I,Find.Item,Floor.ImpactPoint,Floor.ImpactNormal,Find.Yaw);
+            return true;
+        };
+
+        // The four corner cells are beyond the find fade range for the entire
+        // centre cell. Reuse their slots without discarding visible coast finds.
+        constexpr int32 Radius=Side/2;
+        constexpr double CornerGapCm=(Radius-1)*PatchCm;
+        static_assert(2.*CornerGapCm*CornerGapCm>FMath::Square(double(Sailing::CoastalVisibility::RetireCm)));
+        int32 NextHouse=0;
+        for (int32 Dy=-Radius; Dy<=Radius; ++Dy)
+        for (int32 Dx=-Radius; Dx<=Radius; ++Dx)
+        {
+            const FIntPoint Cell=Centre+FIntPoint(Dx,Dy);
+            const int32 I=RingIndex(Cell,Side);
+            const FHouseFind* Find=nullptr;
+            if (LegacyFind && FIntVector(Cell.X,Cell.Y,-1)==LegacyFind->Key)
+                Find=LegacyFind;
+            else if (FMath::Abs(Dx)==Radius && FMath::Abs(Dy)==Radius && NearbyHouses.IsValidIndex(NextHouse))
+                Find=NearbyHouses[NextHouse++];
+            if (Find && PlaceHouseFind(I,*Find)) continue;
+            if (Sites[I].Key!=FIntVector(Cell.X,Cell.Y,0)) Place(I,Cell);
         }
     }
     using namespace Sailing::Seabed;
@@ -180,15 +240,100 @@ Sailing::FPickupTarget USailingFinds::Target(const Sailing::FPickupAim& Aim, boo
 {
     Sailing::FPickupTarget Best;
     if (!LastCell) return Best;
-    for (int32 I = 0; I < SiteCount; ++I)
+
+    constexpr double ReachCm=185.;
+    const double RayLength=FVector::Dist(Aim.Eye,Aim.ReachOrigin)+ReachCm;
+    const UWorld& World=*GetWorld();
+    const FCollisionQueryParams ReachQuery(SCENE_QUERY_STAT(SailingFindReach),true);
+    FVector Hand=Aim.Eye;
+    if (bShore && Aim.Eye!=Aim.ReachOrigin)
+        if (const auto* Yacht=Cast<ASailingYachtPawn>(GetOwner()))
+        {
+            const FVector Feet=Yacht->Explorer().ShoreFooting();
+            Hand=FMath::Lerp(Feet,Aim.Eye,.58);
+        }
+
+    const FVector Right=FVector::CrossProduct(FVector::UpVector,Aim.Forward).GetSafeNormal();
+    const FVector Up=FVector::CrossProduct(Aim.Forward,Right);
+    const FVector2D Cone(.35*Aim.TanHalfFov,.35*Aim.TanHalfFov/Aim.AspectRatio);
+    for (int32 I=0; I<SiteCount; ++I)
     {
-        const auto& Site = Sites[I];
-        if (Site.Item == EItem::None || Site.bShore != bShore) continue;
-        const FBoxSphereBounds& Bounds = Props[I]->Bounds;
-        const double Alignment=Aim.AlignmentTo(*GetWorld(),Bounds.Origin,185.);
-        if (Alignment<=0.) continue;
-        const Sailing::FPickupTarget Candidate{I,Alignment,FVector::DistSquared(Aim.Eye,Bounds.Origin)};
-        if (Candidate.IsCloserToAimThan(Best)) Best=Candidate;
+        const auto& Site=Sites[I];
+        const auto* Prop=Props[I].Get();
+        if (Site.Item==EItem::None || Site.bShore!=bShore || !Prop || !Prop->IsVisible()) continue;
+        const FBoxSphereBounds& Bounds=Prop->Bounds;
+        const FVector ToCentre=Bounds.Origin-Aim.Eye;
+        if (FVector::DistSquared(Bounds.Origin,Aim.ReachOrigin)>FMath::Square(ReachCm) ||
+            FVector::DotProduct(ToCentre,Aim.Forward)+Bounds.SphereRadius<=0.) continue;
+        const UStaticMesh* Mesh=Prop->GetStaticMesh();
+        const auto* Body=Mesh ? Mesh->GetBodySetup() : nullptr;
+        if (!Body || Body->TriMeshGeometries.IsEmpty()) continue;
+
+        // Finds stay out of scene collision. Raycast their cooked triangles
+        // directly, then validate the surface hit against the world.
+        const FTransform& Pose=Prop->GetComponentTransform();
+        const FVector LocalEye=Pose.InverseTransformPosition(Aim.Eye);
+        const auto TryRay=[&](const FVector& Direction)
+        {
+            const FVector Ray=Pose.InverseTransformVector(Direction*RayLength);
+            const double Length=Ray.Size();
+            if (Length<=UE_SMALL_NUMBER) return false;
+            const FVector UnitRay=Ray/Length;
+            Chaos::FReal Nearest=Length;
+            bool bHit=false;
+            for (const auto& Geometry : Body->TriMeshGeometries)
+            {
+                Chaos::FReal Time;
+                Chaos::FVec3 Position,Normal;
+                int32 Face;
+                if (Geometry && Geometry->Raycast(LocalEye,UnitRay,Nearest,0.,Time,Position,Normal,Face) && Time>UE_SMALL_NUMBER)
+                {
+                    bHit=true;
+                    Nearest=Time;
+                }
+            }
+            if (!bHit) return false;
+
+            const FVector Point=Aim.Eye+Direction*(RayLength*Nearest/Length);
+            const double Alignment=Aim.AlignmentTo(World,Point,ReachCm);
+            if (Alignment<=0.) return false;
+            if (Hand!=Aim.Eye && (World.LineTraceTestByChannel(Hand,Point,ECC_Visibility,ReachQuery) ||
+                World.LineTraceTestByChannel(Hand,Point,ECC_Pawn,ReachQuery))) return false;
+            const Sailing::FPickupTarget Candidate{I,Alignment,FVector::DistSquared(Aim.Eye,Point)};
+            if (Candidate.IsCloserToAimThan(Best)) Best=Candidate;
+            return true;
+        };
+
+        if (TryRay(Aim.Forward) || Best.Alignment>=1.) continue;
+        if (TryRay(ToCentre.GetSafeNormal())) continue;
+
+        // Project the bounds only to limit where to look for exposed triangles.
+        FBox2D Screen(ForceInit);
+        for (int32 Corner=0; Corner<8; ++Corner)
+        {
+            const FVector Offset=Bounds.BoxExtent*FVector(Corner&1 ? 1. : -1.,Corner&2 ? 1. : -1.,Corner&4 ? 1. : -1.);
+            const FVector ToCorner=Bounds.Origin+Offset-Aim.Eye;
+            const double Depth=FVector::DotProduct(ToCorner,Aim.Forward);
+            if (Depth<=UE_SMALL_NUMBER)
+            {
+                Screen=FBox2D(-Cone,Cone);
+                break;
+            }
+            Screen+=FVector2D(FVector::DotProduct(ToCorner,Right),FVector::DotProduct(ToCorner,Up))/Depth;
+        }
+        const FVector2D Min(FMath::Max(Screen.Min.X,-Cone.X),FMath::Max(Screen.Min.Y,-Cone.Y));
+        const FVector2D Max(FMath::Min(Screen.Max.X,Cone.X),FMath::Min(Screen.Max.Y,Cone.Y));
+        if (Min.X>Max.X || Min.Y>Max.Y) continue;
+        constexpr double Samples[]={.02,.15,.30,.45,.55,.70,.85,.98};
+        for (double Row : Samples)
+        {
+            const double Y=FMath::Lerp(Min.Y,Max.Y,Row);
+            for (double Column : Samples)
+            {
+                const double X=FMath::Lerp(Min.X,Max.X,Column);
+                TryRay((Aim.Forward+Right*X+Up*Y).GetSafeNormal());
+            }
+        }
     }
     return Best;
 }

@@ -10,6 +10,7 @@ class ASailingJetSki;
 class UMaterialInterface;
 class USailingWallet;
 class USpotLightComponent;
+struct FCollisionQueryParams;
 
 enum class ESkipperMode : uint8 { Helm, Leap, Swim, Deck, Shore, JetSki, Gangway, RoadCar, SurveyCraft, PierLadder, PierMantle, Incapacitated };
 enum class ESailingCrab : uint8;
@@ -39,6 +40,8 @@ public:
     void RecenterJetSkiView();
     void SetRearLook(bool bEnabled) { bRearLook=bEnabled; }
     void Arrive(const ASailingYachtPawn& Yacht, FVector Point, bool bWalking);
+    TOptional<FVector> ClearPierFooting(const ASailingYachtPawn& Yacht, FVector Point) const;
+    void StepOffAtPier(const ASailingYachtPawn& Yacht, FVector Point);
     void BoardAtHelm(const ASailingYachtPawn& Yacht);
     bool StartGangway(const ASailingYachtPawn& Yacht, FVector DeckFeet, FVector PierFeet, bool bAshore);
     bool StartPierClimb(const ASailingYachtPawn& Yacht,USceneComponent& Ladder);
@@ -92,6 +95,8 @@ public:
 private:
     friend class USailingViewportClient;
 
+    static constexpr double EyeHeight=162., CrouchEyeHeight=103., BodyRadius=23., CrownAboveEyeCm=12.;
+
     void PrepareFooting();
     double GroundAt(const FVector& Point, double Top, FHitResult* Contact = nullptr) const;
     void StepLeap(const ASailingYachtPawn& Yacht, float Dt);
@@ -102,7 +107,12 @@ private:
     void StepGangway(const ASailingYachtPawn& Yacht, float Dt);
     void StepPierClimb(const ASailingYachtPawn& Yacht,float Dt);
     bool TryPierMantle(const ASailingYachtPawn& Yacht);
-    void StepPierMantle(const ASailingYachtPawn& Yacht,float Dt);
+    bool TryMantle(const ASailingYachtPawn& Yacht,FVector Direction,double ReferenceZ,bool bFromShore);
+    void StepMantle(const ASailingYachtPawn& Yacht,float Dt);
+    void FallFromMantle(const ASailingYachtPawn& Yacht,double Progress);
+    static double MantleBodyDepth(double StartHeight,double LocalStartZ,double Progress);
+    bool MantleSegmentClear(const FCollisionQueryParams& Query,FVector From,FVector To,
+        double Before,double After,TOptional<double> StartHeight,double LocalStartZ) const;
     void BeginPierMotion(USceneComponent& Support,const FTransform& Frame,double Duration,ESkipperMode Mode);
     void FoldClimbingArms();
     TWeakObjectPtr<USceneComponent> ClimbSupport;
@@ -112,6 +122,8 @@ private:
     FVector ClimbStartEye=FVector::ZeroVector;
     FRotator ClimbStartView=FRotator::ZeroRotator;
     double ClimbTime=0., ClimbDuration=0.;
+    TOptional<double> MantleStartEyeHeight;
+    TOptional<double> ShoreJumpStartZ;
     bool bClimbReturning=false;
     void StandAt(FVector Footing, FVector WalkingVelocity);
     bool HasHeadroom(FVector Footing,double StanceEyeHeight) const;

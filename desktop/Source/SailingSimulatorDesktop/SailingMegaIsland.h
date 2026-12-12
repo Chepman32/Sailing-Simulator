@@ -84,6 +84,7 @@ public:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FMeridianCharacterCollision;
+    friend class FMeridianGlassLift;
     friend class FMeridianStreetLifeTest;
     friend class FMeridianTrafficTest;
     friend class FPirateDiscoveryTest;
@@ -91,6 +92,7 @@ private:
     friend class FSailingFieldWalk;
 #endif
     friend class USailingMeridianAudio;
+    friend class USailingFinds;
     UPROPERTY() TObjectPtr<class USailingMeridianAudio> Audio;
     using FBuilding = Sailing::Meridian::FBuilding;
     enum class EUse : uint8 { Door, Service, Lift };
@@ -102,7 +104,45 @@ private:
         EMeridianService Service=EMeridianService::Port;
         int32 Door=INDEX_NONE;
     };
-    struct FDoor { TWeakObjectPtr<UStaticMeshComponent> Mesh; FVector CenterCm; float Open = 0; bool bOpening = false; FName SoundType=TEXT("AutoGlass"); bool bSoundOpening=false; };
+    struct FDoor
+    {
+        TWeakObjectPtr<UStaticMeshComponent> Mesh;
+        FVector CenterCm;
+        float Open=0;
+        bool bOpening=false;
+        FName SoundType=TEXT("AutoGlass");
+        bool bSoundOpening=false;
+        TOptional<double> HingeYaw{};
+    };
+    struct FHouseFind
+    {
+        TWeakObjectPtr<UStaticMeshComponent> Shell;
+        FVector FloorCm;
+        FIntVector Key;
+        Sailing::Cargo::EItem Item;
+        float Yaw;
+    };
+    enum class EGlassLiftPanel : uint8 { Plinth, Roof, Cabin };
+    struct FGlassLift
+    {
+        enum class EPhase : uint8 { Open, Closing, Travelling, Opening };
+        using FDoors=TWeakObjectPtr<UStaticMeshComponent>[2];
+        static constexpr double HalfLength=1.30, HalfWidth=1.56, DoorHeight=2.26;
+        static constexpr double LandingDoorX=-1.365, CabinDoorX=-1.18, DoorWidth=.72;
+        static constexpr double ClosedLeafY=.355, Slide=.71;
+        static constexpr double BridgeLength=7.8, RoofLandingLength=3.05;
+        FVector Stops[2]={FVector::ZeroVector,FVector::ZeroVector}; // Island space, in metres.
+        FVector CallButtons[2]={FVector::ZeroVector,FVector::ZeroVector};
+        FVector CabinButton=FVector::ZeroVector;
+        TWeakObjectPtr<USceneComponent> Cabin;
+        TWeakObjectPtr<UStaticMeshComponent> Floor;
+        FDoors CabinDoors, LandingDoors[2];
+        EPhase Phase=EPhase::Open;
+        int32 Stop=0, Destination=0, PendingCall=INDEX_NONE;
+        double DoorOpen=1., Speed=0.;
+        bool bPassengerTrip=false;
+    };
+    FGlassLift GlassLift;
     struct FPath
     {
         struct FJunction { double Along, Arrival; int32 Other; };
@@ -189,6 +229,14 @@ private:
     void Sign(const FString& Text, FVector Local, float Size, double Yaw=-90.);
     void MountCeilingLamp(FVector Ceiling, double RadiusCm);
     void BuildIsland(const Sailing::Islands::FCay& Cay, int32 Index);
+    void BuildGlassLift(const Sailing::Islands::FCay& Cay,double PlinthZ);
+    void AdvanceGlassLift(USailingExplorer& Explorer,float Dt);
+    void PositionGlassLiftDoors();
+    bool InsideGlassLift(const USailingExplorer& Explorer) const;
+    bool GlassLiftThresholdOccupied(const USailingExplorer& Explorer) const;
+    TOptional<EGlassLiftPanel> AimedGlassLiftPanel(const USailingExplorer& Explorer) const;
+    FString GlassLiftPrompt(EGlassLiftPanel Panel) const;
+    void UseGlassLift(EGlassLiftPanel Panel,const USailingExplorer& Explorer,FString& Notice);
     void PopulateBeach(const TArray<FVector>& Trail,int32 Count);
     void PopulateOriginalIslands();
     void SpaceOriginalPalms();
@@ -295,6 +343,7 @@ private:
     TWeakObjectPtr<class ASailingCastaway> Castaway;
     double NextWreckLook=0.;
     TArray<FDoor> Doors;
+    TArray<FHouseFind> HouseFinds;
     TArray<FBox> InteriorVolumes;
     TArray<FPoint> Points;
     TArray<FPath> Paths;

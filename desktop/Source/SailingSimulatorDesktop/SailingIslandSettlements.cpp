@@ -5,6 +5,7 @@
 #include "EngineUtils.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
+#include "SailingCollection.h"
 #include "SailingMooringComponent.h"
 #include "SailingTrial.h"
 
@@ -17,6 +18,68 @@ constexpr double CoastalPalmSpacingM=11.;
 constexpr double CoastalPalmHeightCm=800.;
 const FVector CoastalPalmScale(1.17,1.17,1.35);
 const FName SinglePalm(TEXT("Coastal_CoconutPalm1"));
+
+enum class EHouseDesign : uint8 { Pilot, Modern15, Haus };
+
+struct FHousePlacement
+{
+    const TCHAR* Island;
+    FVector2D Centre, Landing;
+    double Yaw;
+    FIntVector FindKey;
+    FVector2D FindOffset;
+    Sailing::Cargo::EItem Item;
+    EHouseDesign Design;
+};
+
+struct FHouseDoorPlacement
+{
+    const TCHAR* Mesh;
+    FVector Hinge, UsePoint;
+    double ClosedYaw;
+};
+
+const FHouseDoorPlacement PilotDoors[] = {
+    {TEXT("SM_PilotHouseFrontDoor"),{.421,-3.505,0.},{0.,-3.47,1.2},0.}
+};
+
+// Modern 15 mesh origins are at the authored hinges, with each closed leaf aligned along local X.
+const FHouseDoorPlacement Modern15Doors[] = {
+    {TEXT("SM_M15_FrontDoor"),{4.,-1.2,0.},{4.,-.72,1.2},90.},
+    {TEXT("SM_M15_GlassDoorA"),{-4.,-.1,-.1},{-4.,-.85,1.2},-90.},
+    {TEXT("SM_M15_GlassDoorB"),{-2.5,-1.6,-.1},{-3.25,-1.6,1.2},180.},
+    {TEXT("SM_M15_InteriorDoorA"),{2.1,0.,-.1},{1.85,0.,1.2},180.},
+    {TEXT("SM_M15_InteriorDoorB"),{1.1,0.,-.1},{1.35,0.,1.2},0.}
+};
+
+constexpr double HausEntryY=-.72885;
+const FHouseDoorPlacement HausDoors[] = {
+    {TEXT("SM_SuppliedHausDoor"),{4.6759,-1.15652,0.},{4.70,HausEntryY,1.2},90.}
+};
+
+// House find keys are part of the saved collection state.
+const FIntVector MoonShellFindKey(-35,144,-1);
+constexpr double Modern15EntryY=-.4625;
+const FHousePlacement HousePlacements[] = {
+    {TEXT("Moon Shell"),{-731.,476.},{-742.,449.},0.,MoonShellFindKey,{-.60,-1.34},Sailing::Cargo::EItem::Driftwood,EHouseDesign::Pilot},
+    {TEXT("Moon Shell"),{-658.,476.},{-658.46,457.95},-90.,{-658,476,-2},{2.9,Modern15EntryY},Sailing::Cargo::EItem::Token,EHouseDesign::Modern15},
+    {TEXT("Moon Shell"),{-663.,524.},{-646.36,523.27},0.,{-663,524,-3},{4.24,HausEntryY},Sailing::Cargo::EItem::Pendant,EHouseDesign::Haus}
+};
+
+struct FExteriorHousePlacement
+{
+    const TCHAR* Island;
+    const TCHAR* Asset;
+    FVector2D Centre;
+    double Yaw, Elevation;
+};
+
+const FExteriorHousePlacement ExteriorHousePlacements[] = {
+    {TEXT("Juniper Cay"),TEXT("ModernMinimalist"),{-768.,-20.},90.,0.},
+    {TEXT("Juniper Cay"),TEXT("SuburbanV2"),{-603.,-26.},135.,0.},
+    {TEXT("Mangrove Key"),TEXT("Szozda"),{517.,-332.},135.,0.},
+    {TEXT("Mangrove Key"),TEXT("PoolVilla"),{424.,-323.},0.,.20}
+};
 
 bool ReservePalmPosition(TArray<FVector2D>& PlantedM,FVector2D PlaceM)
 {
@@ -167,7 +230,172 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
         Model(Cay.TowerMesh,FVector(Cay.Centre,Z.Y+.16),Cay.TowerSize,0.,true,DrawDistance);
         if (auto* Tower=Batch(Cay.TowerMesh,NAME_None,true,DrawDistance,true))
             Tower->SetCullDistance(DrawDistance);
+        if (FCString::Strcmp(Cay.TowerMesh,TEXT("Sky_London"))==0) BuildGlassLift(Cay,Z.Y+.16);
     }
+
+    const auto PlaceHouseMesh=[&](UStaticMesh* Mesh,FVector Position,FRotator Rotation,bool bMoving=false)
+    {
+        auto* Component=NewObject<UStaticMeshComponent>(this);
+        Component->SetupAttachment(GetRootComponent());
+        Component->SetMobility(bMoving ? EComponentMobility::Movable : EComponentMobility::Static);
+        Component->SetRelativeLocationAndRotation(Position*100.,Rotation);
+        Component->SetStaticMesh(Mesh);
+        Component->SetCollisionProfileName(bMoving ? TEXT("BlockAllDynamic") : TEXT("BlockAll"));
+        Component->SetGenerateOverlapEvents(false);
+        Component->SetCanEverAffectNavigation(false);
+        Component->RegisterComponent();
+        return Component;
+    };
+
+    TArray<const FHousePlacement*,TInlineAllocator<3>> BuiltHouses;
+    for (const FHousePlacement& House : HousePlacements)
+    {
+        if (Cay.TowerMesh || FCString::Strcmp(Cay.Name,House.Island)!=0) continue;
+        const bool bModern=House.Design==EHouseDesign::Modern15;
+        const bool bHaus=House.Design==EHouseDesign::Haus;
+        const bool bPilot=House.Design==EHouseDesign::Pilot;
+        const auto LoadPart=[&](const TCHAR* Name)
+        {
+            const FString Path=bHaus ?
+                FString::Printf(TEXT("/Game/MegaIsland/IslandHouses/Haus/Haus/StaticMeshes/%s.%s"),Name,Name) : bModern ?
+                FString::Printf(TEXT("/Game/MegaIsland/IslandHouses/Modern15/StaticMeshes/%s.%s"),Name,Name) :
+                FString::Printf(TEXT("/Game/MegaIsland/IslandHouses/PilotHouse/%s/StaticMeshes/%s.%s"),Name,Name,Name);
+            return LoadObject<UStaticMesh>(nullptr,*Path);
+        };
+        auto* ShellMesh=LoadPart(bHaus ? TEXT("SM_SuppliedHausShell") : bModern ? TEXT("SM_M15_Shell") : TEXT("SM_PilotHouseShell"));
+        auto* InteriorMesh=LoadPart(bHaus ? TEXT("SM_SuppliedHausInterior") : bModern ? TEXT("SM_M15_Interior") : TEXT("SM_PilotHouseInterior"));
+        if (!ShellMesh || !InteriorMesh) continue;
+
+        const auto DoorLayout=bHaus ? MakeArrayView(HausDoors) : bModern ? MakeArrayView(Modern15Doors) : MakeArrayView(PilotDoors);
+        TArray<UStaticMesh*,TInlineAllocator<5>> DoorMeshes;
+        for (const FHouseDoorPlacement& Leaf : DoorLayout)
+        {
+            auto* Mesh=LoadPart(Leaf.Mesh);
+            if (!Mesh) break;
+            DoorMeshes.Add(Mesh);
+        }
+        if (DoorMeshes.Num()!=DoorLayout.Num()) continue;
+
+        const FRotator Facing(0.,House.Yaw,0.);
+        const auto Position=[&](FVector Offset) { return FVector(House.Centre,0.)+Facing.RotateVector(Offset); };
+        const FVector2D Footprint=bHaus ? FVector2D(9.70,11.50) : bModern ? FVector2D(8.34,3.52) : FVector2D(8.15,10.05);
+        const int32 SamplesY=bModern ? 4 : 5;
+        double Floor=Ground(House.Centre), Low=Floor;
+        for (int32 X=-4;X<=4;++X)
+            for (int32 Y=-SamplesY;Y<=SamplesY;++Y)
+            {
+                const double Z=Ground(FVector2D(Position({X*Footprint.X/8.,Y*Footprint.Y/(2.*SamplesY),0.})));
+                Floor=FMath::Max(Floor,Z);
+                Low=FMath::Min(Low,Z);
+            }
+        if (!bPilot && (Low<.70 || Floor-Low>.40)) continue;
+        Floor+=.04;
+        const double SlabBottom=Floor-(bHaus ? .22 : bModern ? .18 : .45);
+        if (SlabBottom>Low)
+            Box(TEXT("Concrete"),FVector(House.Centre,(Low+SlabBottom)*.5-.055),
+                {Footprint.X,Footprint.Y,SlabBottom-Low+.11},true,House.Yaw);
+
+        const auto Part=[&](UStaticMesh* Mesh,FVector Offset,FRotator Rotation,bool bMoving=false)
+        {
+            return PlaceHouseMesh(Mesh,Position(Offset)+FVector(0.,0.,Floor),Rotation,bMoving);
+        };
+        auto* Shell=Part(ShellMesh,FVector::ZeroVector,Facing);
+        if (bPilot) Shell->ComponentTags.Add(TEXT("PilotHouseShell"));
+        Part(InteriorMesh,FVector::ZeroVector,Facing);
+
+        for (int32 I=0;I<DoorLayout.Num();++I)
+        {
+            const FHouseDoorPlacement& Leaf=DoorLayout[I];
+            const double Yaw=House.Yaw+Leaf.ClosedYaw;
+            auto* Door=Part(DoorMeshes[I],Leaf.Hinge,FRotator(0.,Yaw,0.),true);
+            if (bPilot) Door->ComponentTags.Add(TEXT("PilotHouseDoor"));
+            const int32 DoorIndex=Doors.Add({Door,Door->GetRelativeLocation(),0.f,false,FName(TEXT("Wood"))});
+            Doors[DoorIndex].HingeYaw=Yaw;
+            Points.Add({At(Position(Leaf.UsePoint+FVector(0.,0.,Floor))),{},EUse::Door,EMeridianService::None,DoorIndex});
+        }
+
+        if (bHaus)
+        {
+            const FVector2D RampStart(Position({6.10,HausEntryY,0.}));
+            const FVector2D Threshold(Position({4.58,HausEntryY,0.}));
+            Bar(TEXT("Concrete"),FVector(RampStart,Ground(RampStart)-.06),
+                FVector(Threshold,Floor-.06),1.10,.10,true);
+        }
+        else if (bModern)
+        {
+            const FVector2D RampStart(Position({5.98,Modern15EntryY,0.}));
+            const FVector2D Threshold(Position({3.97,Modern15EntryY,0.}));
+            Bar(TEXT("Concrete"),FVector(RampStart,Ground(RampStart)-.06),
+                FVector(Threshold,Floor-.06),1.2,.10,true);
+        }
+        else
+        {
+            const FVector2D Step(Position({-.75,-5.62,0.}));
+            const FVector2D RampStart=Step-FVector2D(Facing.RotateVector({0.,1.8,0.}));
+            Bar(TEXT("Concrete"),FVector(RampStart,Ground(RampStart)-.05),
+                FVector(Step,Floor-.38),1.8,.16,true);
+        }
+        BuiltHouses.Add(&House);
+
+        using Sailing::Cargo::EItem;
+        if (House.Item==EItem::None) continue;
+        const bool bArchivedItem=House.Item==EItem::Driftwood || Sailing::Collection::IsArtifact(House.Item);
+        if (ensureMsgf(bArchivedItem && (House.FindKey==MoonShellFindKey || House.FindKey.Z<-1) &&
+            !HouseFinds.ContainsByPredicate([&](const FHouseFind& Find){ return Find.Key==House.FindKey; }),
+            TEXT("House finds require an archived item and a unique house key on %s"),Cay.Name))
+            HouseFinds.Add({Shell,At(Position(FVector(House.FindOffset,Floor))),House.FindKey,House.Item,float(House.Yaw+24.)});
+    }
+    struct FBuiltExterior
+    {
+        FVector2D Centre, Half;
+        FRotator Rotation;
+    };
+    TArray<FBuiltExterior,TInlineAllocator<2>> BuiltExteriors;
+    for (const FExteriorHousePlacement& Exterior : ExteriorHousePlacements)
+    {
+        if (Cay.TowerMesh || FCString::Strcmp(Cay.Name,Exterior.Island)!=0) continue;
+        const TCHAR* Name=Exterior.Asset;
+        const FString Path=FString::Printf(TEXT("/Game/MegaIsland/IslandHouses/%s/%s/StaticMeshes/%s.%s"),Name,Name,Name,Name);
+        auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path);
+        if (!Mesh) continue;
+
+        const FRotator Facing(0.,Exterior.Yaw,0.);
+        const FBoxSphereBounds Bounds=Mesh->GetBounds();
+        const FVector2D Half=FVector2D(Bounds.BoxExtent)*.01;
+        double High=Ground(Exterior.Centre), Low=High;
+        for (int32 X=-4;X<=4;++X)
+            for (int32 Y=-4;Y<=4;++Y)
+            {
+                const FVector2D Offset(Facing.RotateVector({Half.X*X/4.,Half.Y*Y/4.,0.}));
+                const double Height=Ground(Exterior.Centre+Offset);
+                High=FMath::Max(High,Height);
+                Low=FMath::Min(Low,Height);
+            }
+        if (Low<.60 || High-Low>1.) continue;
+        const double Floor=High+.04+Exterior.Elevation;
+        const double Bottom=Floor+(Bounds.Origin.Z-Bounds.BoxExtent.Z)*.01;
+        if (Bottom>Low)
+            Box(TEXT("Concrete"),FVector(Exterior.Centre,(Low+Bottom)*.5-.055),
+                {Half.X*2.,Half.Y*2.,Bottom-Low+.11},true,Exterior.Yaw);
+        PlaceHouseMesh(Mesh,FVector(Exterior.Centre,Floor),Facing);
+        BuiltExteriors.Add({Exterior.Centre,Half,Facing});
+    }
+
+    const auto ClearHouseApproach=[&](FVector2D Place)
+    {
+        if (BuiltExteriors.ContainsByPredicate([&](const FBuiltExterior& Exterior)
+            {
+                const FVector Offset=Exterior.Rotation.UnrotateVector(FVector(Place-Exterior.Centre,0.));
+                return FMath::Abs(Offset.X)<Exterior.Half.X+1.5 && FMath::Abs(Offset.Y)<Exterior.Half.Y+1.5;
+            })) return true;
+        return BuiltHouses.ContainsByPredicate([&](const FHousePlacement* House)
+        {
+            const FRotator Facing(0.,House->Yaw,0.);
+            const FVector Offset=Facing.UnrotateVector(FVector(Place-House->Centre,0.));
+            return (FMath::Abs(Offset.X)<7. && FMath::Abs(Offset.Y)<8.) ||
+                FMath::PointDistToSegment(FVector(Place,0.),FVector(House->Landing,0.),FVector(House->Centre,0.))<3.;
+        });
+    };
 
     FRandomStream Plants(83291+Index*157);
     TArray<FVector2D> PlantedPalms;
@@ -187,14 +415,16 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
         {
             const FRotator Rotation(0.,Plants.FRandRange(0.,360.),0.);
             const double Scale=Plants.FRandRange(.54,1.05);
-            if (!bCoastalPalm || ReservePalmPosition(PlantedPalms,P))
+            const bool bSpaced=!bCoastalPalm || ReservePalmPosition(PlantedPalms,P);
+            if (bSpaced && !ClearHouseApproach(P))
                 Trees->AddInstance(FTransform(Rotation,FVector(P,Z-.15)*100.,
                     bCoastalPalm ? CoastalPalmScale*Scale : FVector(Scale)));
         }
         if (I%3==0)
         {
             const FVector2D Rock=P+FVector2D(1.6,1.2);
-            Model(TEXT("Coastal_Boulder"),FVector(Rock,Ground(Rock)-.3),{2.2,1.6,1.3},I*37.,false,38000);
+            if (!ClearHouseApproach(Rock))
+                Model(TEXT("Coastal_Boulder"),FVector(Rock,Ground(Rock)-.3),{2.2,1.6,1.3},I*37.,false,38000);
         }
     }
 
@@ -250,4 +480,108 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
         Sizes[Type],-90.,.39});
 
 
+}
+
+void ASailingMegaIsland::BuildGlassLift(const FCay& Cay,double PlinthZ)
+{
+    auto* Cube=Asset(TEXT("Cube"));
+    if (!Cube) return;
+
+    auto& Lift=GlassLift;
+    const double East=Cay.Centre.X+Cay.TowerSize.X*.5;
+    // Leave the existing mantle approach clear at Y +2 m.
+    const FVector Base(East+2.,Cay.Centre.Y-3.,PlinthZ+.004);
+    const FVector Roof=Base+FVector(0,0,Cay.TowerSize.Z+.36);
+    Lift.Stops[0]=Base;
+    Lift.Stops[1]=Roof;
+    const FName Steel(TEXT("Rail")), Glass(TEXT("sky_lobby_glass")), Deck(TEXT("Concrete")), Button(TEXT("Yellow"));
+    auto* Cabin=NewObject<USceneComponent>(this,TEXT("GlassCayLiftCabin"));
+    Cabin->SetupAttachment(GetRootComponent());
+    Cabin->SetMobility(EComponentMobility::Movable);
+    Cabin->SetRelativeLocation(Base*100.);
+    Cabin->RegisterComponent();
+    Lift.Cabin=Cabin;
+
+    const auto MovingBox=[&](USceneComponent& Parent,FName Surface,FVector Centre,FVector Size,bool bSolid=true)
+    {
+        auto* Part=NewObject<UStaticMeshComponent>(this);
+        Part->SetupAttachment(&Parent);
+        Part->SetMobility(EComponentMobility::Movable);
+        Part->SetStaticMesh(Cube);
+        Part->SetMaterial(0,Finish(Surface));
+        Part->SetCollisionProfileName(bSolid ? TEXT("BlockAllDynamic") : TEXT("NoCollision"));
+        Part->SetCanEverAffectNavigation(false);
+        Part->SetRelativeTransform(FTransform(FRotator::ZeroRotator,Centre*100.,Size));
+        Part->RegisterComponent();
+        return Part;
+    };
+    const double Width=2.*FGlassLift::HalfWidth, Length=2.*FGlassLift::HalfLength;
+    const double Height=FGlassLift::DoorHeight;
+    Lift.Floor=MovingBox(*Cabin,Steel,{0,0,-.09},{Length,Width,.18});
+    MovingBox(*Cabin,Steel,{0,0,Height+.08},{Length,Width,.16});
+    MovingBox(*Cabin,Glass,{FGlassLift::HalfLength-.045,0,Height*.5},{.09,Width,Height});
+    for (double Side : {-1.,1.})
+    {
+        MovingBox(*Cabin,Glass,{0,Side*(FGlassLift::HalfWidth-.045),Height*.5},{Length,.09,Height});
+        MovingBox(*Cabin,Steel,{-1.28,Side*1.13,Height*.5},{.05,.86,Height});
+    }
+    const FVector InsideButton(1.18,.49,1.35);
+    Lift.CabinButton=(InsideButton-FVector(.06,0,0))*100.;
+    MovingBox(*Cabin,Button,InsideButton,{.05,.16,.25},false);
+    for (int32 Leaf=0; Leaf<2; ++Leaf)
+        Lift.CabinDoors[Leaf]=MovingBox(*Cabin,Steel,{FGlassLift::CabinDoorX,0,Height*.5},{.075,FGlassLift::DoorWidth,Height});
+
+    const double Pit=Cay.Height(FVector2D(Base),Cay.Distance(FVector2D(Base)))-.50;
+    const double ShaftTop=Roof.Z+Height+.34, ShaftHeight=ShaftTop-Pit, MidZ=(ShaftTop+Pit)*.5;
+    for (double Side : {-1.,1.})
+    {
+        Box(Glass,{Base.X,Base.Y+Side*1.64,MidZ},{2.96,.08,ShaftHeight},true);
+        for (double End : {-1.,1.})
+            Box(Steel,{Base.X+End*1.53,Base.Y+Side*1.70,MidZ},{.19,.19,ShaftHeight},true);
+        for (int32 Tie=1; Tie<7; ++Tie)
+        {
+            const double Z=Base.Z+Cay.TowerSize.Z*Tie/7.;
+            Bar(Steel,{Cay.Centre.X+9.,Base.Y+Side*1.64,Z},{Base.X-1.52,Base.Y+Side*1.64,Z},.32,.32,true);
+        }
+    }
+    Box(Glass,{Base.X+1.45,Base.Y,MidZ},{.10,3.28,ShaftHeight},true);
+    Box(Deck,{Base.X,Base.Y,Pit+.28},{3.54,3.70,.56},true);
+    Box(Steel,{Base.X,Base.Y,ShaftTop+.09},{3.34,3.54,.18},true);
+    for (const FVector2D Span : {FVector2D(Pit,Base.Z),FVector2D(Base.Z+Height,Roof.Z),FVector2D(Roof.Z+Height,ShaftTop)})
+        Box(Glass,{Base.X-1.46,Base.Y,(Span.X+Span.Y)*.5},{.10,3.30,Span.Y-Span.X},true);
+
+    for (int32 Stop=0; Stop<2; ++Stop)
+    {
+        const FVector Level=Lift.Stops[Stop];
+        // Floors meet at the sill. Both door sets slide out of the walking lane.
+        const double Sill=Level.X-FGlassLift::HalfLength;
+        const double Land=Stop==0 ? East-.045 : Sill-FGlassLift::BridgeLength;
+        Box(Steel,{(Land+Sill)*.5,Level.Y,Level.Z-.10},{Sill-Land,3.08,.20},true);
+        const double RailStart=Stop==0 ? East-1.85 : Land;
+        for (double Side : {-1.,1.})
+        {
+            Box(Glass,{(RailStart+Sill)*.5,Level.Y+Side*1.52,Level.Z+.55},{Sill-RailStart,.08,1.10},true);
+            Box(Steel,{Level.X-1.46,Level.Y+Side*1.178,Level.Z+Height*.5},{.10,.944,Height},true);
+        }
+        const FVector Call=Level+FVector(-1.58,.99,1.35);
+        Lift.CallButtons[Stop]=At(Call-FVector(.04,0,0));
+        Box(Button,Call,{.05,.16,.25});
+        Sign(Stop==0 ? TEXT("ROOF LIFT") : TEXT("PLINTH LIFT"),Level+FVector(-1.55,.04,2.44),.15,180.);
+        for (int32 Leaf=0; Leaf<2; ++Leaf)
+            Lift.LandingDoors[Stop][Leaf]=MovingBox(*GetRootComponent(),Steel,
+                Level+FVector(FGlassLift::LandingDoorX,0,Height*.5),{.075,FGlassLift::DoorWidth,Height});
+    }
+
+    const double BridgeEnd=Roof.X-FGlassLift::HalfLength-FGlassLift::BridgeLength;
+    const double DeckEnd=BridgeEnd-FGlassLift::RoofLandingLength;
+    Box(Steel,{(DeckEnd+BridgeEnd)*.5,Roof.Y,Roof.Z-.10},{BridgeEnd-DeckEnd,4.08,.20},true);
+    Box(Glass,{DeckEnd,Roof.Y,Roof.Z+.55},{.08,4.08,1.10},true);
+    for (double Side : {-1.,1.})
+    {
+        Box(Glass,{(DeckEnd+BridgeEnd)*.5,Roof.Y+Side*2.02,Roof.Z+.55},{BridgeEnd-DeckEnd,.08,1.10},true);
+        Box(Glass,{BridgeEnd,Roof.Y+Side*1.78,Roof.Z+.55},{.08,.50,1.10},true);
+        Bar(Steel,{Roof.X-1.53,Roof.Y+Side*1.36,Roof.Z-4.1},
+            {DeckEnd+.24,Roof.Y+Side*1.36,Roof.Z-.24},.24,.24,true);
+    }
+    PositionGlassLiftDoors();
 }

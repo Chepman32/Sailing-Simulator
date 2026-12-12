@@ -818,8 +818,11 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
     {
         if (Explorer.Away() && Panel==ESailingPanel::None)
         {
-            if (Params.Event==IE_Pressed || Params.Event==IE_DoubleClick)
+            // Panel changes clear the preceding tap, so a menu click cannot
+            // become a pickup when Slate delivers the rest of a double click.
+            if (Params.Event==IE_Pressed || (Params.Event==IE_DoubleClick && LastTapTime>=0.))
             {
+                LastTapTime=FPlatformTime::Seconds();
                 auto& Wallet=*GetGameInstance()->GetSubsystem<USailingWallet>();
                 if (const auto Result=Explorer.CollectPickup(*Yacht,Wallet); Result && !Result->IsEmpty())
                     Notice(Sailing::Localization::String(*Result));

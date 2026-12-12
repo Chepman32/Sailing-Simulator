@@ -21,6 +21,118 @@
 #include "SailingTrial.h"
 #include "SailingWallet.h"
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingPhoneFirstFindTest,"Sailing.Phone.FirstFind",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+
+bool FSailingPhoneFirstFindTest::RunTest(const FString&)
+{
+    if (!FParse::Param(FCommandLine::Get(),TEXT("SailingMeridianVolatile")))
+    {
+        AddError(TEXT("Use -SailingMeridianVolatile to isolate this test from player saves."));
+        return false;
+    }
+    auto* World=GEngine->GetCurrentPlayWorld();
+    if (!TestTrue(TEXT("Run on Coral Pass"),World && World->GetMapName().EndsWith(TEXT("CoralPass")))) return false;
+    auto* Player=Cast<ASailingPlayerController>(World->GetFirstPlayerController());
+    auto* Yacht=Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
+    auto* Island=Yacht ? Yacht->Meridian() : nullptr;
+    if (!TestNotNull(TEXT("Coral Pass player and phone backend"),Island)) return false;
+    auto& Wallet=*World->GetGameInstance()->GetSubsystem<USailingWallet>();
+    const auto Tap=[&](FKey Key)
+    {
+        Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Pressed,1.f));
+        Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Released,0.f));
+    };
+    const auto OrdersNote=[&] { return Island->PhoneRows(0,Wallet).Last(); };
+    const auto Coast=[&] { return Island->PhoneRows(1,Wallet)[0]; };
+    using Sailing::Localization::String;
+    using Sailing::Cargo::EItem;
+
+    if (!TestTrue(TEXT("The profile starts fresh"),Wallet.Balance()==1000 && Coast().Contains(TEXT("0/8")))) return false;
+    TestEqual(TEXT("The empty journal suggests a beach pickup"),OrdersNote(),
+        String(TEXT("Start the journal · Aim at a beach find and press E")));
+    int32 Credits=0;
+    if (!TestTrue(TEXT("Pick up driftwood before reading the phone"),
+        Island->CollectFieldFind(Wallet,EItem::Driftwood,nullptr,Credits))) return false;
+    TestTrue(TEXT("The first pickup leaves the phone closed"),Player->GetPanel()==ESailingPanel::None);
+    Tap(EKeys::I);
+    TestTrue(TEXT("The phone opens to Orders"),Player->GetPanel()==ESailingPanel::Phone && Player->GetPhonePage()==0);
+    TestEqual(TEXT("The first discovery explains credits and points to Collection"),OrdersNote(),
+        String(TEXT("First find logged · New types earn credits · Choose 2 Collection")));
+    const int64 BeforeNote=Wallet.Balance();
+    Tap(EKeys::Seven);
+    TestEqual(TEXT("The note explains the set bonus and where the find went"),Player->NoticeText(),
+        String(TEXT("Complete collections for bonus credits. Your find stays in the hold.")));
+    TestTrue(TEXT("Reading the note changes neither the balance nor the find"),
+        Wallet.Balance()==BeforeNote && Wallet.Find(EItem::Driftwood)!=INDEX_NONE);
+
+    Tap(EKeys::Two);
+    TestTrue(TEXT("2 opens Collection with the first recorded type"),Player->GetPhonePage()==1 && Coast().Contains(TEXT("1/8")));
+    Tap(EKeys::I);
+    TestTrue(TEXT("I closes the phone"),Player->GetPanel()==ESailingPanel::None);
+    Tap(EKeys::I);
+    TestTrue(TEXT("The phone reopens on Collection with the first find still recorded"),
+        Player->GetPanel()==ESailingPanel::Phone && Player->GetPhonePage()==1 && Coast().Contains(TEXT("1/8")));
+    Tap(EKeys::I);
+
+    if (!TestTrue(TEXT("Pick up another type after reading the note"),
+        Island->CollectFieldFind(Wallet,EItem::Fibre,nullptr,Credits))) return false;
+    Tap(EKeys::I);
+    TestTrue(TEXT("Collection shows both types"),Player->GetPhonePage()==1 && Coast().Contains(TEXT("2/8")));
+    Tap(EKeys::One);
+    TestEqual(TEXT("Orders returns to the survey information"),OrdersNote(),
+        Sailing::Localization::Format(TEXT("Survey Phone · 1 coast + 1 underwater type · {0} credits"),
+            {Sailing::Collection::SurveyPairCredit}));
+
+    const FString SendHint=String(TEXT("Ready · Select to send"));
+    const auto HasOrderHint=[&]
+    {
+        return Island->PhoneRows(0,Wallet).ContainsByPredicate([&](const FString& Row) { return Row.EndsWith(SendHint); });
+    };
+    TestFalse(TEXT("Orders offers no submission hint when the hold has no order items"),HasOrderHint());
+    Tap(EKeys::I);
+    for (int32 Crab=0; Crab<2; ++Crab)
+        if (!TestTrue(TEXT("Collect a shore crab before the order is ready"),
+            Island->CollectFieldFind(Wallet,EItem::ShoreCrab,nullptr,Credits))) return false;
+    Tap(EKeys::I);
+    TestFalse(TEXT("Two of three crabs do not trigger the submission hint"),HasOrderHint());
+    const int64 BeforeReady=Wallet.Balance();
+    Tap(EKeys::Four);
+    TestEqual(TEXT("4 cannot submit a partial order"),Wallet.Balance(),BeforeReady);
+    Tap(EKeys::I);
+
+    for (const EItem Item : {EItem::ShoreCrab,EItem::SeaGlass,EItem::SeaGlass})
+        if (!TestTrue(TEXT("Collect the rest of the items for both orders"),
+            Island->CollectFieldFind(Wallet,Item,nullptr,Credits))) return false;
+    Tap(EKeys::I);
+    const auto ReadyOrders=Island->PhoneRows(0,Wallet);
+    TestTrue(TEXT("The first ready row teaches submission"),ReadyOrders[0].EndsWith(SendHint));
+    TestFalse(TEXT("The second ready row does not repeat the tutorial"),ReadyOrders[1].EndsWith(SendHint));
+    const int64 BeforeSend=Wallet.Balance();
+    Tap(EKeys::Four);
+    TestEqual(TEXT("4 sends the crab order at its usual reward"),Wallet.Balance(),BeforeSend+400);
+    TestEqual(TEXT("Sending consumes the crabs from the hold"),Wallet.Find(EItem::ShoreCrab),INDEX_NONE);
+    TestFalse(TEXT("The hint disappears immediately after submission"),HasOrderHint());
+
+    Tap(EKeys::I);
+    Tap(EKeys::I);
+    const auto SentOrders=Island->PhoneRows(0,Wallet);
+    TestTrue(TEXT("The crab order stays sent and the sea glass order is still ready"),
+        SentOrders[0].EndsWith(TEXT("Sent")) && SentOrders[1].Contains(TEXT("2/2")));
+    TestFalse(TEXT("The first-order hint does not return on reopening"),HasOrderHint());
+    TestEqual(TEXT("An affordable upgrade points to the Store after reopening"),OrdersNote(),
+        String(TEXT("Survey Phone available · 3 Store")));
+    const int64 BeforeUpgrade=Wallet.Balance();
+    Tap(EKeys::Three);
+    Tap(EKeys::Four);
+    TestEqual(TEXT("3 then 4 buys the existing Survey Phone"),Wallet.Balance(),BeforeUpgrade-3500);
+    TestTrue(TEXT("The Store shows the owned handset"),Island->PhoneHeading(2).Contains(TEXT("Survey Phone")));
+    Tap(EKeys::One);
+    TestFalse(TEXT("Owning an upgrade does not restart the order tutorial"),HasOrderHint());
+    Tap(EKeys::I);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingPhoneTest,"Sailing.Phone.CollectionAndStore",
     EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 
