@@ -184,6 +184,60 @@ bool FMeridianCharacterCollision::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGlassLiftCornerEscape,"Sailing.Meridian.GlassLiftCornerEscape",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FGlassLiftCornerEscape::RunTest(const FString&)
+{
+    UWorld* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Player=World ? World->GetFirstPlayerController() : nullptr;
+    auto* Yacht=Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
+    if (!Yacht || !Yacht->Meridian()) { AddError(TEXT("The Glass Cay lift needs the playable Coral Pass map")); return false; }
+
+    const auto& Glass=Sailing::Islands::FirstStop(EMeridianService::Gallery);
+    const FVector2D East=Glass.Centre+FVector2D(Glass.TowerSize.X*.5,0.);
+    const FVector2D Start=East+FVector2D(.62,1.78);
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(GlassLiftCornerEscape),true,Yacht);
+    FHitResult Floor;
+    if (!TestTrue(TEXT("The east approach starts on island terrain"),
+        World->LineTraceSingleByChannel(Floor,At(Start,Glass.TowerHeights().Y+2.),At(Start),ECC_Visibility,Query) &&
+        Floor.GetComponent() && Floor.GetComponent()->ComponentHasTag(TEXT("IslandTerrain")))) return false;
+
+    auto& Explorer=Yacht->Explorer();
+    if (!Explorer.Away()) Yacht->ToggleExplorer();
+    ON_SCOPE_EXIT { Explorer.ClearInput(); if (Explorer.Away()) Yacht->ToggleExplorer(); };
+    constexpr float Frame=1.f/60.f;
+    Explorer.Arrive(*Yacht,Floor.ImpactPoint,true);
+    Explorer.Advance(*Yacht,Frame);
+    const FRotator View=Explorer.GetComponentRotation();
+    Explorer.Look(FMath::FindDeltaAngleDegrees(View.Yaw,172.)/.13,-View.Pitch/.13);
+    const auto Move=[&](FVector2D Axes,int32 Frames)
+    {
+        Explorer.SetMovement(Axes,false,false,false);
+        for (int32 I=0; I<Frames; ++I) Explorer.Advance(*Yacht,Frame);
+        Explorer.ClearInput();
+        for (int32 I=0; I<12; ++I) Explorer.Advance(*Yacht,Frame);
+    };
+
+    Move({1.,0.},19);
+    Move({0.,1.},80);
+    const FVector Corner=Explorer.ShoreFooting();
+    const FVector EdgeWorld=At(East);
+    if (!TestTrue(TEXT("The capsule stops alongside the concrete at the north lift post"),
+        Corner.X>EdgeWorld.X+20. && Corner.X<EdgeWorld.X+32. &&
+        Corner.Y>EdgeWorld.Y-130. && Corner.Y<EdgeWorld.Y-75.)) return false;
+    Move({0.,1.},25);
+    TestTrue(TEXT("The passage between the post and the plinth still blocks the capsule"),
+        FVector::DistSquared2D(Explorer.ShoreFooting(),Corner)<FMath::Square(3.));
+
+    Move({-1.,0.},57);
+    const double Retreat=Explorer.ShoreFooting().X-Corner.X;
+    AddInfo(FString::Printf(TEXT("Backing away from the lift post gained %.1f cm to the east"),Retreat));
+    TestTrue(TEXT("Backing away clears the post without a preliminary sidestep"),
+        Explorer.Mode()==ESkipperMode::Shore && Retreat>250.);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianSwimPassages,"Sailing.Meridian.SwimPassages",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 

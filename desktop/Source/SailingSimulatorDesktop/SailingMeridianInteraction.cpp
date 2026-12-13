@@ -65,12 +65,12 @@ TOptional<FVector> WalkingTarget(const ASailingYachtPawn& Yacht, FVector Point)
 
 FString ASailingMegaIsland::HelmPrompt(const ASailingYachtPawn& Yacht) const
 {
-    if (Yacht.MooringInProgress()) return TEXT("Securing the lines…");
+    if (Yacht.MooringInProgress()) return {};
     const auto& State=Yacht.ReadHelm().Mooring;
     if (State.Active())
     {
         if (State.bReleasing) return TEXT("Casting off…");
-        if (State.Strength<.98) return TEXT("Securing the lines…");
+        if (State.Strength<.98) return {};
         return TEXT("E   Cast off     T   Step onto deck");
     }
     const FVector2D Here=FVector2D(Yacht.GetActorLocation())*.01;
@@ -285,7 +285,6 @@ FString ASailingMegaIsland::ExplorerPrompt(const ASailingYachtPawn& Yacht) const
             Helm.RemoveFromStart(TEXT("E   "));
             return TEXT("T   ") + Helm;
         }
-        if (Yacht.MooringInProgress()) return TEXT("Securing the lines…");
     }
     return {};
 }

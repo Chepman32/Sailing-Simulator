@@ -28,6 +28,15 @@
 
 namespace
 {
+void CaptureInteraction(ASailingPlayerController& Player,UWorld& World,const TCHAR* Name)
+{
+    FString Directory;
+    if (!FParse::Value(FCommandLine::Get(),TEXT("SailingInteractionShots="),Directory)) return;
+    if (Player.PlayerCameraManager) Player.PlayerCameraManager->UpdateCamera(1.f/60.f);
+    FScreenshotRequest::RequestScreenshot(FPaths::Combine(Directory,Name),true,false);
+    World.GetGameViewport()->GetGameViewport()->Draw(false);
+}
+
 bool CompareLaunchAtShipwright(FAutomationTestBase& Test, ASailingPlayerController& Player,
     ASailingYachtPawn& Yacht, ASailingJetSki& Launch)
 {
@@ -70,7 +79,8 @@ bool CompareLaunchAtShipwright(FAutomationTestBase& Test, ASailingPlayerControll
     };
     const auto BoardFromWater=[&](ASailingJetSki& Boat)
     {
-        const FVector2D Swim=FVector2D(Boat.Seat()+Boat.GetActorRightVector().GetSafeNormal2D()*360.)*.01;
+        const double OffsetCm=Boat.IsHarbourLaunch() ? 280. : 360.;
+        const FVector2D Swim=FVector2D(Boat.Seat()+Boat.GetActorRightVector().GetSafeNormal2D()*OffsetCm)*.01;
         Explorer.Arrive(Yacht,FVector(Swim,Yacht.RenderedSurfaceHeightM(Swim))*100.,false);
         return Board(Boat);
     };
@@ -784,6 +794,26 @@ bool FSailingFieldPickupInput::RunTest(const FString&)
     const FVector Sight=Site-Eye;
     const FVector Right=FVector::CrossProduct(FVector::UpVector,Sight).GetSafeNormal();
     const FVector BarrierCentre=Eye+Sight*.5;
+    const FVector Feet=Explorer.ShoreFooting();
+    const auto LookAt=[&](FVector Point,double YawOffset=0.)
+    {
+        const FRotator Want=(Point-Eye).Rotation();
+        const FRotator Current=Explorer.GetComponentRotation();
+        Explorer.Look(FMath::FindDeltaAngleDegrees(Current.Yaw,Want.Yaw+YawOffset)/.13,
+            (Want.Pitch-Current.Pitch)/.13);
+    };
+
+    const FTransform FirstOriginal=First->GetComponentTransform();
+    const FVector Direction=Sight.GetSafeNormal2D();
+    const FVector OutOfReach=Feet+Direction*(314.+First->Bounds.SphereRadius)+FVector(0.,0.,35.);
+    First->AddWorldOffset(OutOfReach-First->Bounds.Origin);
+    LookAt(OutOfReach);
+    Tap(EKeys::E);
+    Click(Crosshair);
+    Wallet.ReadSnapshot(After);
+    TestTrue(TEXT("A directly aimed find past three metres stays put"),Before==After && First->IsVisible());
+    First->SetWorldTransform(FirstOriginal);
+    LookAt(Site);
     auto* Barrier=World->SpawnActor<AActor>();
     ON_SCOPE_EXIT { Barrier->Destroy(); };
     auto* PanelBlocker=NewObject<UBoxComponent>(Barrier);
@@ -831,7 +861,6 @@ bool FSailingFieldPickupInput::RunTest(const FString&)
     // Stage the adjacent find at hand height and outside the old foot-based
     // reach. It remains the same live pickup entry and uses the regular wallet.
     PanelBlocker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    const FVector Feet=Explorer.ShoreFooting();
     const FVector HighFind=Feet+Sight.GetSafeNormal2D()*125.+FVector(0,0,152.);
     Neighbour->AddWorldOffset(HighFind-Neighbour->Bounds.Origin);
     const FRotator HighAim=(HighFind-Eye).Rotation();
@@ -851,10 +880,385 @@ bool FSailingFieldPickupInput::RunTest(const FString&)
     TestTrue(TEXT("A clear view alone cannot pick up an elevated find across the barrier"),
         Before==After && Neighbour->IsVisible());
     PanelBlocker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    const auto Raised=Yacht->Finds().Target({Eye,Explorer.GetForwardVector(),Feet},true);
+    TestTrue(TEXT("The raised neighbour is reachable once its path is clear"),Raised.Index!=INDEX_NONE);
+
+    const FVector NearLimit=Feet+Direction*284.+FVector(0.,0.,26.);
+    Neighbour->AddWorldOffset(NearLimit-Neighbour->Bounds.Origin);
+    LookAt(NearLimit,24.);
+    const double Aspect=Size.Y>0 ? Size.X/Size.Y : 16./9.;
+    const Sailing::FPickupAim NearAim{Eye,Explorer.GetForwardVector(),Feet,
+        FMath::Tan(FMath::DegreesToRadians(Explorer.FieldOfView*.5)),Aspect};
+    const auto Assisted=Yacht->Finds().Target(NearAim,true);
+    if (!TestTrue(TEXT("An off-centre surface is selected just inside three metres"),
+        Assisted.Index!=INDEX_NONE && Assisted.Alignment<1.)) return false;
+    const FString Item=Sailing::Localization::String(Sailing::Cargo::Get(Yacht->Finds().ItemAt(Assisted.Index)).Name);
+    TestTrue(TEXT("The prompt names the same item chosen at the edge of aim"),Explorer.Prompt(*Yacht).Contains(Item));
+    CaptureInteraction(*Player,*World,TEXT("pickup-off-centre.png"));
+    Explorer.SetMovement({1.,0.},true,false,false);
+    Explorer.Advance(*Yacht,1.f/60.f);
     Click(Crosshair,true);
+    Explorer.ClearInput();
+    CaptureInteraction(*Player,*World,TEXT("pickup-collected.png"));
     Wallet.ReadSnapshot(After);
-    TestTrue(TEXT("A second world click can collect the raised neighbour within reach of the hands"),
+    TestTrue(TEXT("Left click collects the prompted find while running towards it"),
         Before!=After && !Neighbour->IsVisible());
     return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingVesselSideBoarding,"SailingProbe.VesselSideBoarding",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::NonNullRHI|EAutomationTestFlags::EngineFilter)
+
+bool FSailingVesselSideBoarding::RunTest(const FString&)
+{
+    if (!FParse::Param(FCommandLine::Get(),TEXT("SailingMeridianVolatile"))) return false;
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Player=World ? Cast<ASailingPlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Home=Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
+    if (!TestNotNull(TEXT("Playable Coral Pass"),Home ? Home->Meridian() : nullptr)) return false;
+    const FVector2D Yard=Sailing::Meridian::OriginM+Sailing::Islands::FirstStop(EMeridianService::Yard).Pier();
+    ASailingJetSki* Yacht=nullptr;
+    for (ASailingJetSki* Craft : Home->JetSkis())
+        if (IsValid(Craft) && Craft->IsMotoryacht() && FVector2D::DistSquared(Yard,FVector2D(Craft->GetActorLocation())*.01)<324.)
+        { Yacht=Craft; break; }
+    auto* LaunchMesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/MegaIsland/Meshes/SM_Launch.SM_Launch"));
+    if (!TestNotNull(TEXT("Real Shipwright motoryacht"),Yacht) ||
+        !TestNotNull(TEXT("Shipwright launch mesh"),LaunchMesh)) return false;
+    const FVector2D Berth=Yard+FVector2D(-3.5,9.);
+    auto* Launch=Home->RegisterHarbourLaunch(LaunchMesh,Berth);
+    if (!TestNotNull(TEXT("Real harbour launch in its berth"),Launch)) return false;
+    const FVector2D YachtBerth=FVector2D(Yacht->GetActorLocation())*.01;
+    auto& Explorer=Home->Explorer();
+    const auto Tap=[&](FKey Key)
+    {
+        Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Pressed,1.f));
+        Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Released,0.f));
+    };
+    const FString BoardPrompt=FCString::Stricmp(Sailing::Localization::ActiveLanguage().Code,TEXT("ru"))==0 ?
+        TEXT("E   Сесть в транспорт") : TEXT("E   Board vessel");
+    if (!Explorer.Away()) Tap(EKeys::T);
+    ON_SCOPE_EXIT
+    {
+        if (Explorer.Away()) Home->ToggleExplorer();
+        Yacht->Arrive(*Home,YachtBerth);
+        Launch->Destroy();
+    };
+    const auto LookAlong=[&](const ASailingJetSki& Craft)
+    {
+        const FRotator View=Explorer.GetComponentRotation();
+        Explorer.Look(FMath::FindDeltaAngleDegrees(View.Yaw,Craft.GetActorRotation().Yaw)/.13,-View.Pitch/.13);
+    };
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(SideBoardingTest),true,Home);
+    FHitResult Pier;
+    const FVector2D StartPier=(Sailing::Meridian::OriginM+Sailing::Islands::Cays()[0].Pier())*100.;
+    ASailingJetSki* Tender=nullptr;
+    for (ASailingJetSki* Craft : Home->JetSkis())
+        if (IsValid(Craft) && Craft->IsTender() && FVector2D::Distance(StartPier,FVector2D(Craft->GetActorLocation()))<1200.)
+        { Tender=Craft; break; }
+    if (!TestNotNull(TEXT("Skipper Cay motorboat is playable"),Tender)) return false;
+    const FVector2D Walk=StartPier+FVector2D(-700.,115.);
+    if (!TestTrue(TEXT("Starting pier beside the motorboat"),World->LineTraceSingleByChannel(Pier,
+        FVector(Walk,400.),FVector(Walk,-100.),ECC_Visibility,Query))) return false;
+    Explorer.Arrive(*Home,Pier.ImpactPoint,true);
+    LookAlong(*Tender);
+    CaptureInteraction(*Player,*World,TEXT("motorboat-prompt.png"));
+    TestEqual(TEXT("Motorboat offers boarding from the pier"),Explorer.Prompt(*Home),FString(TEXT("E   Take the helm")));
+    Tap(EKeys::E);
+    TestTrue(TEXT("Motorboat helm is active"),Explorer.MountedJetSki()==Tender);
+    TestTrue(TEXT("Motorboat has water under its hull"),Tender->HasWaterClearance());
+    CaptureInteraction(*Player,*World,TEXT("motorboat-helm.png"));
+    const FVector Start=Tender->GetActorLocation();
+    Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W,IE_Pressed,1.f));
+    for (int32 Step=0;Step<100;++Step)
+    {
+        Player->PlayerTick(1.f/60.f);
+        Tender->Advance(*Home,1.f/60.f);
+        Explorer.Advance(*Home,1.f/60.f);
+    }
+    Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W,IE_Released,0.f));
+    TestTrue(TEXT("W drives the motorboat clear of the pier"),
+        Tender->HasLeftBerth() && FVector::DistXY(Start,Tender->GetActorLocation())>330.);
+    Tender->Arrive(*Home,FVector2D(Start)*.01);
+    if (Explorer.MountedJetSki()) { Tap(EKeys::T); Tap(EKeys::T); }
+
+    // Land on the actual aft deck, facing away from the wheel.
+    const FVector Aft=Start-Tender->GetActorForwardVector().GetSafeNormal2D()*190.;
+    FHitResult DeckHit;
+    if (!TestTrue(TEXT("Aft deck supports the player"),World->LineTraceSingleByChannel(DeckHit,
+        Aft+FVector(0,0,250.),Aft-FVector(0,0,80.),ECC_Pawn,Query) && DeckHit.GetActor()==Tender)) return false;
+    Explorer.Arrive(*Home,DeckHit.ImpactPoint,true);
+    LookAlong(*Tender);
+    Explorer.Look(180./.13,0.);
+    TestEqual(TEXT("Landing aboard offers helm without precise aim"),Explorer.Prompt(*Home),FString(TEXT("E   Take the helm")));
+    Tap(EKeys::E);
+    TestTrue(TEXT("E takes control from the aft deck"),Explorer.MountedJetSki()==Tender);
+    if (Explorer.MountedJetSki()) { Tap(EKeys::T); Tap(EKeys::T); }
+
+    const FVector Ashore=Launch->Seat()+FVector(244.,0.,0.);
+    for (double Along : {0.,-70.,70.,-140.,140.})
+    {
+        const FVector Probe=Ashore+Launch->GetActorForwardVector().GetSafeNormal2D()*Along;
+        if (World->LineTraceSingleByChannel(Pier,Probe+FVector(0,0,200.),Probe-FVector(0,0,160.),ECC_Visibility,Query) &&
+            Pier.GetComponent() && Pier.GetComponent()->ComponentHasTag(TEXT("ClimbablePierDeck")))
+        {
+            Explorer.Arrive(*Home,Pier.ImpactPoint,true);
+            LookAlong(*Launch);
+            if (Explorer.Prompt(*Home)==BoardPrompt) break;
+        }
+    }
+    TestEqual(TEXT("A dry pier alongside the launch offers E while looking down the berth"),Explorer.Prompt(*Home),BoardPrompt);
+    AddInfo(FString::Printf(TEXT("Shipwright dry approach %s"),*Explorer.ShoreFooting().ToString()));
+    CaptureInteraction(*Player,*World,TEXT("launch-pier-prompt.png"));
+    Tap(EKeys::E);
+    CaptureInteraction(*Player,*World,TEXT("launch-pier-helm.png"));
+    TestTrue(TEXT("E at the pier transfers control to the launch"),Explorer.MountedJetSki()==Launch);
+    if (Explorer.MountedJetSki()) { Tap(EKeys::T); Tap(EKeys::T); }
+
+    const FVector2D OpenWater=Berth+FVector2D(-18.,-68.);
+    Yacht->Arrive(*Home,OpenWater);
+    const FVector Away=Yacht->GetActorRightVector().GetSafeNormal2D();
+    const FVector Along=Yacht->GetActorForwardVector().GetSafeNormal2D();
+    const FVector YachtPosition=Yacht->GetActorLocation();
+    const auto Swim=[&](FVector At)
+    {
+        At.Z=Home->RenderedSurfaceHeightM(FVector2D(At)*.01)*100.;
+        Explorer.Arrive(*Home,At,false);
+        LookAlong(*Yacht);
+    };
+
+    const double BaseRange=290.;
+    TOptional<FVector> SwimPosition;
+    for (double Station : {-150.,-215.,-280.,-340.,-80.,0.,65.})
+    {
+        for (double Side : {1.,-1.})
+        {
+            const FVector Point=YachtPosition+Along*Station+Away*(Side*BaseRange);
+            Swim(Point);
+            if (Explorer.Prompt(*Home)==BoardPrompt) { SwimPosition=Point; break; }
+        }
+        if (SwimPosition) break;
+    }
+    if (!TestTrue(TEXT("A surface swimmer can reach the motoryacht next to its cockpit without looking at the wheel"),SwimPosition.IsSet()))
+        return false;
+    AddInfo(FString::Printf(TEXT("Motoryacht swim approach %s, hull %s"),*SwimPosition->ToString(),*YachtPosition.ToString()));
+    const FVector Side=(FVector::DotProduct(*SwimPosition-YachtPosition,Away)>0. ? Away : -Away);
+    Swim(*SwimPosition+Side*180.);
+    TestTrue(TEXT("The same approach farther than two metres from the hull has no boarding prompt"),
+        Explorer.Prompt(*Home)!=BoardPrompt);
+
+    auto* Barrier=World->SpawnActor<AActor>();
+    ON_SCOPE_EXIT { Barrier->Destroy(); };
+    auto* Rail=NewObject<UBoxComponent>(Barrier);
+    Barrier->SetRootComponent(Rail);
+    Rail->InitBoxExtent({240.,7.,115.});
+    Rail->SetCollisionProfileName(TEXT("BlockAll"));
+    Rail->SetCollisionResponseToChannel(ECC_Visibility,ECR_Ignore);
+    Rail->RegisterComponent();
+    Barrier->SetActorLocationAndRotation(*SwimPosition-Side*57.+FVector(0.,0.,65.),Along.Rotation());
+    Swim(*SwimPosition);
+    TestTrue(TEXT("A Pawn-only rail between the swimmer and the boat removes the prompt"),
+        Explorer.Prompt(*Home)!=BoardPrompt);
+    Tap(EKeys::E);
+    TestNull(TEXT("E cannot enter the hull through the rail"),Explorer.MountedJetSki());
+    Rail->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+    // Put the second live hull on the other side of the swimmer.
+    Launch->Arrive(*Home,FVector2D(*SwimPosition+Side*303.)*.01);
+    Launch->SetActorRotation(Yacht->GetActorRotation());
+    Swim(*SwimPosition);
+    TestEqual(TEXT("The clear hull remains boardable with two craft nearby"),Explorer.Prompt(*Home),BoardPrompt);
+    CaptureInteraction(*Player,*World,TEXT("motoryacht-swim-prompt.png"));
+    Tap(EKeys::E);
+    CaptureInteraction(*Player,*World,TEXT("motoryacht-swim-helm.png"));
+    TestTrue(TEXT("E takes the nearer accessible motoryacht and leaves the catamaran hove to"),
+        Explorer.MountedJetSki()==Yacht && Home->ReadHelm().bHoveTo);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingGlassCayWalk,"SailingProbe.GlassCayWalk",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::NonNullRHI|EAutomationTestFlags::EngineFilter)
+
+bool FSailingGlassCayWalk::RunTest(const FString&)
+{
+    using namespace Sailing::Meridian;
+    if (!TestTrue(TEXT("Glass Cay walk uses a volatile profile"),
+        FParse::Param(FCommandLine::Get(),TEXT("SailingMeridianVolatile")))) return false;
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Player=World ? Cast<ASailingPlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Yacht=Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
+    auto* City=Yacht ? Yacht->Meridian() : nullptr;
+    if (!TestNotNull(TEXT("Playable Coral Pass"),City)) return false;
+    auto& Explorer=Yacht->Explorer();
+
+    TInlineComponentArray<USceneComponent*> Components(City);
+    auto** CabinComponent=Components.FindByPredicate([](const USceneComponent* Component)
+    {
+        return Component->GetFName()==TEXT("GlassCayLiftCabin");
+    });
+    auto* Cabin=CabinComponent ? *CabinComponent : nullptr;
+    if (!TestNotNull(TEXT("The existing Glass Cay lift cabin"),Cabin)) return false;
+    const FVector Lower=Cabin->GetComponentLocation();
+    const auto& Cay=Sailing::Islands::FirstStop(EMeridianService::Gallery);
+    const double East=Cay.Centre.X+Cay.TowerSize.X*.5;
+    const double ApproachY=Cay.Centre.Y+4.55, PlinthZ=Cay.TowerHeights().Y+.16;
+    if (!TestTrue(TEXT("The cabin starts at ground level"),
+        FMath::IsNearlyEqual(Lower.Z,PlinthZ*100.,1.))) return false;
+    const FVector Upper=Lower+FVector(0.,0.,(Cay.TowerSize.Z+.36)*100.);
+    const FVector HillApproach=At({East+14.,ApproachY});
+    const FVector Landing=At({East+8.25,ApproachY});
+    const FVector Crest=At({East-.48,ApproachY},PlinthZ);
+    const FVector Turn=At({East-2.65,Cay.Centre.Y+2.},PlinthZ);
+    const FVector Doorway(Turn.X,Lower.Y,Lower.Z);
+    const FVector Beach=At({Cay.Rim(0.,-7.).X,ApproachY});
+    constexpr float Frame=1.f/60.f;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(GlassCayWalk),true,Yacht);
+    FHitResult Ground;
+    if (!TestTrue(TEXT("Starting position is on the eastern beach"),
+        World->LineTraceSingleByChannel(Ground,Beach+FVector(0.,0.,250.),Beach-FVector(0.,0.,30.),
+            ECC_Visibility,Query) && Ground.GetComponent() && Ground.GetComponent()->ComponentHasTag(TEXT("IslandTerrain"))))
+        return false;
+    const FVector BeachFoot=Ground.ImpactPoint;
+
+    const auto Tap=[&](FKey Key)
+    {
+        Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Pressed,1.f));
+        Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Released,0.f));
+    };
+    if (!Explorer.Away()) Tap(EKeys::T);
+    ON_SCOPE_EXIT { Explorer.ClearInput(); if (Explorer.Away()) Yacht->ToggleExplorer(); };
+    // Seed the player only at the beach. All later position changes come
+    // from walking, a jump inside the cabin, or the working lift.
+    Explorer.Arrive(*Yacht,BeachFoot,true);
+
+    const auto Step=[&](float Dt=1.f/60.f)
+    {
+        City->Advance(*Yacht,Dt);
+        Explorer.Advance(*Yacht,Dt);
+    };
+    const auto LookAt=[&](FVector Target)
+    {
+        const auto View=Explorer.GetComponentRotation();
+        const auto Aim=(Target-Explorer.GetComponentLocation()).Rotation();
+        Explorer.Look(FMath::FindDeltaAngleDegrees(View.Yaw,Aim.Yaw)/.13,(Aim.Pitch-View.Pitch)/.13);
+    };
+    const auto Walk=[&](FVector Target,const TCHAR* Milestone)
+    {
+        for (int32 Tick=0;Tick<1200 && Explorer.Mode()==ESkipperMode::Shore;++Tick)
+        {
+            const double Left=FVector::Dist2D(Target,Explorer.ShoreFooting());
+            if (Left<8.) break;
+            LookAt({Target.X,Target.Y,Explorer.GetComponentLocation().Z});
+            Explorer.SetMovement({FMath::Clamp(Left/230.,.11,1.),0.},false,false,false);
+            Step();
+        }
+        Explorer.ClearInput();
+        for (int32 Tick=0;Tick<12;++Tick) Step();
+        const FVector Foot=Explorer.ShoreFooting();
+        return TestTrue(FString::Printf(TEXT("%s (feet %s)"),Milestone,*Foot.ToCompactString()),
+            Explorer.Mode()==ESkipperMode::Shore && FVector::DistSquaredXY(Foot,Target)<FMath::Square(22.));
+    };
+    const auto DoorClosed=[&](FVector AtStop)
+    {
+        FHitResult Barrier;
+        return World->SweepSingleByChannel(Barrier,AtStop+FVector(-222.,0.,105.),AtStop+FVector(-48.,0.,105.),
+            FQuat::Identity,ECC_Pawn,FCollisionShape::MakeCapsule(23.,48.),Query);
+    };
+
+    if (!Walk(HillApproach,TEXT("Walking up from the beach reaches the ramp approach"))) return false;
+    LookAt(Landing+FVector(0.,0.,1000.));
+    CaptureInteraction(*Player,*World,TEXT("glass-cay-east-approach.png"));
+    if (!Walk(Landing,TEXT("The low platform can be entered on foot"))) return false;
+    FHitResult RampContact;
+    if (!TestTrue(TEXT("The new approach supports the player on the low platform"),
+        World->LineTraceSingleByChannel(RampContact,Explorer.ShoreFooting()+FVector(0.,0.,22.),
+            Explorer.ShoreFooting()-FVector(0.,0.,22.),ECC_Pawn,Query) &&
+        RampContact.GetComponent() && RampContact.GetComponent()->ComponentHasTag(TEXT("GlassLiftApproach")))) return false;
+    if (!Walk(Crest,TEXT("The solid ramp meets the plinth without jumping")) ||
+        !TestTrue(TEXT("Crest height is the real plinth height"),
+            FMath::IsNearlyEqual(Explorer.ShoreFooting().Z,Crest.Z,4.)) ||
+        !Walk(Turn,TEXT("The existing plinth leads around the shaft")) ||
+        !Walk(Doorway,TEXT("The lower landing is reachable"))) return false;
+
+    LookAt(Lower+FVector(0.,0.,112.));
+    CaptureInteraction(*Player,*World,TEXT("glass-cay-lower-open.png"));
+    if (!Walk(Lower-FVector(58.,0.,0.),TEXT("Walk through both open gates and stand in the cabin"))) return false;
+    FHitResult CabinContact;
+    if (!TestTrue(TEXT("The player stands on the moving cabin floor"),
+        World->LineTraceSingleByChannel(CabinContact,Lower+FVector(0.,0.,30.),Lower-FVector(0.,0.,18.),
+            ECC_Pawn,Query) && CabinContact.GetComponent() &&
+        CabinContact.GetComponent()->GetAttachParent()==Cabin && Explorer.StandingOn(*CabinContact.GetComponent())))
+        return false;
+    const UPrimitiveComponent* CabinFloor=CabinContact.GetComponent();
+
+    Tap(EKeys::SpaceBar);
+    double HighestFoot=Explorer.ShoreFooting().Z;
+    for (int32 Tick=0;Tick<75;++Tick)
+    {
+        Step();
+        if (Explorer.ShoreFooting().Z<=HighestFoot) continue;
+        HighestFoot=Explorer.ShoreFooting().Z;
+    }
+    TestTrue(TEXT("The cabin ceiling stops the jump and the player lands on the moving floor"),
+        HighestFoot-Lower.Z>25. && HighestFoot-Lower.Z<68. && Explorer.StandingOn(*CabinFloor));
+    LookAt(Lower+FVector(48.,0.,227.));
+    CaptureInteraction(*Player,*World,TEXT("glass-cay-cabin-ceiling.png"));
+
+    const auto Control=[&]{ return Cabin->GetComponentLocation()+FVector(112.,49.,135.); };
+    LookAt(Control());
+    if (!TestEqual(TEXT("The interior button offers the roof trip"),Explorer.Prompt(*Yacht),FString(TEXT("E   Lift to roof"))))
+        return false;
+    Tap(EKeys::E);
+    if (!Walk(Lower-FVector(118.,0.,0.),TEXT("Step back into the closing doorway"))) return false;
+    for (int32 Tick=0;Tick<16;++Tick) Step(.10f);
+    TestTrue(TEXT("Doors reopen at the same stop with a player in the threshold"),
+        FMath::IsNearlyEqual(Cabin->GetComponentLocation().Z,Lower.Z,1.) && !DoorClosed(Lower));
+    if (!Walk(Lower,TEXT("The reopened doorway allows the player back inside"))) return false;
+
+    const auto Ride=[&](FVector Destination,FVector From,const TCHAR* Prompt,const TCHAR* DoorShot)
+    {
+        LookAt(Control());
+        if (!TestEqual(TEXT("The physical cabin button offers the requested stop"),Explorer.Prompt(*Yacht),FString(Prompt)))
+            return false;
+        Tap(EKeys::E);
+        bool bGuarded=false,bHeld=true;
+        for (int32 Tick=0;Tick<490;++Tick)
+        {
+            Step(.10f);
+            const double Z=Cabin->GetComponentLocation().Z;
+            bHeld &= Explorer.StandingOn(*CabinFloor) && FMath::IsNearlyEqual(Explorer.ShoreFooting().Z,Z,4.);
+            if (!bGuarded && FMath::Abs(Z-From.Z)>100.)
+            {
+                bGuarded=DoorClosed(From) && DoorClosed(Destination);
+                if (bGuarded && DoorShot)
+                {
+                    LookAt(Cabin->GetComponentLocation()+FVector(-145.,0.,106.));
+                    CaptureInteraction(*Player,*World,DoorShot);
+                }
+            }
+            if (FMath::IsNearlyEqual(Z,Destination.Z,1.) && !DoorClosed(Destination)) break;
+        }
+        return TestTrue(TEXT("The doors guard both landings in motion and the cabin carries the player to the open stop"),
+            bGuarded && bHeld && FMath::IsNearlyEqual(Cabin->GetComponentLocation().Z,Destination.Z,1.) &&
+            !DoorClosed(Destination));
+    };
+    if (!Ride(Upper,Lower,TEXT("E   Lift to roof"),TEXT("glass-cay-doors-in-motion.png"))) return false;
+    if (!Walk(Upper-FVector(1020.,0.,0.),TEXT("The open upper doors lead across the bridge onto the roof landing")) ||
+        !TestTrue(TEXT("The roof platform supports the player outside the lift"),
+            !Explorer.StandingOn(*CabinFloor) && FMath::IsNearlyEqual(Explorer.ShoreFooting().Z,Upper.Z,4.))) return false;
+    LookAt(Upper+FVector(0.,0.,110.));
+    CaptureInteraction(*Player,*World,TEXT("glass-cay-roof-landing.png"));
+
+    if (!Walk(Upper,TEXT("The roof bridge leads back into the cabin")) ||
+        !Ride(Lower,Upper,TEXT("E   Lift to plinth"),nullptr) ||
+        !Walk(Doorway,TEXT("Exit the open lower doors")) ||
+        !Walk(Turn,TEXT("Round the plinth again")) ||
+        !Walk(Crest,TEXT("Re-enter the ramp from above")) ||
+        !Walk(Landing,TEXT("Walk down to the low platform")) ||
+        !Walk(HillApproach,TEXT("The lower seam returns to the hillside")) ||
+        !Walk(BeachFoot,TEXT("Walk back to the eastern beach"))) return false;
+    LookAt(HillApproach+FVector(0.,0.,1000.));
+    CaptureInteraction(*Player,*World,TEXT("glass-cay-beach-return.png"));
+    return TestTrue(TEXT("The same beach is reachable on the way back"),
+        FMath::IsNearlyEqual(Explorer.ShoreFooting().Z,BeachFoot.Z,8.));
 }
 #endif

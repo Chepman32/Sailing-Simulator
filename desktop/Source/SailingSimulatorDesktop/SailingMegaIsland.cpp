@@ -76,6 +76,9 @@ UMaterialInterface* ASailingMegaIsland::Finish(FName Name)
 UHierarchicalInstancedStaticMeshComponent* ASailingMegaIsland::Batch(FName Name, FName Material, bool bSolid, int32 DrawDistance,
     bool bExplorerObstacle,FName Tag)
 {
+    // Include the limit in the batch key so ordinary islands retain their own draw range.
+    if (IslandDrawLimitCm && (!DrawDistance || DrawDistance>IslandDrawLimitCm))
+        DrawDistance=IslandDrawLimitCm;
     const FName Key(*FString::Printf(TEXT("%s_%s_%d_%d_%s"),*Name.ToString(),*Material.ToString(),
         bSolid ? 2 : int32(bExplorerObstacle),DrawDistance,*Tag.ToString()));
     if (const auto* Existing=Batches.Find(Key)) return Existing->Get();

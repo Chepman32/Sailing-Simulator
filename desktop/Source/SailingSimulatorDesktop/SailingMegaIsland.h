@@ -228,6 +228,7 @@ private:
     UStaticMeshComponent* MovingMesh(FName Name, FName FinishName, bool bSolid);
     void Sign(const FString& Text, FVector Local, float Size, double Yaw=-90.);
     void MountCeilingLamp(FVector Ceiling, double RadiusCm);
+    int32 IslandDrawLimitCm=0;
     void BuildIsland(const Sailing::Islands::FCay& Cay, int32 Index);
     void BuildGlassLift(const Sailing::Islands::FCay& Cay,double PlinthZ);
     void AdvanceGlassLift(USailingExplorer& Explorer,float Dt);

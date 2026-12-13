@@ -388,7 +388,9 @@ void ASailingMegaIsland::RegisterMotoryachts(ASailingYachtPawn& Yacht)
     {
         auto* Boat=BayBoats[I].Get();
         UStaticMesh* Mesh=Boat ? Boat->GetStaticMesh().Get() : nullptr;
-        if (!Mesh || Mesh->GetFName()!=TEXT("SM_MarinaYacht")) continue;
+        if (!Mesh) continue;
+        const FName Name=Mesh->GetFName();
+        if (Name!=TEXT("SM_MarinaYacht") && Name!=TEXT("SM_MarinaMotorboat") && Name!=TEXT("SM_Workboat")) continue;
         const auto& Berth=BayBerths[I];
         if (auto* Craft=Yacht.RegisterMotoryacht(Mesh,OriginM+Berth.Position,Berth.Yaw,Berth.Size,Berth.Draft))
         {

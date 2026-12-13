@@ -36,7 +36,7 @@ public:
     TOptional<FString> CollectPickup(ASailingYachtPawn& Yacht,USailingWallet& Wallet);
     FString Prompt(const ASailingYachtPawn& Yacht) const;
     ASailingJetSki* MountedJetSki() const;
-    ASailingJetSki* AimedVessel(const ASailingYachtPawn& Yacht) const;
+    ASailingJetSki* AimedVessel(const ASailingYachtPawn& Yacht, bool bAboardOnly=false) const;
     void RecenterJetSkiView();
     void SetRearLook(bool bEnabled) { bRearLook=bEnabled; }
     void Arrive(const ASailingYachtPawn& Yacht, FVector Point, bool bWalking);
@@ -140,6 +140,8 @@ private:
         TOptional<ESailingCrab> Crab;
     };
     FPickup FindPickup(const ASailingYachtPawn& Yacht) const;
+    ASailingJetSki* VesselUnderfoot(const ASailingYachtPawn& Yacht) const;
+    ASailingJetSki* NearbyVessel(const ASailingYachtPawn& Yacht) const;
     ASailingJetSki* NearbyJetSki(const ASailingYachtPawn& Yacht) const;
     void MountJetSki(ASailingJetSki& Ski);
     void DismountJetSki(const ASailingYachtPawn& Yacht, ASailingJetSki& Ski);

@@ -12,6 +12,7 @@
 #include "Engine/GameViewportClient.h"
 #include "EngineUtils.h"
 #include "ProceduralMeshComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "Framework/Application/SlateApplication.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/AutomationTest.h"
@@ -510,12 +511,21 @@ bool FSailingLocalFlights::RunTest(const FString&)
         if (TActorIterator<ASailingWeather> It{World};It) Weather=*It;
     if (!Weather || !PC->PlayerCameraManager) { AddError(TEXT("Flight checks need a live yacht camera"));return false; }
     if (!TestNotNull(TEXT("The aerobatic aircraft has its cooked mesh"),Weather->StuntPlane->GetStaticMesh().Get())) return false;
+    // Offscreen mouse capture can leave the camera looking straight up.
+    auto* Yacht=PC->GetPawn<ASailingYachtPawn>();
+    if (!Yacht) return false;
+    const auto PreviousView=Yacht->CurrentView();
+    Yacht->SelectView(EYachtView::Helm);
+    Yacht->RecenterView();
+    Yacht->OrbitView({205.,-55.});
+    Yacht->Tick(0.f);
+    PC->PlayerCameraManager->UpdateCamera(1.f/60.f);
     int32 W,H,InView=0,Inverted=0,Quiet=0;
     PC->GetViewportSize(W,H);
     const FVector Eye=PC->PlayerCameraManager->GetCameraLocation();
     TArray<int32> Begins;
     Weather->FlightNumber=INDEX_NONE;
-    bool bActive=false,bSmokeOnly=true;
+    bool bActive=false,bSmokeOnly=true,bTowing=true;
     for (int32 Tick=0;Tick<=360*10;++Tick)
     {
         Weather->UpdateAircraft(Tick*.1f,Eye);
@@ -523,6 +533,28 @@ bool FSailingLocalFlights::RunTest(const FString&)
         if (Active && !bActive) Begins.Add(Tick);
         if (!Active) ++Quiet;
         bActive=Active;
+        bTowing &= Weather->Floatplane->IsVisible()==Weather->TowBanner->IsVisible();
+        if (Tick==120 || Tick==2535)
+        {
+            const auto* Cloth=Weather->TowBanner->GetProcMeshSection(0);
+            bTowing &= Weather->TowBanner->IsVisible() && Weather->TowBanner->GetMaterial(0) &&
+                Cloth && Cloth->SectionLocalBox.GetSize().Size()>4500. &&
+                Cloth->ProcVertexBuffer.Last().UV0.Equals(FVector2D(1.,1.));
+            AddInfo(FString::Printf(TEXT("Tow cloth material %s"),*GetNameSafe(Weather->TowBanner->GetMaterial(0))));
+            FString Folder;
+            if (Tick==2535 && FParse::Value(FCommandLine::Get(),TEXT("SailingInteractionShots="),Folder))
+            {
+                const auto Capture=[&](const TCHAR* Name)
+                {
+                    World->GetGameViewport()->GetGameViewport()->Draw(false);
+                    FScreenshotRequest::RequestScreenshot(FPaths::Combine(Folder,Name),false,false);
+                    World->GetGameViewport()->GetGameViewport()->Draw(false);
+                };
+                Capture(TEXT("flight-banner.png"));
+                Weather->UpdateAircraft(373.5f,Eye);
+                Capture(TEXT("flight-banner-reverse.png"));
+            }
+        }
         if (!Weather->StuntPlane->IsVisible()) continue;
         bSmokeOnly &= Weather->DisplaySmoke->IsVisible() && !Weather->TowBanner->IsVisible();
         FVector2D Pixel;
@@ -532,12 +564,14 @@ bool FSailingLocalFlights::RunTest(const FString&)
     }
     TestTrue(TEXT("There are 120 seconds between scheduled light-aircraft passes"),
         Begins.Num()==4 && Begins[1]-Begins[0]==1200 && Begins[2]-Begins[1]==1200 && Begins[3]-Begins[2]==1200);
+    TestTrue(TEXT("Every floatplane pass tows the banner"),bTowing);
     TestTrue(TEXT("Every cycle leaves 95 seconds of clear sky"),Quiet==2850);
     TestTrue(TEXT("The red plane completes a vertical loop"),Inverted>=10);
     TestTrue(TEXT("Aerobatic smoke and aircraft share the pass"),bSmokeOnly);
     TestTrue(TEXT("The aerobatic display crosses the normal player viewport"),InView>=12);
     AddInfo(FString::Printf(TEXT("Stunt plane in player viewport for %.1f s, inverted for %.1f s."),InView*.1,Inverted*.1));
     Weather->FlightNumber=INDEX_NONE;
+    Yacht->SelectView(PreviousView);
     Weather->UpdateAircraft(World->GetTimeSeconds(),Eye);
     return true;
 }

@@ -180,7 +180,9 @@ void ASailingMegaIsland::PopulateOriginalIslands()
 void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
 {
     const auto Ground=[&](FVector2D Local){return Cay.Height(Local,Cay.Distance(Local));};
+    TGuardValue<int32> DrawLimit(IslandDrawLimitCm,Cay.TowerMesh ? FMath::RoundToInt(LandmarkDrawDistanceM*100.) : 0);
     auto* TerrainMesh=NewObject<UProceduralMeshComponent>(this);
+    if (IslandDrawLimitCm) TerrainMesh->SetCullDistance(IslandDrawLimitCm);
     TerrainMesh->SetupAttachment(GetRootComponent());
     TerrainMesh->SetRelativeLocation(FVector(Cay.Centre,0.)*100.);
     TerrainMesh->SetMobility(EComponentMobility::Static);
@@ -225,8 +227,7 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
     {
         const auto Z=Cay.TowerHeights();
         Box(TEXT("Concrete"),FVector(Cay.Centre,(Z.X+Z.Y)*.5),{Cay.TowerSize.X,Cay.TowerSize.Y,Z.Y-Z.X+.32},true);
-        // Limit the landmark mesh alone; the island and its pier keep their usual visibility.
-        const int32 DrawDistance=FMath::RoundToInt(LandmarkDrawDistanceM*100.);
+        const int32 DrawDistance=IslandDrawLimitCm;
         Model(Cay.TowerMesh,FVector(Cay.Centre,Z.Y+.16),Cay.TowerSize,0.,true,DrawDistance);
         if (auto* Tower=Batch(Cay.TowerMesh,NAME_None,true,DrawDistance,true))
             Tower->SetCullDistance(DrawDistance);
@@ -474,6 +475,14 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
             {0.,-1.},Sizes[Type],0.,.78});
         return;
     }
+    if (Type==0 || Type==2)
+    {
+        // Leave the seaward face free for the player's yacht and point out of the berth.
+        const FVector2D Boat=Head+FVector2D(-7.,PierHalfWidth+Sizes[Type].Y*.5+.55);
+        MoorBoat(Boats[Type],{Boat,Head+FVector2D(-10.,1.45),Head+FVector2D(-4.,1.45),
+            {0.,-1.},Sizes[Type],180.,.39});
+        return;
+    }
     const double Side=Index%2 ? 1. : -1.;
     const FVector2D Boat=Head+FVector2D(Side*(1.6+Sizes[Type].Y*.5+.6),10.);
     MoorBoat(Boats[Type],{Boat,Head+FVector2D(1.45*Side,6.),Head+FVector2D(1.45*Side,14.),{0.,-1.},
@@ -489,12 +498,43 @@ void ASailingMegaIsland::BuildGlassLift(const FCay& Cay,double PlinthZ)
 
     auto& Lift=GlassLift;
     const double East=Cay.Centre.X+Cay.TowerSize.X*.5;
-    // Leave the existing mantle approach clear at Y +2 m.
     const FVector Base(East+2.,Cay.Centre.Y-3.,PlinthZ+.004);
     const FVector Roof=Base+FVector(0,0,Cay.TowerSize.Z+.36);
     Lift.Stops[0]=Base;
     Lift.Stops[1]=Roof;
     const FName Steel(TEXT("Rail")), Glass(TEXT("sky_lobby_glass")), Deck(TEXT("Concrete")), Button(TEXT("Yellow"));
+
+    // The eastern ramp meets the plinth north of the lift. Leave the
+    // hillside at Y +2 m and the gap beside the north post clear.
+    constexpr double ApproachWidth=2.30, SlabThickness=.28;
+    const double ApproachY=Cay.Centre.Y+4.55;
+    const auto Ground=[&](FVector2D XY) { return Cay.Height(XY,Cay.Distance(XY)); };
+    const double FootX=East+7.60, EntryX=East+8.80;
+    const double EntryZ=Ground({EntryX,ApproachY})+.22;
+    Bar(Deck,{FootX,ApproachY,EntryZ-.24},{EntryX,ApproachY,EntryZ-.24},
+        ApproachWidth,.48,true,TEXT("GlassLiftApproach"));
+
+    // Overlap the ends under the flat floors so there is no gap at either seam.
+    const FVector High(East-.12,ApproachY,PlinthZ+.025);
+    const FVector Low(FootX+.08,ApproachY,EntryZ-.025);
+    const FVector SlabOffset=FVector::CrossProduct(Low-High,FVector::RightVector).GetSafeNormal()*(SlabThickness*.5);
+    Bar(Deck,High-SlabOffset,Low-SlabOffset,ApproachWidth,SlabThickness,true,TEXT("GlassLiftApproach"));
+    for (double Along : {.26,.68})
+    {
+        const FVector P=FMath::Lerp(High,Low,Along);
+        const double Bottom=Ground(FVector2D(P))-.22;
+        const double SupportTop=P.Z-.15;
+        Box(Deck,{P.X,P.Y,(Bottom+SupportTop)*.5},{.48,2.06,SupportTop-Bottom},true);
+    }
+    for (double Side : {-1.,1.})
+    {
+        const FVector RailOffset(0.,Side*(ApproachWidth*.5-.05),.90);
+        const FVector First=FMath::Lerp(High,Low,.05), Last=FMath::Lerp(High,Low,.97);
+        Bar(Steel,First+RailOffset,Last+RailOffset,.064,.064,true);
+        for (const FVector& Post : {First,FMath::Lerp(First,Last,.5),Last})
+            Box(Steel,Post+RailOffset-FVector(0.,0.,.45),{.074,.074,.90},true);
+    }
+
     auto* Cabin=NewObject<USceneComponent>(this,TEXT("GlassCayLiftCabin"));
     Cabin->SetupAttachment(GetRootComponent());
     Cabin->SetMobility(EComponentMobility::Movable);
@@ -508,6 +548,7 @@ void ASailingMegaIsland::BuildGlassLift(const FCay& Cay,double PlinthZ)
         Part->SetupAttachment(&Parent);
         Part->SetMobility(EComponentMobility::Movable);
         Part->SetStaticMesh(Cube);
+        Part->SetCullDistance(IslandDrawLimitCm);
         Part->SetMaterial(0,Finish(Surface));
         Part->SetCollisionProfileName(bSolid ? TEXT("BlockAllDynamic") : TEXT("NoCollision"));
         Part->SetCanEverAffectNavigation(false);

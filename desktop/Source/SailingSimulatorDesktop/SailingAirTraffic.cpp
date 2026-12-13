@@ -118,7 +118,7 @@ void ASailingWeather::UpdateAircraft(float Time, const FVector& Eye)
 {
     const int32 Pass=FMath::FloorToInt(Time/PassInterval);
     const double Age=Time-Pass*PassInterval;
-    const bool Stunt=Pass%3==1, Banner=Pass%3==0;
+    const bool Stunt=Pass%3==1, Banner=!Stunt;
     if (Pass!=FlightNumber || FVector::DistSquared2D(Eye*.01,FlightOrigin)>FMath::Square(600.))
     {
         FlightNumber=Pass;

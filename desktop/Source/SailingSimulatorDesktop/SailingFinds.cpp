@@ -241,21 +241,28 @@ Sailing::FPickupTarget USailingFinds::Target(const Sailing::FPickupAim& Aim, boo
     Sailing::FPickupTarget Best;
     if (!LastCell) return Best;
 
-    constexpr double ReachCm=185.;
+    constexpr double ReachCm=300.;
+    constexpr double BelowFeetCm=70., AboveEyeCm=55.;
     const double RayLength=FVector::Dist(Aim.Eye,Aim.ReachOrigin)+ReachCm;
     const UWorld& World=*GetWorld();
     const FCollisionQueryParams ReachQuery(SCENE_QUERY_STAT(SailingFindReach),true);
-    FVector Hand=Aim.Eye;
-    if (bShore && Aim.Eye!=Aim.ReachOrigin)
-        if (const auto* Yacht=Cast<ASailingYachtPawn>(GetOwner()))
-        {
-            const FVector Feet=Yacht->Explorer().ShoreFooting();
-            Hand=FMath::Lerp(Feet,Aim.Eye,.58);
-        }
+    const FVector Hand=bShore ? FMath::Lerp(Aim.ReachOrigin,Aim.Eye,.58) : Aim.Eye;
+    const auto ReachDistanceSquared=[&](FVector Point)
+    {
+        FVector Body=Aim.ReachOrigin;
+        Body.Z=FMath::Clamp(Point.Z,Body.Z,Aim.Eye.Z);
+        return FVector::DistSquared(Body,Point);
+    };
+    const auto Blocked=[&](FVector From,FVector To)
+    {
+        return World.LineTraceTestByChannel(From,To,ECC_Visibility,ReachQuery) ||
+            World.LineTraceTestByChannel(From,To,ECC_Pawn,ReachQuery);
+    };
 
     const FVector Right=FVector::CrossProduct(FVector::UpVector,Aim.Forward).GetSafeNormal();
     const FVector Up=FVector::CrossProduct(Aim.Forward,Right);
-    const FVector2D Cone(.35*Aim.TanHalfFov,.35*Aim.TanHalfFov/Aim.AspectRatio);
+    constexpr double Assist=.90;
+    const FVector2D Cone(Assist*Aim.TanHalfFov,Assist*Aim.TanHalfFov/Aim.AspectRatio);
     for (int32 I=0; I<SiteCount; ++I)
     {
         const auto& Site=Sites[I];
@@ -263,7 +270,9 @@ Sailing::FPickupTarget USailingFinds::Target(const Sailing::FPickupAim& Aim, boo
         if (Site.Item==EItem::None || Site.bShore!=bShore || !Prop || !Prop->IsVisible()) continue;
         const FBoxSphereBounds& Bounds=Prop->Bounds;
         const FVector ToCentre=Bounds.Origin-Aim.Eye;
-        if (FVector::DistSquared(Bounds.Origin,Aim.ReachOrigin)>FMath::Square(ReachCm) ||
+        if (ReachDistanceSquared(Bounds.Origin)>FMath::Square(ReachCm+Bounds.SphereRadius) ||
+            (bShore && (Bounds.Origin.Z+Bounds.BoxExtent.Z<Aim.ReachOrigin.Z-BelowFeetCm ||
+                Bounds.Origin.Z-Bounds.BoxExtent.Z>Aim.Eye.Z+AboveEyeCm)) ||
             FVector::DotProduct(ToCentre,Aim.Forward)+Bounds.SphereRadius<=0.) continue;
         const UStaticMesh* Mesh=Prop->GetStaticMesh();
         const auto* Body=Mesh ? Mesh->GetBodySetup() : nullptr;
@@ -273,7 +282,7 @@ Sailing::FPickupTarget USailingFinds::Target(const Sailing::FPickupAim& Aim, boo
         // directly, then validate the surface hit against the world.
         const FTransform& Pose=Prop->GetComponentTransform();
         const FVector LocalEye=Pose.InverseTransformPosition(Aim.Eye);
-        const auto TryRay=[&](const FVector& Direction)
+        const auto TryRay=[&](const FVector& Direction,bool bDirect=false)
         {
             const FVector Ray=Pose.InverseTransformVector(Direction*RayLength);
             const double Length=Ray.Size();
@@ -295,16 +304,22 @@ Sailing::FPickupTarget USailingFinds::Target(const Sailing::FPickupAim& Aim, boo
             if (!bHit) return false;
 
             const FVector Point=Aim.Eye+Direction*(RayLength*Nearest/Length);
-            const double Alignment=Aim.AlignmentTo(World,Point,ReachCm);
-            if (Alignment<=0.) return false;
-            if (Hand!=Aim.Eye && (World.LineTraceTestByChannel(Hand,Point,ECC_Visibility,ReachQuery) ||
-                World.LineTraceTestByChannel(Hand,Point,ECC_Pawn,ReachQuery))) return false;
+            if (ReachDistanceSquared(Point)>FMath::Square(ReachCm) ||
+                (bShore && (Point.Z<Aim.ReachOrigin.Z-BelowFeetCm || Point.Z>Aim.Eye.Z+AboveEyeCm))) return false;
+            const double Depth=FVector::DotProduct(Direction,Aim.Forward);
+            if (Depth<=UE_SMALL_NUMBER) return false;
+            const double OffsetSquared=FMath::Square(FVector::DotProduct(Direction,Right)/(Depth*Cone.X)) +
+                FMath::Square(FVector::DotProduct(Direction,Up)/(Depth*Cone.Y));
+            if (OffsetSquared>1. || Blocked(Aim.Eye,Point) || (Hand!=Aim.Eye && Blocked(Hand,Point))) return false;
+
+            // A surface directly under the crosshair always wins over aim assist.
+            const double Alignment=bDirect ? 1. : .999/(1.+FMath::Square(Assist)*OffsetSquared);
             const Sailing::FPickupTarget Candidate{I,Alignment,FVector::DistSquared(Aim.Eye,Point)};
             if (Candidate.IsCloserToAimThan(Best)) Best=Candidate;
             return true;
         };
 
-        if (TryRay(Aim.Forward) || Best.Alignment>=1.) continue;
+        if (TryRay(Aim.Forward,true) || Best.Alignment>=1.) continue;
         if (TryRay(ToCentre.GetSafeNormal())) continue;
 
         // Project the bounds only to limit where to look for exposed triangles.

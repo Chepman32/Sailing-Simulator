@@ -163,7 +163,7 @@ Sailing::FPickupTarget USailingCrabs::Target(const Sailing::FPickupAim& Aim, ESa
         const FCrab& Crab = Animals[Index];
         if (!Crab.bVisible || !Models[Crab.Species]) continue;
         const auto Species = ESailingCrab(Crab.Species);
-        const double ReachCm = Species == ESailingCrab::Shore ? 155. : 185.;
+        constexpr double ReachCm = 300.;
         const FBox& Bounds = Models[Crab.Species]->GetBoundingBox();
         const double Radius = Bounds.GetExtent().Size() * Crab.Width;
         if (FVector::DistSquared(Crab.Position, Aim.ReachOrigin) >

@@ -2090,12 +2090,22 @@ def breaker_lip(name, source):
 
 
 def flight_banner(name, source):
-    asset=material(name,two_sided=True)
+    # The print covers both faces. Keep the small sign resident even between passes.
+    asset=material(name,MAT.MSM_UNLIT,two_sided=True)
+    texture=import_texture(source,"T_FlightBanner","color")
+    texture.set_editor_property("never_stream",True)
+    ASSETS.save_loaded_asset(texture)
     uv=expression(asset,unreal.MaterialExpressionTextureCoordinate)
     face=expression(asset,unreal.MaterialExpressionTwoSidedSign)
     both=shader(asset,"return float2(Face>0?UV.x:1-UV.x,UV.y);",{"Face":face,"UV":uv},OUTPUT.CMOT_FLOAT2)
-    assign(sample_texture(asset,import_texture(source,"T_FlightBanner","color"),both),PROP.MP_BASE_COLOR)
-    assign(number(asset,.83),PROP.MP_ROUGHNESS)
+    ink=sample_texture(asset,texture,both)
+    # Diffuse transmission through thin fabric follows daylight on either side.
+    light=expression(asset,unreal.MaterialExpressionSkyAtmosphereLightIlluminanceOnGround)
+    colour=shader(asset,"return Ink.rgb*lerp(.055,1.15,smoothstep(0.,15000.,Sun.g));",
+                  {"Ink":ink,"Sun":light},OUTPUT.CMOT_FLOAT3)
+    exposure=expression(asset,unreal.MaterialExpressionEyeAdaptationInverse)
+    link(colour,exposure,"")
+    assign(exposure,PROP.MP_EMISSIVE_COLOR,"EyeAdaptationInverse")
     return save(asset)
 
 

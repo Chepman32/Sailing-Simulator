@@ -18,13 +18,13 @@ double Sailing::FPickupAim::AlignmentTo(const UWorld& World,FVector Point,double
     const double Along=FVector::DotProduct(Forward,Offset);
     if (Along<=0.) return 0.;
 
-    // The ellipse covers the central 35% of viewport width and height.
+    // The ellipse covers the central 90% of viewport width and height.
     const FVector Right=FVector::CrossProduct(FVector::UpVector,Forward).GetSafeNormal();
     const FVector Up=FVector::CrossProduct(Forward,Right);
     const double Projected=Along*TanHalfFov;
     const FVector2D Screen(FVector::DotProduct(Offset,Right)/Projected, FVector::DotProduct(Offset,Up)*AspectRatio/Projected);
     const double DistanceSquared=Screen.SizeSquared();
-    if (DistanceSquared>FMath::Square(.35)) return 0.;
+    if (DistanceSquared>FMath::Square(.90)) return 0.;
 
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(SailingPickup),true);
     if (World.LineTraceTestByChannel(Eye,Point,ECC_Visibility,Query) ||

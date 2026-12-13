@@ -41,7 +41,7 @@ def by_slot(groups):
 
 
 COASTAL = by_slot([
-    (CANVAS, "CoralSailcloth DeckShirt FlightBanner FindSailcloth"),
+    (CANVAS, "CoralSailcloth DeckShirt FindSailcloth"),
     (PAINT, "SaltwaterGelcoat Gelcoat AircraftPaint MarkerRed MarkerGreen FindCylinder"),
     (STEEL, "MarineSteel StationBrass StationIron FindCylinderValve FindWire FindToken"),
     (RUBBER, "MarineRubber FindCylinderRubber"), (GLASS, "SmokedGlazing LanternGlass StationLens SirensTrim"),

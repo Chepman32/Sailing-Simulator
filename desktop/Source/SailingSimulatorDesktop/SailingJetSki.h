@@ -29,12 +29,13 @@ public:
     const TCHAR* VesselName() const
     {
         return ExpeditionTier==2 ? TEXT("Meridian megayacht") : ExpeditionTier==1 ? TEXT("Expedition vessel") :
-            bLaunch ? TEXT("Meridian launch") : bMotoryacht ? TEXT("Motoryacht 35") : TEXT("Jet ski");
+            IsTender() ? TEXT("Motorboat") : bLaunch ? TEXT("Meridian launch") : bMotoryacht ? TEXT("Motoryacht 35") : TEXT("Jet ski");
     }
     void SetDeckLoad(bool bLoaded) { bDeckLoad=bLoaded; }
     bool IsHarbourLaunch() const { return bLaunch; }
     static ASailingJetSki* SpawnMotoryacht(ASailingYachtPawn& Yacht,UStaticMesh* Model,
         FVector2D BerthM,double Heading,FVector SizeM,double DraftM);
+    bool IsTender() const { return TenderSizeM.X>0.; }
     bool IsMotoryacht() const { return bMotoryacht; }
     bool HasLeftBerth() const { return bLeftBerth; }
     FVector HelmControl() const;
@@ -79,6 +80,7 @@ private:
     bool bRidden = false;
     bool bLaunch = false;
     bool bMotoryacht = false;
+    FVector TenderSizeM=FVector::ZeroVector;
     bool bLeftBerth = false;
     bool bDeckLoad=false;
     int32 ExpeditionTier=0;
