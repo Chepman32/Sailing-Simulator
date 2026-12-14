@@ -16,7 +16,7 @@
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraActor.h"
 #include "Camera/PlayerCameraManager.h"
-#include "Components/BoxComponent.h"
+#include "SailingHullComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -163,13 +163,8 @@ ASailingYachtPawn::ASailingYachtPawn()
     PrimaryActorTick.TickGroup = TG_PostPhysics;
     bAsyncPhysicsTickEnabled = true;
 
-    Hull = CreateDefaultSubobject<UBoxComponent>(TEXT("HullCollision"));
+    Hull = CreateDefaultSubobject<USailingHullComponent>(TEXT("HullCollision"));
     SetRootComponent(Hull);
-    Hull->InitBoxExtent(FVector(Sailing::HullHalfLengthM, Sailing::HullHalfBeamM, .62)*CmPerM);
-    Hull->SetCollisionProfileName(TEXT("PhysicsActor"));
-    Hull->BodyInstance.bUseCCD = true;
-    Hull->SetLinearDamping(0.0f);
-    Hull->SetAngularDamping(0.0f);
 
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -275,10 +270,7 @@ void ASailingYachtPawn::BeginPlay()
         ShoreMap=MoveTemp(Coast);
     }
     Hull->SetSimulatePhysics(true);
-    // Account for the load carried low in both hulls and the water entrained as they roll and pitch.
-    Hull->BodyInstance.InertiaTensorScale = FVector(1.8, 1.35, 1.0);
-    Hull->SetCenterOfMass(FVector(0,0,-30));
-    Hull->SetMassOverrideInKg(NAME_None, Sailing::MassKg);
+    Hull->BodyInstance.SetMaxAngularVelocityInRadians(3.f,false);
     if (bCoralPass)
     {
         Hull->SetPhysicsLinearVelocity(GetActorForwardVector() * (345.0 * Sailing::CruisingSpeedScale));
@@ -563,7 +555,7 @@ bool ASailingYachtPawn::MooringLegClear(Sailing::FMooringPose From, Sailing::FMo
     };
     if (!DepthClear(From)) return false;
 
-    const FVector Body = Hull->GetScaledBoxExtent();
+    const FVector Body = Hull->EnvelopeCm();
     const FQuat Tilt = FQuat(FVector::UpVector, -FMath::DegreesToRadians(GetActorRotation().Yaw)) * GetActorQuat();
     const FVector Tilted = Tilt.GetAxisX().GetAbs() * Body.X + Tilt.GetAxisY().GetAbs() * Body.Y + Tilt.GetAxisZ().GetAbs() * Body.Z;
     const FVector Extent = Body.ComponentMax(Tilted);

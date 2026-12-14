@@ -4,15 +4,17 @@
 
 #include "Algo/Find.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
-#include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "ProceduralMeshComponent.h"
 #include "SailingHarbourFX.h"
 #include "SailingMooringComponent.h"
+#include "UObject/ConstructorHelpers.h"
 
 using namespace Sailing::Meridian;
 
@@ -38,6 +40,8 @@ ASailingMegaIsland::ASailingMegaIsland()
     GetRootComponent()->SetMobility(EComponentMobility::Static);
     PrimaryActorTick.bCanEverTick=false;
     Audio=CreateDefaultSubobject<USailingMeridianAudio>(TEXT("MeridianAudio"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Pane(TEXT("/Game/Coastal/Materials/M_CoastalPane"));
+    ClearPane=Pane.Object;
 }
 
 UStaticMesh* ASailingMegaIsland::Asset(FName Name)
@@ -94,7 +98,15 @@ UHierarchicalInstancedStaticMeshComponent* ASailingMegaIsland::Batch(FName Name,
     if (AssetName.StartsWith(TEXT("Sky_")) || AssetName.StartsWith(TEXT("Bay_")) ||
         Name==TEXT("Apartment") || Name==TEXT("TownHall") || Name==TEXT("Warehouse") ||
         Material==TEXT("Window") || Material.ToString().StartsWith(TEXT("sky_"))) SkylineShells.Add(Instances);
-    if (auto* Surface=Finish(Material)) Instances->SetMaterial(0,Surface);
+    if (auto* Surface=Finish(Material))
+    {
+        Instances->SetMaterial(0,Surface);
+        // The shared cube supplies geometry only. Simple pile and deck contacts
+        // must use the finish of this batch, as complex foot traces already do.
+        if (bSolid)
+            if (auto* Physical=Surface->GetPhysicalMaterial(); Physical && Physical->SurfaceType!=SurfaceType_Default)
+                Instances->SetPhysMaterialOverride(Physical);
+    }
     if (Name==TEXT("StreetLamp"))
         if (const int32 Lens=Mesh->GetMaterialIndex(TEXT("streetlamp_1")); Lens!=INDEX_NONE)
             Instances->SetMaterial(Lens,Finish(TEXT("LightWarm")));
@@ -804,14 +816,30 @@ void ASailingMegaIsland::MountCeilingLamp(FVector Ceiling, double RadiusCm)
 {
     Box(TEXT("Rail"),Ceiling-FVector(0.,0.,.045),{.94,.52,.09});
     Box(TEXT("LitInterior"),Ceiling-FVector(0.,0.,.115),{.83,.41,.06});
-    auto* Light=NewObject<UPointLightComponent>(this);
+    AddRoomLight(Ceiling-FVector(0.,0.,.22),RadiusCm);
+}
+
+void ASailingMegaIsland::AddRoomLight(FVector LocalM, double RadiusCm, int32 WallBeam)
+{
+    // The opal ceiling bulbs also light the ceiling and upper blinds. Only
+    // the two apertures of the wall sconce have directional cutoffs.
+    auto* Spot=WallBeam ? NewObject<USpotLightComponent>(this) : nullptr;
+    UPointLightComponent* Light=Spot ? Spot : NewObject<UPointLightComponent>(this);
     Light->SetupAttachment(GetRootComponent());
     Light->SetMobility(EComponentMobility::Movable);
-    Light->SetRelativeLocation((Ceiling-FVector(0.,0.,.22))*100.);
-    Light->SetLightColor(FLinearColor(1.,.85,.71));
+    Light->SetRelativeLocation(LocalM*100.);
+    if (Spot)
+    {
+        Spot->SetRelativeRotation(FRotator(90.*WallBeam,0.,0.));
+        Spot->SetInnerConeAngle(24.f);
+        Spot->SetOuterConeAngle(53.f);
+    }
+    Light->SetIntensityUnits(ELightUnits::Candelas);
+    Light->SetUseTemperature(true);
+    Light->SetTemperature(Spot ? 2850.f : 3050.f);
     Light->SetAttenuationRadius(RadiusCm);
     Light->SetCastShadows(true);
-    Light->SetSourceRadius(23.f);
+    Light->SetSourceRadius(Spot ? 3.5f : 8.f);
     Light->SetIntensity(0.);
     Light->RegisterComponent();
     RoomLights.Add(Light);

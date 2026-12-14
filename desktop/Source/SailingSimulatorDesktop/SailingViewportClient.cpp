@@ -147,7 +147,13 @@ void USailingViewportClient::InitializeDisplay()
         const FIntPoint Legacy = Settings->GetLastConfirmedScreenResolution();
         if (Legacy.GetMin() >= 720) RequestedResolution = Legacy;
     }
-    if (!WaterFrames.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SailingCaptureNative")))
+    // A replay can compare profiles without changing the player's saved choice.
+    int32 ReplayMode;
+    if (FParse::Value(FCommandLine::Get(),TEXT("SailingShading="),ReplayMode) &&
+        ReplayMode>=0 && ReplayMode<=int32(Sailing::EShadingMode::Target60))
+        ShadingMode=static_cast<Sailing::EShadingMode>(ReplayMode);
+    // Single screenshots and benchmark runs need the same primary grid as replay sequences.
+    if (FParse::Param(FCommandLine::Get(),TEXT("SailingCaptureNative")))
     {
         FIntPoint CaptureSize;
         if (FParse::Value(FCommandLine::Get(),TEXT("ResX="),CaptureSize.X) &&
@@ -411,7 +417,9 @@ void USailingViewportClient::UpdateWaterView()
     const bool Contrail=WaterView==TEXT("contrail");
     const bool AircraftView=WaterView==TEXT("aircraft") || WaterView==TEXT("banner")
         || WaterView==TEXT("stunt") || Contrail;
-    const bool Canopy=WaterView==TEXT("canopy");
+    const bool Meadow=WaterView==TEXT("meadow"), Understory=WaterView==TEXT("understory");
+    const bool Grove=WaterView==TEXT("grove");
+    const bool Canopy=WaterView==TEXT("canopy") || Meadow || Understory || Grove;
     const bool ShoreWalk=WaterView==TEXT("shore-walk");
     const bool PierClimb=WaterView==TEXT("meridian-ladder");
     const bool PierMantle=WaterView==TEXT("meridian-mantle");
@@ -419,7 +427,8 @@ void USailingViewportClient::UpdateWaterView()
     const bool FirstPlayable=WaterView==TEXT("first-playable");
     const bool Overview=WaterView==TEXT("island-overview") || WaterView==TEXT("meridian-horizon");
     const bool Landmark=WaterView==TEXT("island-landmark") || WaterView==TEXT("meridian-facade");
-    const bool IslandView=Overview || Landmark || WaterView==TEXT("island-pier") || WaterView==TEXT("meridian-marina");
+    const bool Houses=WaterView==TEXT("island-houses");
+    const bool IslandView=Overview || Landmark || Houses || WaterView==TEXT("island-pier") || WaterView==TEXT("meridian-marina");
     const auto& Port=Sailing::Islands::FirstStop(EMeridianService::Port);
     const auto& Market=Sailing::Islands::FirstStop(EMeridianService::Market);
     const auto& Tower=Sailing::Islands::FirstStop(EMeridianService::Gallery);
@@ -767,6 +776,19 @@ void USailingViewportClient::UpdateWaterView()
         {
             Eye={348.5,109.5,5.6};
             Aim={382,117,7.3};
+            if (Meadow || Understory || Grove)
+            {
+                // The replay camera stands on the same dry terrain as the planted roots.
+                const FVector2D XY=Grove ? FVector2D(35540,12350) :
+                    Meadow ? FVector2D(35050,11200) : FVector2D(36530,11840);
+                FVector Soil,Normal;
+                if (SailingCoastalGround(*Yacht,XY,Soil,Normal,10000.))
+                {
+                    Eye=Soil*.01+FVector(0,0,Meadow ? 1.16 : 1.12);
+                    Aim=Eye+(Grove ? FVector(-2.25,2.58,-.39) :
+                        Meadow ? FVector(9,3.14,.28) : FVector(3.1,-2.4,-.86));
+                }
+            }
         }
         if (Waterline)
         {
@@ -837,6 +859,13 @@ void USailingViewportClient::UpdateWaterView()
             {
                 Eye=At(Port.Centre+FVector2D(-680.,-405.),415.)*.01;
                 Aim=At(FVector2D(40.,260.),0.)*.01;
+            }
+            else if (Houses)
+            {
+                // Look across the south-west corner towards the glazed side of Modern 15.
+                const FVector2D Path(-665.,468.), House(-658.,476.);
+                Eye=At(Path,SampleCoast(OriginM+Path).GroundM+1.56)*.01;
+                Aim=At(House,SampleCoast(OriginM+House).GroundM+1.80)*.01;
             }
             else if (Landmark)
             {

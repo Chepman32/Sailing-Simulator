@@ -9,6 +9,7 @@
 #include "Algo/BinarySearch.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -851,9 +852,16 @@ void ASailingMegaIsland::Advance(ASailingYachtPawn& Yacht, float Dt)
         for (const auto& Lamp : QuayLights)
             Lamp->SetIntensity(Night>0.02 && FVector::DistSquared(Lamp->GetComponentLocation(),Yacht.WorldFocus())<FMath::Square(13500.)
                 ? Night*520. : 0.);
+        // A warm ceiling fixture. Fade the expensive shadowed source as the room
+        // recedes, avoiding a visible switch when approaching from the water.
+        const float InteriorCd=136.f+74.f*StreetLight;
+        const FVector Eye=Yacht.CoastalViewLocation();
         for (const auto& Lamp : RoomLights)
-            Lamp->SetIntensity(FVector::DistSquared(Lamp->GetComponentLocation(),Yacht.WorldFocus())<FMath::Square(4500.)
-                ? 2100.+Night*650. : 0.);
+        {
+            const float RangeCm=FVector::Distance(Lamp->GetComponentLocation(),Eye);
+            const float Cd=Lamp->IsA<USpotLightComponent>() ? 54.f*StreetLight : InteriorCd;
+            Lamp->SetIntensity(Cd*(1.f-FMath::SmoothStep(3200.f,4500.f,RangeCm)));
+        }
         for (int32 I=0; I<CrossingSignals.Num(); ++I)
             if (CrossingSignals[I]) CrossingSignals[I]->SetVisibility(PedestrianGreen(I/4,CityTime)==(I%2==1));
     }

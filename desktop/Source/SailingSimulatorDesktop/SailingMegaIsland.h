@@ -228,6 +228,7 @@ private:
     UStaticMeshComponent* MovingMesh(FName Name, FName FinishName, bool bSolid);
     void Sign(const FString& Text, FVector Local, float Size, double Yaw=-90.);
     void MountCeilingLamp(FVector Ceiling, double RadiusCm);
+    void AddRoomLight(FVector LocalM, double RadiusCm, int32 WallBeam=0);
     int32 IslandDrawLimitCm=0;
     void BuildIsland(const Sailing::Islands::FCay& Cay, int32 Index);
     void BuildGlassLift(const Sailing::Islands::FCay& Cay,double PlinthZ);
@@ -294,6 +295,7 @@ private:
 
     UPROPERTY() TMap<FName,TObjectPtr<UStaticMesh>> Meshes;
     UPROPERTY() TMap<FName,TObjectPtr<UMaterialInterface>> Finishes;
+    UPROPERTY() TObjectPtr<UMaterialInterface> ClearPane;
     UPROPERTY() TMap<FName,TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> Batches;
     UPROPERTY() TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> SkylineShells;
     UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> LightSurfaces;

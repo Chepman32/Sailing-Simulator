@@ -226,20 +226,33 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
     const float BudgetMs = bUltra ? 12.0f : bDetailedWater ? 33.33f : 16.67f;
     Set(TEXT("r.DynamicRes.FrameTimeBudget"),BudgetMs);
     Set(TEXT("r.Water.SingleLayer.Reflection"),bFast ? 3 : bUltra ? 1 : bDetailedWater ? 3 : 2);
-    Set(TEXT("r.AntiAliasingMethod"),bFast || (PLATFORM_MAC && !bUltra) ? int32(AAM_TemporalAA) : int32(AAM_TSR));
+    const bool bUseTSR = !bFast && (!PLATFORM_MAC || bDetailedWater);
+    Set(TEXT("r.AntiAliasingMethod"),int32(bUseTSR ? AAM_TSR : AAM_TemporalAA));
     // Bilinear reconstruction keeps scaled views free of bright rims around spray.
     Set(TEXT("r.Upscale.Quality"),1);
     Set(TEXT("r.TSR.History.ScreenPercentage"),bUltra ? (PLATFORM_MAC ? 125 : 150) : 100);
-    Set(TEXT("r.TSR.History.SampleCount"),bUltra ? 24 : 8);
+    // Limit the trail from wind-driven silhouettes when a bright sky is revealed.
+    Set(TEXT("r.TSR.History.SampleCount"),bUltra ? 16 : bDetailedWater ? 12 : 8);
     Set(TEXT("r.TSR.History.UpdateQuality"),bUltra ? 3 : P.ScalabilityLevel);
     Set(TEXT("r.TSR.RejectionAntiAliasingQuality"),bUltra ? 2 : P.ScalabilityLevel > 0 ? 1 : 0);
     Set(TEXT("r.MaxAnisotropy"),bUltra ? 16 : bDetailedWater ? 8 : 4);
     // Reconstruct a glossy lobe from neighbouring rays on rough water and
     // keep the cheaper screen traces for the frame-rate preset.
-    Set(TEXT("r.Water.SingleLayer.Reflection.DownsampleFactor"),bUltra && !PLATFORM_MAC ? 1 : 2);
+    Set(TEXT("r.Water.SingleLayer.Reflection.DownsampleFactor"),bUltra && !bFast ? 1 : 2);
     Set(TEXT("r.Water.SingleLayer.Reflection.ScreenSpaceReconstruction"),int32(bUltra && !bFast));
     Set(TEXT("r.Water.SingleLayer.Reflection.Denoising"),int32(bUltra && !bFast));
     Set(TEXT("r.SSR.Quality"),bFast ? 2 : bUltra ? 4 : GraphicsChoice == 3 ? 3 : P.ScalabilityLevel > 0 ? 2 : 0);
+#if PLATFORM_MAC
+    Set(TEXT("r.Shadow.Virtual.Enable"),int32(bDetailedWater && !bFast));
+    // Metal defaults to four samples of history. Give the noisy reflected
+    // silhouettes a little longer on Ultra, keeping the responsive fast preset.
+    if (auto* History=IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.Reflections.Temporal.MaxFramesAccumulated")))
+    {
+        if (bUltra && !bFast) History->Set(6.f,ECVF_SetByGameOverride);
+        else History->Unset(ECVF_SetByGameOverride);
+    }
+#endif
+    Set(TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Allow"),int32(bDetailedWater && !bFast));
     Set(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"),bUltra ? 6 : bDetailedWater ? 4 : 2);
     Set(TEXT("r.Lumen.ScreenProbeGather.RadianceCache.NumProbesToTraceBudget"),bFast ? 16 : bUltra ? 128 : GraphicsChoice == 3 ? 40 : 32);
     // The translucent shore, spray and opaque beach share the same sky lighting.
@@ -251,10 +264,10 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
     Set(TEXT("r.Lumen.Reflections.DownsampleFactor"),bUltra && !bFast ? 1 : 2);
     Set(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),bFast ? 48 : bUltra ? 16 : bDetailedWater ? 24 : 32);
     Set(TEXT("r.Water.SingleLayer.RefractionDownsampleFactor"),bUltra && !bFast ? 1 : 2);
-    Set(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"),bDetailedWater ? 4 : 2);
+    Set(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"),bUltra && !bFast ? 6 : bDetailedWater ? 4 : 2);
     Set(TEXT("r.Nanite.MaxPixelsPerEdge"),bFast ? 2.5f : P.NaniteEdge);
-    Set(TEXT("r.VolumetricFog.GridPixelSize"),bFast ? 20 : P.FogCell);
-    Set(TEXT("r.VolumetricFog.GridSizeZ"),bFast ? 48 : P.FogLayers);
+    Set(TEXT("r.VolumetricFog.GridPixelSize"),bFast ? 20 : bUltra ? 6 : P.FogCell);
+    Set(TEXT("r.VolumetricFog.GridSizeZ"),bFast ? 48 : bUltra ? 128 : P.FogLayers);
     Set(TEXT("r.VolumetricCloud.ShadowMap.MaxResolution"),bFast ? 96 : P.CloudShadow);
     Set(TEXT("r.VolumetricCloud.ShadowMap.RaySampleMaxCount"),bFast ? 12 : P.ShadowSamples);
     Set(TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"),bFast ? 24 : P.SkySamples);

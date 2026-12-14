@@ -11,7 +11,7 @@
 
 #include "SailingTrial.generated.h"
 
-class UBoxComponent;
+class USailingHullComponent;
 class UCameraComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
@@ -114,7 +114,7 @@ public:
     bool DeckWall(FVector From, FVector To) const;
 
 private:
-    UPROPERTY() TObjectPtr<UBoxComponent> Hull;
+    UPROPERTY() TObjectPtr<USailingHullComponent> Hull;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> HullVisual;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> MainSail;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Catamaran;

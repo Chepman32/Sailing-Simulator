@@ -104,8 +104,18 @@ USailingExplorer::EFootSurface GroundFootSurface(const FHitResult& Hit, double W
         switch (PM->SurfaceType)
         {
         case SurfaceType1:return ESurface::Asphalt; case SurfaceType2:return ESurface::Wood;
-        case SurfaceType3:return ESurface::Sand; case SurfaceType4:return ESurface::Grass;
-        case SurfaceType5:return ESurface::Tile; case SurfaceType6:return ESurface::Metal; default:break;
+        case SurfaceType3: case SurfaceType9:
+            // A single terrain section spans wet sand, dry sand, turf and outcrops.
+            if (Hit.ImpactPoint.Z>310.) return Hit.ImpactNormal.Z<.74 ? ESurface::Rock : ESurface::Grass;
+            return WaterDepthCm > -35. ? ESurface::WetSand : ESurface::Sand;
+        case SurfaceType4:return ESurface::Grass;
+        case SurfaceType5:return ESurface::Tile;
+        case SurfaceType6:return ESurface::Metal;
+        case SurfaceType7:return ESurface::Asphalt;
+        case SurfaceType8:return ESurface::Rock;
+        case SurfaceType10:return ESurface::Water;
+        case SurfaceType11:return ESurface::Tile;
+        default:break;
         }
     }
     const auto* Actor = Hit.GetActor();
@@ -405,8 +415,7 @@ void USailingExplorer::StepSwim(const ASailingYachtPawn& Yacht, float Dt)
     else if (bFloating && EntryGlide <= 0)
         Velocity.Z += ((Water + FloatingEyeCm - Old.Z) * 16 - Velocity.Z * 4) * Dt;
     FCollisionQueryParams SwimQuery(SCENE_QUERY_STAT(SailingSwimHull),true);
-    // The yacht's stabilization box spans the tunnel between the two hulls.
-    // Its detailed mesh supplies the real contact surface for the swimmer.
+    // The swimmer contacts the detailed hull triangles, including the tunnel roof.
     SwimQuery.AddIgnoredComponent(Cast<UPrimitiveComponent>(Yacht.GetRootComponent()));
     const FCollisionShape SwimBody=FCollisionShape::MakeSphere(BodyRadius);
     FVector Next=SweepBody(*GetWorld(),Old,Velocity,Dt,SwimBody,SwimQuery,false);

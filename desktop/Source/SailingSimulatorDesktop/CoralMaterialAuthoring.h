@@ -27,6 +27,8 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Sailing|Editor")
     static void SetDisplacementHeight(UMaterial* Material, UMaterialExpression* Height);
     UFUNCTION(BlueprintCallable, Category = "Sailing|Editor")
+    static void SetPixelDepthOffset(UMaterial* Material, UMaterialExpression* Offset);
+    UFUNCTION(BlueprintCallable, Category = "Sailing|Editor")
     static bool ImportWaveVolume(UVolumeTexture* Texture, const FString& Filename, int32 Size, int32 Frames);
 #endif
 };

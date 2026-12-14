@@ -240,7 +240,14 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
         Component->SetupAttachment(GetRootComponent());
         Component->SetMobility(bMoving ? EComponentMobility::Movable : EComponentMobility::Static);
         Component->SetRelativeLocationAndRotation(Position*100.,Rotation);
+        // Modern 15 mixes transparent panes and opaque walls in a single mesh.
+        // Its supplied materials and their fallback geometry must stay together.
+        Component->bDisallowNanite=Mesh->GetName().StartsWith(TEXT("SM_M15_"));
         Component->SetStaticMesh(Mesh);
+        if (Component->bDisallowNanite && ClearPane)
+            for (int32 Slot=0;Slot<Mesh->GetStaticMaterials().Num();++Slot)
+                if (const auto* Surface=Mesh->GetMaterial(Slot); Surface && Surface->GetFName()==TEXT("Glass"))
+                    Component->SetMaterial(Slot,ClearPane);
         Component->SetCollisionProfileName(bMoving ? TEXT("BlockAllDynamic") : TEXT("BlockAll"));
         Component->SetGenerateOverlapEvents(false);
         Component->SetCanEverAffectNavigation(false);
@@ -303,6 +310,17 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
         auto* Shell=Part(ShellMesh,FVector::ZeroVector,Facing);
         if (bPilot) Shell->ComponentTags.Add(TEXT("PilotHouseShell"));
         Part(InteriorMesh,FVector::ZeroVector,Facing);
+        if (bModern)
+        {
+            // In SM_M15_Interior the ceiling bulbs are at 2.63–2.79 m.
+            // Mount the emitters just below them, clear of the housings.
+            AddRoomLight(Position({.33,-.58,Floor+2.58}),455.);
+            AddRoomLight(Position({-2.68,-.48,Floor+2.58}),390.);
+            // The metal wall fitting runs from Z .889 to 1.191 m.
+            AddRoomLight(Position({2.706,-1.90,Floor+.87}),248.,-1);
+            AddRoomLight(Position({2.706,-1.90,Floor+1.21}),225.,1);
+        }
+        else AddRoomLight(Position({0.,0.,Floor+2.22}),630.);
 
         for (int32 I=0;I<DoorLayout.Num();++I)
         {

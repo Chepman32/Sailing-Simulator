@@ -39,8 +39,9 @@ def main():
     normals = import_texture('Beagle', 'Normal', work)
     surface = finish('Beagle', colors, normals, False)
     slots = dog.get_editor_property('materials')
-    for slot in slots:
+    for index,slot in enumerate(slots):
         slot.set_editor_property('material_interface', surface)
+        slots[index]=slot
     dog.set_editor_property('materials', slots)
     skeleton = dog.get_editor_property('skeleton')
     dog.set_editor_property('physics_asset',None)

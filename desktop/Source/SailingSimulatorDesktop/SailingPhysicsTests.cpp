@@ -541,6 +541,41 @@ bool FSailingForcesTest::RunTest(const FString& Parameters)
     Helm = {};
     TestEqual(TEXT("Loaded displacement supports the authored waterline"),
         Sailing::CalculateLoads(Hull,Helm,0.,0.).ForceN.Z,Sailing::MassKg*9.81,.01);
+    Hull.OriginM.Z=.43;
+    Hull.CenterOfMassM.Z=.13;
+    Hull.VelocityMps.Z=6.;
+    TestEqual(TEXT("No suction on exit in flat water"),Sailing::CalculateLoads(Hull,Helm,0.,0.).ForceN.Z,0.,.01);
+    // Offshore trough: all eight stations clear the water by at least 5 cm,
+    // but the mean surface remains inside the storm coupling range.
+    Sailing::FRigidState Airborne={{0.,0.,-3.95},{0.,0.,-4.25},FQuat::Identity,{0.,0.,-3.},FVector::ZeroVector};
+    Sailing::FHelm BareHull;
+    BareHull.bHoveTo=true; // isolate water loads from sail torque
+    const auto Falling=Sailing::CalculateLoads(Airborne,BareHull,10.,Sailing::HurricaneSeaScale);
+    TestEqual(TEXT("No storm lift before re-entry"),Falling.ForceN.Z,0.,.01);
+    TestEqual(TEXT("No water righting torque in flight"),Falling.TorqueNm.Size2D(),0.,.01);
+    Airborne.VelocityMps.Z=2.;
+    TestEqual(TEXT("No storm suction after takeoff"),
+        Sailing::CalculateLoads(Airborne,BareHull,10.,Sailing::HurricaneSeaScale).ForceN.Z,0.,.01);
+    Airborne.OriginM.Z-=.25;
+    Airborne.CenterOfMassM.Z-=.25;
+    Airborne.VelocityMps.Z=-3.;
+    TestTrue(TEXT("Storm lift resumes on contact"),
+        Sailing::CalculateLoads(Airborne,BareHull,10.,Sailing::HurricaneSeaScale).ForceN.Z>0.);
+    Hull.VelocityMps.Z=-2.4;
+    const auto RollImpulse=[&](double Roll)
+    {
+        Hull.Rotation=FQuat(FVector::ForwardVector,Roll);
+        Hull.CenterOfMassM=Hull.OriginM+Hull.Rotation.RotateVector({0,0,-.30});
+        const auto Entry=Sailing::CalculateLoads(Hull,Helm,0.,0.);
+        auto Rest=Hull;
+        Rest.VelocityMps.Z=0.;
+        return Entry.TorqueNm.X-Sailing::CalculateLoads(Rest,Helm,0.,0.).TorqueNm.X;
+    };
+    TestEqual(TEXT("A level landing creates no extra roll"), RollImpulse(0.),0.,.01);
+    const double PortMoment=RollImpulse(.13), StarboardMoment=RollImpulse(-.13);
+    TestTrue(TEXT("The first pontoon to hit the water takes the entry load"),PortMoment<-100. && StarboardMoment>100.);
+    TestEqual(TEXT("Mirrored impacts yield opposite moments"),PortMoment,-StarboardMoment,1.);
+    Hull.Rotation=FQuat::Identity;
     Hull.OriginM.Z = -2.;
     Hull.CenterOfMassM.Z = -2.30;
     Hull.VelocityMps.Z = -14.;

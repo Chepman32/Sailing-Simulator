@@ -183,6 +183,20 @@ def street_surface(asset, name, world, samples=None):
             {"R":(samples["roughness"],channel),"Wet":wet,"Film":film,"Rain":rain},mat.OUTPUT.CMOT_FLOAT1),PROP.MP_ROUGHNESS)
         mat.assign(mat.shader(asset,"return lerp(.36,.255,Film);",{"Film":film},mat.OUTPUT.CMOT_FLOAT1),PROP.MP_SPECULAR)
         mat.assign(mat.number(asset,0.),PROP.MP_METALLIC)
+    elif name=="Timber":
+        # Pile feet and deck boards share colour, grain and the same rain film.
+        film=mat.shader(asset,"""
+            float tide=1.-smoothstep(8.,94.,P.z+18.*(Grain-.5));
+            return float2(max(tide,M.z),tide*smoothstep(.22,.76,M.x+.18*Grain));
+            """,{"P":world,"M":mat.weathering(asset),"Grain":(samples["roughness"],channel)},mat.OUTPUT.CMOT_FLOAT2)
+        mat.assign(mat.shader(asset,"""
+            float3 wood=clamp(Base,.012,.69)*(1.-.36*Film.x);
+            return wood*lerp(1.,float3(.55,.76,.46),Film.y);
+            """,{"Base":samples["color"],"Film":film},mat.OUTPUT.CMOT_FLOAT3),PROP.MP_BASE_COLOR)
+        mat.assign(samples["normal"],PROP.MP_NORMAL)
+        mat.assign(mat.shader(asset,"return lerp(clamp(Dry,.43,.91),.18+.16*Dry,Film.x);",
+            {"Dry":(samples["roughness"],channel),"Film":film},mat.OUTPUT.CMOT_FLOAT1),PROP.MP_ROUGHNESS)
+        mat.assign(mat.number(asset,.43),PROP.MP_SPECULAR)
     else:
         mat.assign(samples["color"],PROP.MP_BASE_COLOR)
         mat.assign(samples["normal"],PROP.MP_NORMAL)
@@ -331,9 +345,35 @@ def city_materials(only=None):
             return Finish*(1.+.045*fade*sin(dot(floor(p*27.),float3(9.17,13.21,25.14))));
             """
         base = mat.shader(asset,code,{"World":world,"Finish":mat.number(asset,color)},mat.OUTPUT.CMOT_FLOAT3)
+        metallic=mat.number(asset,metal) if name!="Rail" else None
+        if name in ("Rail","Concrete"):
+            # Retain the measured microstructure added by finish() downstream.
+            masks=mat.weathering(asset)
+            rail=mat.number(asset,float(name=="Rail"))
+            age=mat.shader(asset,"""
+                float splash=1.-smoothstep(20.,135.,P.z+M.x*24.);
+                float dirt=saturate(M.y*.40+splash*.43+.26*M.x);
+                float rust=smoothstep(.43,.82,dirt)*Rail;
+                return float3(dirt,rust,max(M.z,splash));
+                """,{"P":world,"M":masks,"Rail":rail},mat.OUTPUT.CMOT_FLOAT3)
+            base=mat.shader(asset,"""
+                float3 dry=lerp(C*(1.-.24*Age.x),float3(.21,.068,.021),Age.y);
+                return dry*(1.-.24*Age.z);
+                """,{"C":base,"Age":age},mat.OUTPUT.CMOT_FLOAT3)
+            mat.assign(mat.shader(asset,"return lerp(Dry+.10*Age.x+.23*Age.y,.24+.14*Age.y,Age.z);",
+                       {"Dry":mat.number(asset,rough),"Age":age},mat.OUTPUT.CMOT_FLOAT1),PROP.MP_ROUGHNESS)
+            mat.assign(mat.number(asset,.46),PROP.MP_SPECULAR)
+            if name=="Rail":
+                # Expose steel where runoff has removed the coating. Oxide is dielectric.
+                exposed=mat.shader(asset,"return smoothstep(.68,.95,M.y)*(1.-Age.y);",
+                    {"M":masks,"Age":age},mat.OUTPUT.CMOT_FLOAT1)
+                metallic=mat.shader(asset,"return .96*Bare;",{"Bare":exposed},mat.OUTPUT.CMOT_FLOAT1)
+                base=mat.shader(asset,"return lerp(Paint,float3(.50,.52,.53),Bare);",
+                    {"Paint":base,"Bare":exposed},mat.OUTPUT.CMOT_FLOAT3)
+        else:
+            mat.assign(mat.number(asset,rough),PROP.MP_ROUGHNESS)
         mat.assign(base,PROP.MP_BASE_COLOR)
-        mat.assign(mat.number(asset,rough),PROP.MP_ROUGHNESS)
-        mat.assign(mat.number(asset,metal),PROP.MP_METALLIC)
+        mat.assign(metallic,PROP.MP_METALLIC)
         finish(asset)
     if only is not None:
         return
@@ -403,14 +443,21 @@ def island_ground():
     return finish(asset)
 
 
+def people_surface_path(mesh, slot):
+    key=str(slot.get_editor_property("material_slot_name"))
+    # The street atlas combines clothing and skin. Only hair has a separate atlas.
+    if mesh.get_name().startswith("SK_Street") or mesh.get_name()=="SK_Beagle":
+        return f"{ROOT}/People/Street/Materials/M_{key.removesuffix('Clothes')}"
+    return f"{ROOT}/Materials/M_{key.lower()}"
+
+
 def bind_people(mesh):
     slots=list(mesh.get_editor_property("materials"))
     changed=False
     for index, slot in enumerate(slots):
-        key=str(slot.get_editor_property("material_slot_name")).lower()
-        path=f"{ROOT}/Materials/M_{key}"
+        path=people_surface_path(mesh,slot)
         if not ASSETS.does_asset_exist(path):
-            raise RuntimeError(f"No authored material for {mesh.get_name()} slot {key}")
+            raise RuntimeError(f"No authored material {path} for {mesh.get_name()}")
         surface=ASSETS.load_asset(path)
         if slot.get_editor_property("material_interface") != surface:
             slot.set_editor_property("material_interface",surface)

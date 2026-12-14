@@ -51,6 +51,7 @@ def finish(source, name):
     if textured:
         if name == "FindDriftwood":
             from world_surfaces import sample
+            unreal.MaterialEditingLibrary.set_base_material_usage(asset,unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
             uv = expression(asset, unreal.MaterialExpressionTextureCoordinate)
             maps = {label: sample(asset, "dead_quiver_branch_02", role, uv) for label, role in
                     (("color", "color"), ("normal", "normal"), ("roughness", "surface"))}

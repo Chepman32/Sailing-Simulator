@@ -38,7 +38,7 @@ private:
     FIntPoint BudgetOutput = FIntPoint::ZeroValue;
     float FixedShadingFraction = 1.f;
     bool bUltra = false;
-    Sailing::EShadingMode ShadingMode = PLATFORM_MAC ? Sailing::EShadingMode::Target60 : Sailing::EShadingMode::Native;
+    Sailing::EShadingMode ShadingMode = PLATFORM_MAC ? Sailing::EShadingMode::Target30 : Sailing::EShadingMode::Native;
     void ShowStartupOverlay();
     void RemoveStartupOverlay();
     TSharedPtr<SWidget> StartupOverlay;

@@ -25,7 +25,9 @@ CHANNEL_BUOY_MODELS = ("OceanBuoy", "GreenBuoy")
 
 
 def expression(material, cls, x=-480, y=0, **properties):
-    node = EDIT.create_material_expression(material, cls, x, y)
+    create = (EDIT.create_material_expression_in_function if isinstance(material, unreal.MaterialFunction)
+              else EDIT.create_material_expression)
+    node = create(material, cls, x, y)
     for name, value in properties.items():
         node.set_editor_property(name, value)
     return node
@@ -222,6 +224,52 @@ def submerged_specular(asset, world):
     assign(reflectance,PROP.MP_SPECULAR)
 
 
+def weathering(asset):
+    """Shared, world-anchored exposure, vertical runoff and retained rain film."""
+    name = "MF_CoastalWeathering"
+    path = f"{ROOT}/Materials/{name}"
+    if ASSETS.does_asset_exist(path):
+        function = ASSETS.load_asset(path)
+    else:
+        function = TOOLS.create_asset(name, f"{ROOT}/Materials", unreal.MaterialFunction,
+                                      unreal.MaterialFunctionFactoryNew())
+        world = expression(function, unreal.MaterialExpressionWorldPosition,
+                           world_position_shader_offset=unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
+        wind = expression(function, unreal.MaterialExpressionCollectionParameter, y=200,
+                          collection=coastal_weather_collection(), parameter_name="WindAndRain")
+        masks = shader(function, """
+            struct Field {
+                float hash(float2 v) {
+                    float3 q=frac(v.xyx*float3(.1031,.1030,.0973));
+                    q+=dot(q,q.yzx+33.33);
+                    return frac((q.x+q.y)*q.z);
+                }
+                float noise(float2 p) {
+                    float2 i=floor(p), f=frac(p);
+                    f=f*f*(3.-2.*f);
+                    return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),
+                                lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);
+                }
+            };
+            Field field;
+            float3 m=P*.01;
+            float2 p=m.xy+float2(.21,-.13)*m.z;
+            float macro=.64*field.noise(p*.18)+.36*field.noise(p*.71+4.32);
+            float drip=field.noise(m.xy*5.4+float2(.14,.21)*m.z+macro);
+            float streak=smoothstep(.48,.83,drip)*(1.-smoothstep(.05,.32,length(fwidth(p))));
+            return float3(macro,streak,saturate(Weather.z*(.66+.35*macro+.28*streak)));
+            """, {"P":world,"Weather":wind}, OUTPUT.CMOT_FLOAT3)
+        out = expression(function, unreal.MaterialExpressionFunctionOutput, x=210, output_name="Masks")
+        link(masks,out,"")
+        EDIT.update_material_function(function)
+        if not ASSETS.save_loaded_asset(function, only_if_is_dirty=False):
+            raise RuntimeError(f"Could not save {path}")
+    call = expression(asset, unreal.MaterialExpressionMaterialFunctionCall)
+    if not call.set_material_function(function):
+        raise RuntimeError(f"Could not bind {path}")
+    return call
+
+
 def pbr(name, textures, arm=False, wet=False, two_sided=False, rain_on_timber=False, skin=False):
     asset = material(name, MAT.MSM_SUBSURFACE_PROFILE if skin else MAT.MSM_DEFAULT_LIT, two_sided=two_sided)
     nodes = texture_nodes(asset, textures)
@@ -254,9 +302,37 @@ def pbr(name, textures, arm=False, wet=False, two_sided=False, rain_on_timber=Fa
             """,{"P":world,"T":parameter(asset,"SeaTime",0),"Scale":parameter(asset,"SeaScale",1),
                  "RockFlow":survey_texture(asset,"RockFlow"),"RockWash":survey_texture(asset,"RockWash"),
                  "Profile":survey_texture(asset,"SurfProfile")},OUTPUT.CMOT_FLOAT1)
-        color = shader(asset,"return Albedo*lerp(1.,.54,Wet);",{"Albedo":color,"Wet":wet_line},OUTPUT.CMOT_FLOAT3)
-        rough = shader(asset,"return lerp(Value,.16+.20*Value,Wet);",
-                       {"Value":(rough,channel),"Wet":wet_line},OUTPUT.CMOT_FLOAT1,180)
+        from world_surfaces import projected_uv, sample, combine_normal
+        # Permanent growth follows tidal height and pockets in the scan.
+        # The specular film follows the live breaker and rainfall instead.
+        aging = shader(asset, """
+            float height=P.z*.01+.27*(Masks.x-.5)+.09*(Grain-.5);
+            float salt=smoothstep(-.42,.02,height)*(1.-smoothstep(.12,.73,height));
+            float growth=salt*smoothstep(.25,.74,.64*Masks.x+.27*(1.-AO)+.32*Grain);
+            return float3(growth,max(Wash,Masks.z),.86+.18*Masks.x-.11*Masks.y);
+            """, {"P":world,"Masks":weathering(asset),"AO":(rough,"R"),"Grain":(rough,channel),
+                  "Wash":wet_line},OUTPUT.CMOT_FLOAT3)
+        color = shader(asset, """
+            float3 stone=Albedo*Age.z*lerp(1.,float3(.42,.67,.28),Age.x);
+            return clamp(stone*(1.-.40*Age.y),.008,.78);
+            """,{"Albedo":color,"Age":aging},OUTPUT.CMOT_FLOAT3)
+        rough = shader(asset,"return lerp(clamp(Value+.08*Age.x,.40,.95),.17+.18*Value,Age.y);",
+                       {"Value":(rough,channel),"Age":aging},OUTPUT.CMOT_FLOAT1,180)
+        uv = projected_uv(asset,world,47.)
+        grain = sample(asset,"rock_face","normal",uv)
+        nodes["normal"] = combine_normal(asset,nodes["normal"],grain,number(asset,.21),uv,world)
+        if name == "M_Boulder":
+            # Break the hard intersection along the lower rim only. Depth in cm,
+            # scaled down for pebbles. Leave the surveyed wave barrier unchanged.
+            offset = shader(asset, """
+                float lower=1.-smoothstep(-.24,.04,(P.z-Centre.z)/max(Radius,1.));
+                float close=1.-smoothstep(520.,960.,length(P-Eye));
+                return min(.018*Radius,1.25)*lower*close*saturate(.18+1.65*(1.-AO));
+                """, {"P":world, "Centre":expression(asset,unreal.MaterialExpressionObjectPositionWS),
+                      "Radius":expression(asset,unreal.MaterialExpressionObjectRadius),
+                      "Eye":expression(asset,unreal.MaterialExpressionCameraPositionWS),
+                      "AO":(nodes["roughness"],"R")},OUTPUT.CMOT_FLOAT1)
+            unreal.CoralMaterialAuthoring.set_pixel_depth_offset(asset,offset)
         channel = ""
     if rain_on_timber:
         film = yacht_wetness(asset)
@@ -269,7 +345,7 @@ def pbr(name, textures, arm=False, wet=False, two_sided=False, rain_on_timber=Fa
     assign(rough, PROP.MP_ROUGHNESS, channel)
     if arm:
         assign(nodes["roughness"], PROP.MP_AMBIENT_OCCLUSION, "R")
-        if not skin:
+        if not skin and not wet:
             assign(nodes["roughness"], PROP.MP_METALLIC, "B")
     if skin:
         assign(number(asset, .78), PROP.MP_OPACITY)
@@ -404,13 +480,20 @@ def forest_floor_maps(source):
     name = "forest_leaves_04"
     folder = source / name
     normal = import_texture(folder, f"{name}_nor_gl_4k", "normal")
-    normal.set_editor_property("flip_green_channel", True)
-    ASSETS.save_loaded_asset(normal)
+    if not normal.get_editor_property("flip_green_channel"):
+        normal.set_editor_property("flip_green_channel", True)
+        ASSETS.save_loaded_asset(normal)
     return {"color": import_texture(folder, f"{name}_diff_4k", "color"), "normal": normal,
             "roughness": import_texture(folder, f"{name}_rough_4k", "linear")}
 
 
+GROVE_GRID = (4096, 2048)
+GROVE_METRES = (-432., -530., .5)
+GROVE_TEXTURE = "T_GroveFloor"
+
+
 def ground(textures, litter_maps):
+    from world_surfaces import sample, record, combine_normal
     asset = material("M_CoastalGround", MAT.MSM_CLEAR_COAT)
     sand = texture_nodes(asset, textures["aerial_beach_01"])
     stone = texture_nodes(asset, textures["rock_face"])
@@ -432,13 +515,36 @@ def ground(textures, litter_maps):
         """, {"P":world}, OUTPUT.CMOT_FLOAT2)
     for node in stone.values():
         link(stone_uv,node,"UVs")
-    litter_uv = shader(asset, "return P.xy / 150.;", {"P": world}, OUTPUT.CMOT_FLOAT2)
+    masks = weathering(asset)
+    litter_uv = shader(asset, """
+        float2 p=P.xy/150.;
+        return p+.14*float2(M.x,M.x*.63);
+        """, {"P":world,"M":masks}, OUTPUT.CMOT_FLOAT2)
     for node in litter.values():
         link(litter_uv, node, "UVs")
+    grass_uv = shader(asset, """
+        float2 p=P.xy*Scale;
+        return float2(.8*p.x-.6*p.y,.6*p.x+.8*p.y)+.25*M.x;
+        """, {"P":world,"Scale":number(asset,1./record("grass_ground")["tile_cm"]),"M":masks}, OUTPUT.CMOT_FLOAT2)
+    meadow = {role:sample(asset,"grass_ground",role,grass_uv) for role in ("color","normal","surface")}
+    # The woodland on the six original cays is planted in world space.
+    # Clamp outside the survey so the layer cannot repeat on other islands.
+    x, y, step = GROVE_METRES
+    width, height = GROVE_GRID
+    coord = shader(asset, f"return saturate((P.xy*.01-float2({x},{y}))/float2({width*step},{height*step}));",
+                   {"P":world}, OUTPUT.CMOT_FLOAT2)
+    roots = expression(asset, unreal.MaterialExpressionTextureSample,
+                       texture=unreal.load_asset(f"{ROOT}/Textures/{GROVE_TEXTURE}"),
+                       sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE)
+    link(coord, roots, "UVs")
     forest = shader(asset, """
-        float patch = .85+.15*sin(P.x*.0026+sin(P.y*.006))*cos(P.y*.0021);
-        return patch*smoothstep(.16,.63,Grass)*smoothstep(150.,330.,P.z)*(1.-.93*Rock);
-        """, {"P": world, "Grass": (paint, "G"), "Rock": (paint, "R")}, OUTPUT.CMOT_FLOAT1)
+        float edge=.36*(M.x-.5)+.42*(Leaf-.58);
+        float patch=smoothstep(.33,.75,M.x+.14*(Leaf-.5));
+        float fall=smoothstep(.12,.63,Root+edge*smoothstep(0.,.22,Root));
+        float cover=max((.11+.65*patch)*smoothstep(.16,.63,Grass),fall);
+        return cover*smoothstep(125.,270.,P.z)*(1.-.86*Rock);
+        """, {"P":world,"Grass":grass_weight,"Rock":rock_weight,"M":masks,"Root":(roots,"R"),
+              "Leaf":(litter["roughness"],"R")}, OUTPUT.CMOT_FLOAT1)
     submerged_specular(asset,world)
     light = caustics(asset, world)
     swash = shader(asset, ROCK_MODEL + """
@@ -474,28 +580,59 @@ def ground(textures, litter_maps):
         return float4(max(wash,.91*seep),film,0,focus);
         """, {"P": world, "T": parameter(asset,"SeaTime",0), "Scale": parameter(asset,"SeaScale",1),
               "RockFlow":survey_texture(asset,"RockFlow")}, OUTPUT.CMOT_FLOAT4)
-    rain = parameter(asset,"RainWetness",0)
+    # The surveyed meshes retain a film after the shower. Procedural cays also
+    # receive rainfall through the shared weather collection.
+    rain = shader(asset,"return max(Film,M.z);",
+                  {"Film":parameter(asset,"RainWetness",0),"M":masks},OUTPUT.CMOT_FLOAT1)
+    # Reuse the submerged shell scan at a finer scale on exposed sand. The
+    # rotated mapping is shared by all three maps, including the normal frame.
+    chip_uv = shader(asset, """
+        float2 p=P.xy/132.;
+        return float2(.8*p.x+.6*p.y,.8*p.y-.6*p.x)+.31*M.x;
+        """, {"P":world,"M":masks}, OUTPUT.CMOT_FLOAT2)
+    chips = {role:sample(asset,"coral_ground_02",role,chip_uv) for role in ("color","normal","surface")}
+    sediment = shader(asset, """
+        float footprint=max(length(ddx(P.xy)),length(ddy(P.xy)));
+        float beach=smoothstep(-48.,-5.,P.z)*(1.-smoothstep(110.,190.,P.z))
+                  * (1.-smoothstep(.0,.60,max(Rock,Vegetation)));
+        float nearMask=beach*(1.-smoothstep(.55,3.8,footprint));
+        float patch=smoothstep(.29,.80,M.x+.28*M.y+.60*(.76-Sand));
+        float rubble=nearMask*(.28+.57*patch);
+        // Dark recesses hold water longer than the exposed tops of the chips.
+        float pores=saturate(.38+1.65*(1.-ARM.r)+.35*M.y+.52*(M.x-.5));
+        return float3(rubble,pores,beach);
+        """, {"P":world,"M":masks,"ARM":chips["surface"],"Sand":(sand["roughness"],"R"),
+              "Rock":rock_weight,"Vegetation":grass_weight}, OUTPUT.CMOT_FLOAT3)
+    swash = shader(asset, """
+        float film=max(W.y,.38*Rain*D.z);
+        float hold=lerp(1.,.24+.84*D.y,D.z);
+        float damp=W.x;
+        damp*=lerp(hold,1.,smoothstep(.68,1.,damp));
+        return float4(damp,saturate(film*hold),W.zw);
+        """, {"W":swash,"Rain":rain,"D":sediment}, OUTPUT.CMOT_FLOAT4)
     base = shader(asset, """
         float3 p = Position * 0.01;
         float damp = max(Rain*.78,max(.23*(1-smoothstep(0,1.35,p.z)),Wash.x));
         float3 grains=lerp(Sand,float3(.46,.38,.26),.15*(1-smoothstep(.1,1.,p.z)));
         float3 beach = grains * lerp(float3(.87,.85,.74),float3(.59,.49,.36),damp);
-        beach *= 1.+.12*Wash.w;
-        float mottling = 0.73 + 0.27 * sin(p.x*0.81 + sin(p.y*0.67)) * sin(p.y*0.56);
-        float blade = dot(Sand,float3(.22,.68,.10));
-        float3 grass = lerp(float3(.020,.078,.018),float3(.065,.182,.029), saturate(blade*2)) * mottling;
-        float3 ground = lerp(lerp(beach, grass, smoothstep(.06,.88,Vegetation)), Stone * float3(1.26,1.19,1.04), Rock * .88);
-        float3 humus = Litter * float3(.69,.76,.62) * (1-.31*Rain);
-        return saturate(lerp(ground * (1-.19*Rain*max(Rock,Vegetation)), humus, Forest) * (1 + Light * .66));
-        """, {"Position": world, "Sand": sand["color"], "Stone": stone["color"],
+        float pigment=clamp(dot(Chip,float3(.2126,.7152,.0722))/.2214,.43,1.72);
+        beach *= lerp(1.,pigment,.72*D.x)*(1.+.12*Wash.w);
+        float3 grass=Grass*lerp(float3(.80,.94,.59),float3(.38,.83,.41),M.x);
+        float3 ground=lerp(lerp(beach,grass,smoothstep(.06,.88,Vegetation)),Stone,Rock*.88);
+        float3 humus=Litter*float3(.53,.62,.50)*(1.-.26*Rain);
+        return clamp(lerp(ground*(1.-.19*Rain*max(Rock,Vegetation)),humus,Forest)*(1.+Light*.66),.006,.82);
+        """, {"Position": world, "Chip":chips["color"], "D":sediment, "Sand": sand["color"], "Stone": stone["color"],
               "Vegetation": grass_weight, "Rock": rock_weight, "Light": light, "Wash": swash,
-              "Rain":rain, "Forest":forest, "Litter":litter["color"]}, OUTPUT.CMOT_FLOAT3)
+              "Rain":rain, "Forest":forest, "Litter":litter["color"],"Grass":meadow["color"],"M":masks}, OUTPUT.CMOT_FLOAT3)
     rough = shader(asset, """
-        float dry = lerp(saturate(Sand*.75+.19), Stone, Rock);
+        float dry=lerp(lerp(saturate(Sand*.75+.19),Grass,smoothstep(.06,.88,Vegetation)),Stone,Rock);
+        dry=saturate(dry+.42*D.x*(ChipR-.7673));
         float substrate=lerp(lerp(dry,.31+.15*Sand,max(Wash.x,.78*Rain)),.23+.10*Sand,Wash.y);
         return lerp(substrate,lerp(clamp(Litter,.48,.90),.28,Rain*.85),Forest);
-        """, {"Wash": swash, "Rain":rain, "Sand": (sand["roughness"], "R"), "Stone": (stone["roughness"], "R"),
-              "Rock": rock_weight, "Forest": forest, "Litter": (litter["roughness"], "R")}, OUTPUT.CMOT_FLOAT1, 240)
+        """, {"D":sediment, "ChipR":(chips["surface"],"G"),
+              "Wash": swash, "Rain":rain, "Sand": (sand["roughness"], "R"), "Stone": (stone["roughness"], "R"),
+              "Rock":rock_weight,"Forest":forest,"Litter":(litter["roughness"],"R"),
+              "Grass":(meadow["surface"],"G"),"Vegetation":grass_weight}, OUTPUT.CMOT_FLOAT1, 240)
     normals = shader(asset, """
         float3 mineral=lerp(Sand,Stone,Rock*.84);
         mineral.xy*=lerp(.52-.45*Wash.y,1.,Rock);
@@ -503,6 +640,12 @@ def ground(textures, litter_maps):
         """,
                      {"Sand": sand["normal"], "Stone": stone["normal"], "Rock": rock_weight,
                       "Litter": litter["normal"], "Forest": forest, "Wash": swash}, OUTPUT.CMOT_FLOAT3, 470)
+    relief = shader(asset, "return .62*Grass*(1.-Litter)*(1.-Rock);",
+                    {"Grass":grass_weight,"Litter":forest,"Rock":rock_weight}, OUTPUT.CMOT_FLOAT1)
+    normals = combine_normal(asset,normals,meadow["normal"],relief,grass_uv,world)
+    chip_strength = shader(asset, "return D.x*(.91-.63*Wash.y);",
+                           {"D":sediment,"Wash":swash}, OUTPUT.CMOT_FLOAT1)
+    normals = combine_normal(asset,normals,chips["normal"],chip_strength,chip_uv,world)
     # Diffuse daylight reaching submerged sand is spread over the sky hemisphere.
     # Attenuate incident sunlight on its refracted path to the bed. The water
     # renderer separately attenuates light returning from the bed to the camera.
@@ -535,25 +678,30 @@ def foliage():
     asset.set_editor_property("max_world_position_offset_displacement", 45)
     uv = expression(asset, unreal.MaterialExpressionTextureCoordinate)
     paint = expression(asset, unreal.MaterialExpressionVertexColor)
-    world = expression(asset, unreal.MaterialExpressionWorldPosition)
+    world = expression(asset, unreal.MaterialExpressionWorldPosition,
+                       world_position_shader_offset=unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
+    weather = expression(asset, unreal.MaterialExpressionCollectionParameter,
+                         collection=coastal_weather_collection(), parameter_name="WindAndRain")
     time = expression(asset, unreal.MaterialExpressionTime)
     leaf = shader(asset, """
         float rib = exp(-pow((UV.y - .5)*24, 2));
         float lines = 0.83 + .17*sin((UV.x + abs(UV.y-.5)*.26)*200);
-        float3 light = float3(.079,.260,.036);
-        float3 dark = float3(.014,.093,.021);
+        float3 light = float3(.102,.168,.042);
+        float3 dark = float3(.028,.066,.022);
         float3 green = lerp(dark, light, Age * .76 + UV.x * .16) * Tint;
-        return green * lines + float3(.059,.086,.012) * rib;
-        """, {"UV": uv, "Tint": (paint, "R"), "Age": (paint, "G")}, OUTPUT.CMOT_FLOAT3)
+        return (green*lines+float3(.052,.061,.012)*rib)*(1.-.18*Wind.z);
+        """, {"UV":uv,"Tint":(paint,"R"),"Age":(paint,"G"),"Wind":weather}, OUTPUT.CMOT_FLOAT3)
     wpo = shader(asset, """
-        float gust = sin(T*.86 + Position.x*.0012 + Position.y*.0014);
-        float flex = gust*21 + sin(T*3.3 + UV.x*3.0 + Position.y*.004)*9;
-        return Weight * float3(flex, .74*flex, sin(T*1.65 + UV.x*4 + Position.y*.003)*18);
-        """, {"T": time, "Position": world, "Weight": (paint, "A"), "UV": uv}, OUTPUT.CMOT_FLOAT3, 220)
+        float speed=length(Wind.xy);
+        float2 direction=Wind.xy/max(.1,speed);
+        float gust=sin(T*.86-dot(Position.xy,direction)*.002);
+        float flex=17.+12.*gust+5.*sin(T*3.3+UV.x*3.+Position.y*.004);
+        return Weight*saturate(speed/17.)*float3(direction*flex,sin(T*1.65+UV.x*4+Position.y*.003)*14.);
+        """, {"T":time,"Position":world,"Weight":(paint,"A"),"UV":uv,"Wind":weather}, OUTPUT.CMOT_FLOAT3, 220)
     assign(leaf, PROP.MP_BASE_COLOR)
-    assign(number(asset, (.050,.185,.021)), PROP.MP_SUBSURFACE_COLOR)
+    assign(shader(asset,"return Leaf*float3(.74,.68,.51);",{"Leaf":leaf},OUTPUT.CMOT_FLOAT3),PROP.MP_SUBSURFACE_COLOR)
     assign(number(asset, .22), PROP.MP_SPECULAR)
-    assign(number(asset, .73), PROP.MP_ROUGHNESS)
+    assign(shader(asset,"return lerp(.67,.34,Wind.z);",{"Wind":weather},OUTPUT.CMOT_FLOAT1),PROP.MP_ROUGHNESS)
     assign(number(asset,.83), PROP.MP_OPACITY)
     assign(wpo, PROP.MP_WORLD_POSITION_OFFSET)
     return save(asset)
@@ -609,8 +757,8 @@ def shore_blades(name, submerged):
         float fibers = .5+.5*sin(PerBlade*35.8+UV.x*35.+.8*sin(UV.y*68.));
         float2 p = P.xy*.01;
         float dry = smoothstep(.27,.74,PerBlade)*smoothstep(.53,1.,UV.y);
-        float3 leaf = lerp(float3(.023,.072,.014),float3(.095,.159,.028),PerBlade);
-        leaf = lerp(leaf,float3(.237,.207,.079),dry*.8);
+        float3 leaf = lerp(float3(.040,.077,.018),float3(.129,.179,.047),PerBlade);
+        leaf = lerp(leaf,float3(.237,.207,.079),dry*.65);
         if (Sea > .5) leaf = lerp(float3(.009,.037,.024),float3(.055,.157,.047),PerBlade);
         float mix = .71+.11*fibers+.16*rib;
         mix += Sea > .5 ? .18*(PerBlade-.50) : .16*sin(dot(p,float2(.55,-.69)));
@@ -626,8 +774,8 @@ def shore_blades(name, submerged):
         float2 fromWalker = m-Walker.xy;
         float near = (1.-smoothstep(.27,.85,length(fromWalker)))*Walker.w*(1.-Sea);
         near *= 1.-smoothstep(.50,1.,abs(P.z*.01-Walker.z));
-        offset += 28.*near*fromWalker/max(.20,length(fromWalker));
-        return weight*float3(offset,-length(offset)*(.16+.22*near));
+        offset += 19.*near*fromWalker/max(.20,length(fromWalker));
+        return weight*float3(offset,-length(offset)*(.16+.24*near)-6.*near);
         """, {"P":world,"Tip":(leaf,"A"),"Wind":wind,"T":time,"Sea":number(asset,float(submerged)),
               "Walker":expression(asset,unreal.MaterialExpressionCollectionParameter,
                                   collection=collection,parameter_name="Walker")}, OUTPUT.CMOT_FLOAT3)
@@ -751,19 +899,34 @@ def downloaded_coastal_materials(source, models):
                 channel_beacon(asset, model, nodes, weather)
             else:
                 variance = expression(asset, unreal.MaterialExpressionPerInstanceRandom)
+                paint = expression(asset, unreal.MaterialExpressionVertexColor)
+                finish_roughness = (rough, "G")
                 if model == "CoconutPalm":
+                    from world_surfaces import position, projected_uv, sample, combine_normal
+                    # The palm has one atlas for bark and fronds. Use relative
+                    # chroma so that sun-bleached grey bark stays opaque.
+                    trunk = position(asset)
+                    bark_uv = projected_uv(asset,trunk,100.)
+                    bark = {role:sample(asset,"palm_tree_bark",role,bark_uv)
+                            for role in ("normal","color","surface")}
+                    wood = shader(asset, """
+                        float green=(C.g-max(C.r,C.b))/max(.025,C.g);
+                        return (1.-smoothstep(.05,.26,green))*(1.-smoothstep(.24,.52,Flex));
+                        """, {"C":base,"Flex":(paint,"A")},OUTPUT.CMOT_FLOAT1)
+                    assign(combine_normal(asset,number(asset,(0.,0.,1.)),bark["normal"],wood,bark_uv,trunk),PROP.MP_NORMAL)
                     base = shader(asset, """
-                        float leaf=smoothstep(.003,.035,C.g-max(C.r,C.b)*.9);
                         float gray=dot(C,float3(.22,.68,.10));
-                        float3 foliage=lerp(gray*float3(.80,1.,.85),C,.72)*float3(.72,.78,.83);
-                        return lerp(C,foliage,leaf);
-                        """, {"C": base}, OUTPUT.CMOT_FLOAT3)
+                        float3 foliage=lerp(gray*float3(.86,.97,.52),C,.44)*float3(.81,.69,.66);
+                        float3 fibre=lerp(C,Bark*clamp(.68+gray, .72,1.24),.78);
+                        return clamp(lerp(foliage,fibre,Wood),.009,.63);
+                        """, {"C":base,"Bark":bark["color"],"Wood":wood}, OUTPUT.CMOT_FLOAT3)
+                    finish_roughness = shader(asset, "return lerp(R,Bark,Wood);",
+                        {"R":finish_roughness,"Bark":(bark["surface"],"R"),"Wood":wood},OUTPUT.CMOT_FLOAT1)
                 base = shader(asset, "return Color*lerp(.94,1.06,Seed)*lerp(1.,.79,Film);",
                               {"Color": base, "Seed": variance, "Film": film}, OUTPUT.CMOT_FLOAT3)
                 gloss = shader(asset, "return lerp(clamp(R*Factor,.34,.94),.24,.48*Film);",
-                               {"R": (rough, "G"), "Factor": number(asset, finish["roughness_factor"]),
+                               {"R": finish_roughness, "Factor": number(asset, finish["roughness_factor"]),
                                 "Film": film}, OUTPUT.CMOT_FLOAT1)
-                paint = expression(asset, unreal.MaterialExpressionVertexColor)
                 motion = shader(asset, """
                     float speed=length(Wind.xy);
                     float2 heading=Wind.xy/max(.1,speed);
@@ -782,8 +945,8 @@ def downloaded_coastal_materials(source, models):
                 if leaf:
                     glow = shader(asset, """
                         float chlorophyll=smoothstep(.004,.045,C.g-max(C.r,C.b)*.86);
-                        return C*(.46*chlorophyll)*float3(.77,1.16,.64);
-                        """, {"C": base}, OUTPUT.CMOT_FLOAT3)
+                        return C*(.42*chlorophyll*(1.-Wood))*float3(1.,.98,.74);
+                        """, {"C":base,"Wood":wood if model=="CoconutPalm" else number(asset,0.)},OUTPUT.CMOT_FLOAT3)
                     assign(glow, PROP.MP_SUBSURFACE_COLOR)
                     assign(number(asset, .86), PROP.MP_OPACITY)
             assign(base, PROP.MP_BASE_COLOR)
@@ -2178,8 +2341,65 @@ def climbing_hands(name):
     return save(asset)
 
 
+def coastal_pane():
+    """Clear architectural glass. Thin Translucent supplies Fresnel at both interfaces."""
+    import world_surfaces as scans
+    asset = material("M_CoastalPane", MAT.MSM_THIN_TRANSLUCENT, unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=True)
+    asset.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+    source = "SurfaceImperfections003"
+    # Use rest coordinates so deposits follow the hinges when either glass door opens.
+    uv = scans.coordinates(asset, source, scans.record(source)["tile_cm"], False, None)
+    deposits = scans.sample(asset, source, "surface", uv)
+    inputs = {"Salt": (deposits, "R"), "Film": weathering(asset)}
+    assign(shader(asset, """
+        float residue=saturate(Salt*1.35+.17*Film.y);
+        return lerp(.060+.18*residue,.042+.12*Film.y,Film.z);
+        """, inputs, OUTPUT.CMOT_FLOAT1), PROP.MP_ROUGHNESS)
+    # Opacity covers only dirt over the clear substrate. The glass itself has full coverage.
+    assign(shader(asset, "return (.007+.070*Salt+.022*Film.y)*(1.-.7*Film.z);",
+                  inputs, OUTPUT.CMOT_FLOAT1), PROP.MP_OPACITY)
+    assign(number(asset, (.23,.24,.22)), PROP.MP_BASE_COLOR)
+    assign(number(asset, .50), PROP.MP_SPECULAR)
+    output = expression(asset, unreal.MaterialExpressionThinTranslucentMaterialOutput, x=250)
+    link(number(asset, (.956,.983,.975)), output, "")
+    return save(asset)
+
+
+def scattering_medium(name, tint):
+    """Lit particles receive the direct-light shadow at their world position."""
+    asset = material(name, MAT.MSM_DEFAULT_LIT, unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=True)
+    asset.set_editor_property("translucency_lighting_mode",unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+    asset.set_editor_property("tangent_space_normal",False)
+    # A spherical scatterer has the same cross-section from every direction.
+    # Orient its diffuse response to the incident beam, never to the billboard.
+    sun = expression(asset,unreal.MaterialExpressionSkyAtmosphereLightDirection)
+    assign(sun,PROP.MP_NORMAL)
+    assign(number(asset,tint),PROP.MP_BASE_COLOR)
+    assign(number(asset,1.),PROP.MP_ROUGHNESS)
+    assign(number(asset,0.),PROP.MP_SPECULAR)
+    return asset
+
+
+def airborne():
+    asset = scattering_medium("M_CoastalAir",(.88,.80,.61))
+    paint = expression(asset,unreal.MaterialExpressionVertexColor)
+    assign(shader(asset,"""
+        float2 p=UV*2.-1.;
+        float r2=dot(p,p);
+        float disk=exp(-5.8*r2)*(1.-smoothstep(.60,1.,r2));
+        float forward=saturate(dot(-View,Sun));
+        float phase=.23+.73*pow(forward,5.);
+        return disk*phase*Fade*Soft;
+        """, {"UV":expression(asset,unreal.MaterialExpressionTextureCoordinate),
+              "Sun":expression(asset,unreal.MaterialExpressionSkyAtmosphereLightDirection),
+              "View":expression(asset,unreal.MaterialExpressionCameraVectorWS),
+              "Fade":(paint,"A"), "Soft":expression(asset,unreal.MaterialExpressionDepthFade,fade_distance_default=6.)},
+        OUTPUT.CMOT_FLOAT1),PROP.MP_OPACITY)
+    return save(asset)
+
+
 def storm_spindrift(source):
-    asset = material("M_StormSpindrift", MAT.MSM_UNLIT, unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=True)
+    asset = scattering_medium("M_StormSpindrift",(.46,.52,.55))
     uv = expression(asset,unreal.MaterialExpressionTextureCoordinate)
     color = expression(asset,unreal.MaterialExpressionVertexColor)
     atlas_uv = shader(asset, """
@@ -2194,8 +2414,9 @@ def storm_spindrift(source):
     depth = expression(asset,unreal.MaterialExpressionDepthFade,fade_distance_default=28.)
     eye_depth = expression(asset,unreal.MaterialExpressionPixelDepth)
     opacity = shader(asset, """
-        float mist=.28*Plume.g+.12*Plume.b;
-        float sheet=.53*Plume.r+.34*Plume.b;
+        float forward=pow(saturate(dot(-View,Sun)),6.);
+        float mist=(.28*Plume.g+.12*Plume.b)*(1.+.55*forward);
+        float sheet=(.53*Plume.r+.34*Plume.b)*(1.+.19*forward);
         float detached=1-smoothstep(.53,.91,UV.y)*smoothstep(.12,.52,Age);
         float carried=(1-smoothstep(.002,.048,Sheet))*smoothstep(.07,.36,Age);
         // As the cloud expands the same mass of water covers a larger area.
@@ -2203,12 +2424,10 @@ def storm_spindrift(source):
         float airborne=.37*Veil/(1+1.85*Age)*smoothstep(45,320,EyeDepth);
         return Contact*Strength*lerp(detached*lerp(mist,sheet,Sheet),airborne,carried);
         """,{"Plume":plume,"Veil":(plume,"A"),"Strength":(color,"A"),"Sheet":(color,"R"),"Contact":depth,
+              "Sun":expression(asset,unreal.MaterialExpressionSkyAtmosphereLightDirection),
+              "View":expression(asset,unreal.MaterialExpressionCameraVectorWS),
               "UV":uv,"Age":(color,"B"),"EyeDepth":eye_depth},OUTPUT.CMOT_FLOAT1)
     assign(opacity,PROP.MP_OPACITY)
-    light = unreal.MaterialExpressionSkyAtmosphereLightIlluminanceOnGround
-    assign(shader(asset,"return (Sun+Moon)*float3(.117,.134,.153);",
-                  {"Sun":expression(asset,light),"Moon":expression(asset,light,light_index=1)},OUTPUT.CMOT_FLOAT3),
-           PROP.MP_EMISSIVE_COLOR)
     return save(asset)
 
 
@@ -2220,7 +2439,10 @@ def distant_sky(source):
     time = expression(asset, unreal.MaterialExpressionTime)
     weights = expression(asset, unreal.MaterialExpressionVectorParameter, parameter_name="TimeOfDayWeights",
                          default_value=unreal.LinearColor(0, 1, 0, 0))
-    inputs = {"EyeVector": direction, "Air": atmosphere, "Weights": weights, "T": time}
+    # View luminance contains scattered light only. The engine disk samples
+    # atmospheric transmittance and is excluded from reflection captures.
+    inputs = {"EyeVector": direction, "Air": atmosphere, "Weights": weights, "T": time,
+              "TwilightBank":(weights,"A"), "Disc":expression(asset,unreal.MaterialExpressionSkyAtmosphereLightDiskLuminance)}
     gain = import_texture(source/"skies","T_DaylightGain","linear")
     inputs["DayGain"] = expression(asset,unreal.MaterialExpressionTextureObject,texture=gain,
                                    sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
@@ -2264,6 +2486,13 @@ def distant_sky(source):
         float3 panorama = (day*mix.r + evening*mix.g + storm*mix.b)*exp2(dot(mix,log2(float3(6180,2100,340))));
         float nearHorizon = smoothstep(-.029,.038,gaze.z);
         float3 background=lerp(Air,panorama,nearHorizon*dot(Weights,float3(.96,.91,.99)));
+        // Retain the unlit sky below the cloud deck when the sun has set.
+        background=lerp(background,storm*12.+Air*.055,TwilightBank*nearHorizon);
+        float clear=1.-smoothstep(.10,.43,mix.b);
+        // Limit the camera's response to the small solar core, preserving
+        // spectral balance and keeping bloom within the HDR scene range.
+        float peak=max(Disc.r,max(Disc.g,Disc.b));
+        background+=Disc*(clear*clear/(1.+peak/1800000.));
         if (gaze.z<=.025 || Jet.z<1) return background;
         float distance=(Jet.z-Eye.z*.01)/gaze.z;
         if (distance<=0) return background;
@@ -2853,6 +3082,8 @@ def create_materials(source):
         "water": ("M_CoralWater", lambda _: water(source)),
         "breaker_lip": ("M_BreakerLip", lambda name: breaker_lip(name,source)),
         "spindrift": ("M_StormSpindrift", lambda _: storm_spindrift(source)),
+        "airborne": ("M_CoastalAir", lambda _: airborne()),
+        "pane": ("M_CoastalPane", lambda _: coastal_pane()),
         "leaves": ("M_PalmFronds", lambda _: foliage()),
         "canopy": ("M_CoastalCanopy", lambda _: coastal_canopy()),
         "cloud": ("M_CoralCloudVolume", lambda _: tropical_clouds()),

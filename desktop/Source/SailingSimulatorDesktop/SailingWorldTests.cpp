@@ -163,8 +163,10 @@ bool FSailingWorldTest::RunTest(const FString&)
     TestEqual(TEXT("Low skips Nanite displacement"),ReadCVar(TEXT("r.Nanite.Tessellation")),0);
     Player->SetWorldChoice(EWorldSetting::Graphics,3);
     TestEqual(TEXT("High enables volumetric fog"),ReadCVar(TEXT("r.VolumetricFog")),1);
-    TestEqual(TEXT("High enables sun shafts"),ReadCVar(TEXT("r.LightShaftQuality")),1);
+    TestEqual(TEXT("High retains light shaft support"),ReadCVar(TEXT("r.LightShaftQuality")),1);
+    TestEqual(TEXT("High resolves the first reflected pane"),ReadCVar(TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Allow")),1);
     TestEqual(TEXT("High uses Lumen GI"),ReadCVar(TEXT("r.Lumen.DiffuseIndirect.Allow")),1);
+    TestEqual(TEXT("High reconstructs fine vegetation with TSR"),ReadCVar(TEXT("r.AntiAliasingMethod")),int32(AAM_TSR));
     TestEqual(TEXT("High enables Nanite displacement"),ReadCVar(TEXT("r.Nanite.Tessellation")),1);
     TestEqual(TEXT("High uses screen-space water reflections"),ReadCVar(TEXT("r.Water.SingleLayer.Reflection")),3);
     TestEqual(TEXT("High uses higher quality screen-space rays"),ReadCVar(TEXT("r.SSR.Quality")),3);
@@ -178,6 +180,9 @@ bool FSailingWorldTest::RunTest(const FString&)
     TestEqual(TEXT("Ultra takes six samples per sun shadow ray"),ReadCVar(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional")),6);
     TestEqual(TEXT("Switching to Ultra keeps spatial reconstruction free of overshoot"),ReadCVar(TEXT("r.Upscale.Quality")),1);
     TestEqual(TEXT("Ultra uses Lumen reflections for water"),ReadCVar(TEXT("r.Water.SingleLayer.Reflection")),1);
+    TestEqual(TEXT("Ultra resolves lit translucency shadows"),ReadCVar(TEXT("r.Shadow.Virtual.TranslucentQuality")),1);
+    TestEqual(TEXT("Ultra samples reflections across the full water grid"),ReadCVar(TEXT("r.Water.SingleLayer.Reflection.DownsampleFactor")),1);
+    TestEqual(TEXT("Ultra retains depth detail in the shadowed fog"),ReadCVar(TEXT("r.VolumetricFog.GridSizeZ")),128);
     TestEqual(TEXT("Ultra reconstructs rough water reflections"),ReadCVar(TEXT("r.Water.SingleLayer.Reflection.ScreenSpaceReconstruction")),1);
     TestEqual(TEXT("Ultra leaves time for compositing a 60 Hz frame"),
         CVars.FindConsoleVariable(TEXT("r.DynamicRes.FrameTimeBudget"))->GetFloat(),12.f);
@@ -198,6 +203,10 @@ bool FSailingWorldTest::RunTest(const FString&)
             TestEqual(TEXT("Shading changes preserve the selected output"), Player->WorldResolution(), SelectedOutput);
             TestEqual(TEXT("Shading leaves the frame limit alone"),ReadCVar(TEXT("t.MaxFPS")),NativeFrameLimit);
             TestEqual(TEXT("Metal queue pacing follows the selected profile"),ReadCVar(TEXT("r.GTSyncType")),Mode==2 ? 1 : NativeSync);
+            TestEqual(TEXT("Metal reserves virtual shadows for detailed modes"),ReadCVar(TEXT("r.Shadow.Virtual.Enable")),Mode==2 ? 0 : 1);
+            TestEqual(TEXT("Glass reflections follow the active profile"),
+                ReadCVar(TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Allow")),Mode==2 ? 0 : 1);
+            TestEqual(TEXT("Shore shadows preserve the opaque depth buffer"),ReadCVar(TEXT("r.Water.SingleLayer.DepthPrepass")),0);
             TestEqual(TEXT("Temporal reconstruction follows the selected frame budget"),ReadCVar(TEXT("r.AntiAliasingMethod")),
                 Mode==2 ? int32(AAM_TemporalAA) : int32(AAM_TSR));
             TestEqual(TEXT("Native and 30 Hz restore full reflection sampling"),ReadCVar(TEXT("r.Lumen.Reflections.DownsampleFactor")),Mode==2 ? 2 : 1);
@@ -292,12 +301,18 @@ bool FSailingWeatherColorTest::RunTest(const FString&)
     const float SunEV = S.AutoExposureBias;
     const double SunChroma = Chroma();
     TestTrue(TEXT("Daylight brings out colour in diffuse surfaces"),SunChroma>1.);
+    TestTrue(TEXT("Coral Pass meters HDR with a trimmed histogram"), S.bOverride_AutoExposureMethod &&
+        S.AutoExposureMethod==AEM_Histogram && S.AutoExposureMinBrightness<0 && S.AutoExposureMaxBrightness>=15.f &&
+        S.AutoExposureLowPercent<S.AutoExposureHighPercent && S.AutoExposureHighPercent<100.f);
+    TestTrue(TEXT("The lens retains fine detail and limits highlight bloom"), S.SceneFringeIntensity==0.f &&
+        S.MotionBlurAmount==0.f && S.BloomThreshold>1.f && S.BloomIntensity<.2f && S.VignetteIntensity<.1f);
     Weather->SelectWeather(4);
     Weather->Tick(.1f);
     const float ChangingEV = S.AutoExposureBias;
     Weather->Tick(16.f);
     TestTrue(TEXT("A downpour darkens progressively"),SunEV>ChangingEV && ChangingEV>S.AutoExposureBias);
     TestTrue(TEXT("Downpour midtones keep their colour"),Chroma()>=SunChroma);
+    TestTrue(TEXT("Rain does not oversaturate green foliage"),Chroma()<1.10 && S.ColorSaturationShadows.W<=1.);
     TestTrue(TEXT("White specular reflections inherit the illuminant"),S.ColorGainHighlights.X==S.ColorGainHighlights.Y &&
         S.ColorGainHighlights.Y==S.ColorGainHighlights.Z);
     TestTrue(TEXT("Silhouettes use one exposure across the frame"),S.LocalExposureHighlightContrastScale==1.f &&

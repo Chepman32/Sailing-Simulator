@@ -778,7 +778,8 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
     double BowRiseMoment = 0., BeamRiseMoment = 0., BowAccelerationMoment = 0.;
     const double HeadSea = FMath::SmoothStep(3.,8.,FMath::Abs(FVector::DotProduct(State.VelocityMps,Forward)))
         * FMath::SmoothStep(1.6,3.8,SeaScale);
-    double BowEntrySq = 0.;
+    double BowEntrySq = 0., EntryLiftN = 0.;
+    FVector EntryTorqueNm = FVector::ZeroVector;
     for (const double X : StationsX)
     {
         for (const double Y : StationsY)
@@ -797,13 +798,19 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
                 Sea.HeightM += Trail.HeightM;
             }
             if (Traffic) Sea.HeightM += Traffic->At(XY,TimeS).HeightM;
-            const double Wet = FMath::SmoothStep(0.,StaticDraftM*.55,Sea.HeightM-Station.Z);
+            const double Depth = Sea.HeightM-Station.Z;
+            const double Wet = FMath::SmoothStep(0.,StaticDraftM*.55,Depth);
             WetStations += Wet;
+            const double Entry = FMath::Clamp(Sea.SwellRiseMps-VelocityAt(Station).Z,0.,6.);
             if (X == StationsX[UE_ARRAY_COUNT(StationsX)-1])
-            {
-                const double Entry = FMath::Clamp(Sea.SwellRiseMps-VelocityAt(Station).Z,0.,6.);
                 BowEntrySq += Wet*Entry*Entry;
-            }
+            // Resolve a one-sided impact where it happens. Fade dynamic pressure
+            // out at the loaded draft, where the heave damper takes over.
+            const double Immersing = Wet*(1.-FMath::SmoothStep(.35*StaticDraftM,StaticDraftM,Depth));
+            const double Pressure = .5*WaterDensity*FMath::Square(FMath::Max(0.,Entry-.8));
+            const double Lift = Immersing*FMath::Min(Pressure*WaterplanePerStationM2,.30*MassKg*Gravity/StationCount);
+            EntryLiftN += Lift;
+            EntryTorqueNm += FVector::CrossProduct(Station-State.CenterOfMassM,FVector(0.,0.,Lift));
             Waterline += Sea.HeightM;
             WaveAcceleration += Sea.SwellAccelerationMps2;
             // Only the sustained rise of the supporting plane entrains both hulls.
@@ -823,16 +830,24 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
     // kick the entire rigid body. The loaded draft still puts the model at its authored waterline.
     const double AbovePlane = State.OriginM.Z-Waterline/StationCount;
     // Keep the loaded hull coupled through the crest of a fast head sea.
-    // Once it has cleared its own draft the pressure falls away into free flight.
     const double WaveCoupling = (1.-FMath::SmoothStep(StaticDraftM*.48,StaticDraftM*1.9,AbovePlane))
         * FMath::SmoothStep(1.6,3.8,SeaScale);
-    const double Contact = FMath::Max(WaveCoupling,FMath::Min(1.,WetStations*.5));
+    // The fitted plane can stay close after the last pontoon leaves the water.
+    // Fade its heave and righting loads with actual contact, not the air gap.
+    const double SwellContact = FMath::Min(WaveCoupling,WetStations);
+    const double Contact = FMath::Max(SwellContact,FMath::Min(1.,WetStations*.5));
     const double HeaveFrequency = 3.4 + (1.8+2.0*HeadSea)*WaveCoupling; // rad/s, including the water accelerated with the hulls
     // Long-wave pressure starts slowing the ascent before the crest passes underneath.
     const double Heave = FMath::Clamp(WaveAcceleration/StationCount,-Gravity*(1.+1.25*WaveCoupling),Gravity*(1.+.75*WaveCoupling))
         + HeaveFrequency*HeaveFrequency*(Waterline/StationCount-State.OriginM.Z)
         + 1.85*HeaveFrequency*(Rise/StationCount-State.VelocityMps.Z);
-    Loads.ForceN.Z += Contact * MassKg * FMath::Clamp(Gravity+Heave,-(.30+1.45*WaveCoupling)*Gravity,(2.15+1.1*WaveCoupling)*Gravity);
+    // A calm surface cannot pull a departing hull down. In a steep sea the
+    // added water mass follows the accelerating wave plane through the crest.
+    const double ReactionN = Contact*MassKg*FMath::Max(-1.75*WaveCoupling*Gravity,Gravity+Heave)+EntryLiftN;
+    const double LimitN = (2.15+1.1*WaveCoupling)*MassKg*Gravity;
+    const double ImpactScale = ReactionN>LimitN ? LimitN/ReactionN : 1.;
+    Loads.ForceN.Z += ReactionN*ImpactScale;
+    Loads.TorqueNm += EntryTorqueNm*ImpactScale;
     const FVector CenterOfEffort = Point({ 0.25, 0.0, 4.4 });
     if (Helm.Mooring.Active())
     {
@@ -917,7 +932,7 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
     // Limit the slope the yacht takes up smoothly while leaving the swell's full height.
     // At speed the head sea arrives several times faster than its earth-fixed period.
     // Let the bows follow more of the fore-and-aft rise without increasing beam roll.
-    const double MaxRideSlope = .49+.18*HeadSea*FMath::Abs(FVector::DotProduct(Slope.GetSafeNormal(),Forward));
+    const double MaxRideSlope = .43+.15*HeadSea*FMath::Abs(FVector::DotProduct(Slope.GetSafeNormal(),Forward));
     const double Response = FMath::InvSqrt(1.+Slope.SizeSquared()/(MaxRideSlope*MaxRideSlope));
     const FVector WaterNormal = FVector::UpVector - Slope*Response;
     const FVector TargetUp = WaterNormal.GetSafeNormal();
@@ -945,7 +960,11 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
     const double PitchInertia = MassKg*11.;
     const double PitchMoment = RightingMoment(Right,8.+9.*HeadSea,320000.+100000.*HeadSea)
         + HeadSea*PitchInertia*FMath::Clamp(PitchAccel,-1.8,1.8);
-    Loads.TorqueNm += Contact * (Forward*RightingMoment(Forward,4.1,155000.) + Right*PitchMoment);
+    // Quadratic roll resistance of the two separated immersed hulls.
+    const double RollRate = FVector::DotProduct(State.AngularVelocityRad,Forward);
+    const double RollDrag = .5*WaterDensity*WaterplanePerStationM2*StationCount*
+        FMath::Pow(FMath::Abs(StationsY[0]),3.)*RollRate*FMath::Abs(RollRate);
+    Loads.TorqueNm += Contact * (Forward*(RightingMoment(Forward,4.1,155000.)-RollDrag) + Right*PitchMoment);
     Loads.TorqueNm.Z -= HullWet*5600.*State.AngularVelocityRad.Z;
     if (!Helm.bHoveTo && !Helm.Mooring.Active())
     {

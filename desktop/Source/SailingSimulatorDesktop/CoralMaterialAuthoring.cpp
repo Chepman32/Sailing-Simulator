@@ -107,4 +107,13 @@ void UCoralMaterialAuthoring::SetDisplacementHeight(UMaterial* Material, UMateri
     Pin->Connect(0, Height);
     Pin->SetMask(1, 1, 0, 0, 0);
 }
+
+void UCoralMaterialAuthoring::SetPixelDepthOffset(UMaterial* Material, UMaterialExpression* Offset)
+{
+    if (!Material || !Offset) return;
+    // MP_PixelDepthOffset is hidden in the editor's Python enum.
+    FExpressionInput* Pin=Material->GetExpressionInputForProperty(MP_PixelDepthOffset);
+    Pin->Connect(0,Offset);
+    Pin->SetMask(1,1,0,0,0);
+}
 #endif

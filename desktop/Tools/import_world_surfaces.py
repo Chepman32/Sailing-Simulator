@@ -220,7 +220,34 @@ def apply_materials():
     unreal.log(f"World surface layers applied to {touched} materials")
 
 
+def verify_coastal_lighting():
+    """Check the lighting inputs that are independent of the generic finish table."""
+    model = unreal.MaterialShadingModel
+    props = unreal.MaterialProperty
+    for name, shading in (("CoastalAir", model.MSM_DEFAULT_LIT), ("StormSpindrift", model.MSM_DEFAULT_LIT),
+                          ("CoastalPane", model.MSM_THIN_TRANSLUCENT)):
+        surface = ASSETS.load_asset("/Game/Coastal/Materials/M_" + name)
+        if (not surface or surface.get_editor_property("shading_model") != shading
+                or surface.get_editor_property("blend_mode") != unreal.BlendMode.BLEND_TRANSLUCENT
+                or surface.get_editor_property("translucency_lighting_mode") !=
+                   unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING
+                or not EDIT.get_material_property_input_node(surface, props.MP_OPACITY)
+                or EDIT.get_material_property_input_node(surface, props.MP_EMISSIVE_COLOR)):
+            raise RuntimeError(f"Missing lit transparency or unexpected self-illumination on {name}")
+    for name, source in (("CoconutPalm_0","palm_tree_bark"), ("CoastalPane","SurfaceImperfections003"),
+                         ("CoastalGround","grass_ground")):
+        asset = ASSETS.load_asset("/Game/Coastal/Materials/M_" + name)
+        if not asset or not uses_source(asset,source):
+            raise RuntimeError(f"Missing {source} maps on {name}")
+    grid = ASSETS.load_asset("/Game/Coastal/Textures/T_GroveFloor")
+    ground = ASSETS.load_asset("/Game/Coastal/Materials/M_CoastalGround")
+    if not grid or grid.get_editor_property("srgb") or grid.get_path_name() not in bound_textures(ground):
+        raise RuntimeError("Coastal ground must use the linear tree influence grid")
+    unreal.log("Verified particle lighting, glass transmission, bark and ground layers")
+
+
 def verify():
+    verify_coastal_lighting()
     compression = unreal.TextureCompressionSettings
     by_role = {"normal":compression.TC_NORMALMAP, "surface":compression.TC_MASKS,
                "color":compression.TC_DEFAULT, "height":compression.TC_GRAYSCALE}
@@ -284,11 +311,14 @@ def verify():
                      for t in (EDIT.get_material_instance_texture_parameter_value(instance,p)
                                for p in EDIT.get_texture_parameter_names(instance))):
             raise RuntimeError(f"Missing surface on {path}")
+    from build_mega_island import people_surface_path
     for path in ASSETS.list_assets("/Game/MegaIsland/People"):
         if str(ASSETS.find_asset_data(path).asset_class_path.asset_name)=="SkeletalMesh":
-            for slot in ASSETS.load_asset(path).get_editor_property("materials"):
-                if not slot.material_interface or slot.material_interface.get_name().lower() != "m_"+str(slot.material_slot_name).lower():
-                    raise RuntimeError(f"Unbound {slot.material_slot_name} on {path}")
+            mesh=ASSETS.load_asset(path)
+            for slot in mesh.get_editor_property("materials"):
+                expected=people_surface_path(mesh,slot)
+                if not slot.material_interface or slot.material_interface.get_path_name().split(".")[0]!=expected:
+                    raise RuntimeError(f"Unbound {slot.material_slot_name} on {path}, expected {expected}")
     for path in ASSETS.list_assets("/Game/MegaIsland/Terrain"):
         mesh = ASSETS.load_asset(path)
         if isinstance(mesh,unreal.StaticMesh) and mesh.get_material(0) != ASSETS.load_asset("/Game/MegaIsland/Materials/M_Ground"):
@@ -302,6 +332,8 @@ if __name__ == "__main__":
         import_maps()
     if task in ("all","materials"):
         apply_materials()
-    if task in ("all","materials","verify"):
+    if task == "people":
+        city_people()
+    if task in ("all","materials","people","verify"):
         verify()
     unreal.log("World surface task complete: "+task)
