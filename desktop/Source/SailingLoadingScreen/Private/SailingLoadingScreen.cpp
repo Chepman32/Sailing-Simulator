@@ -99,15 +99,15 @@ public:
 
     void Construct(const FArguments&)
     {
-        constexpr float CardWidth = 420.f;
-        constexpr float CardPadding = 28.f;
+        constexpr float CardWidth = 840.f;
+        constexpr float CardPadding = 56.f;
         // MoviePlayer and the game viewport overlap during the handoff. Keep one brush alive for both.
         static TWeakPtr<FSlateDynamicImageBrush> SharedMark;
         Mark = SharedMark.Pin();
         if (!Mark)
         {
             const FString Path = FPaths::ProjectContentDir() / TEXT("Slate/Startup/LoadingMark.png");
-            Mark = MakeShared<FSlateDynamicImageBrush>(FName(*Path), FVector2f(64, 64));
+            Mark = MakeShared<FSlateDynamicImageBrush>(FName(*Path), FVector2f(128, 128));
             SharedMark = Mark;
         }
 #if PLATFORM_MAC
@@ -133,7 +133,7 @@ public:
                         .Padding(CardPadding)
                         [
                             SNew(SVerticalBox)
-                            + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 16)
+                            + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 32)
                             [
                                 SNew(SImage)
                                 .Image(Mark.Get())
@@ -141,14 +141,14 @@ public:
                                 .RenderTransformPivot(FVector2D(0.5, 0.5))
                                 .ForceVolatile(bAnimateMark)
                             ]
-                            + SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
+                            + SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 16)
                             [
-                                SNew(SSailingLoadingLabel, FString(TEXT("SAILING SIMULATOR PRO")), 10.f,
+                                SNew(SSailingLoadingLabel, FString(TEXT("SAILING SIMULATOR PRO")), 20.f,
                                     CardWidth - 2.f * CardPadding, FColor(101, 226, 214), false)
                             ]
                             + SVerticalBox::Slot().AutoHeight()
                             [
-                                SNew(SSailingLoadingLabel, Sailing::Localization::String(TEXT("Loading")), 29.f,
+                                SNew(SSailingLoadingLabel, Sailing::Localization::String(TEXT("Loading")), 58.f,
                                     CardWidth - 2.f * CardPadding, FColor(239, 253, 255), Sailing::Localization::IsRightToLeft())
                             ]
                         ]
@@ -168,8 +168,8 @@ private:
     }
 
     FSlateColorBrush Background{FLinearColor::FromSRGBColor(FColor(6, 25, 35))};
-    FSlateRoundedBoxBrush Card{FLinearColor::FromSRGBColor(FColor(9, 35, 47)), 22.f,
-        FLinearColor::FromSRGBColor(FColor(151, 231, 238, 64)), 1.f};
+    FSlateRoundedBoxBrush Card{FLinearColor::FromSRGBColor(FColor(9, 35, 47)), 44.f,
+        FLinearColor::FromSRGBColor(FColor(151, 231, 238, 64)), 2.f};
     TSharedPtr<FSlateDynamicImageBrush> Mark;
     bool bAnimateMark = true;
 };
@@ -220,7 +220,18 @@ bool Sailing::CanShowLoadingScreen()
 
 TSharedRef<SWidget> Sailing::MakeLoadingScreen()
 {
-    return SNew(SSailingLoadingScreen).Visibility(EVisibility::HitTestInvisible);
+    // MoviePlayer can inherit a different Retina scale from the first window and viewport.
+    // Normalize before the inner ScaleToFit pass, including its first frame.
+    return SNew(SScaleBox)
+        .Visibility(EVisibility::HitTestInvisible)
+        .Stretch(EStretch::UserSpecified)
+        .UserSpecifiedScale(1.f)
+        .IgnoreInheritedScale(true)
+        .HAlign(HAlign_Fill)
+        .VAlign(VAlign_Fill)
+        [
+            SNew(SSailingLoadingScreen).Visibility(EVisibility::HitTestInvisible)
+        ];
 }
 
 IMPLEMENT_MODULE(FSailingLoadingScreenModule, SailingLoadingScreen)
