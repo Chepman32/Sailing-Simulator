@@ -30,6 +30,8 @@ bool FSailingHullContacts::RunTest(const FString&)
     TestTrue(TEXT("The loaded COM is 30 cm below the waterline"),Centre.Equals(FVector(0,0,-30),1.));
     auto* Skin=Body->BodyInstance.GetSimplePhysicalMaterial();
     TestTrue(TEXT("Gelcoat on simple contacts"),Skin && Skin->SurfaceType==SurfaceType11);
+    TestTrue(TEXT("The hull limits rebound against harder materials"),Skin &&
+        Skin->bOverrideRestitutionCombineMode && Skin->RestitutionCombineMode==EFrictionCombineMode::Min);
     const auto Hit=[&](FVector From,FVector To)
     {
         FHitResult Result;
@@ -53,7 +55,7 @@ bool FSailingSurfaceBindings::RunTest(const FString&)
         TEXT("MegaIsland/Materials/M_Marble"), TEXT("MegaIsland/Materials/M_Rail"),
         TEXT("MegaIsland/Materials/M_Concrete"), TEXT("Coastal/Materials/M_TidalRock"),
         TEXT("MegaIsland/Materials/M_Ground"), TEXT("Coastal/Materials/M_CoralWater"),
-        TEXT("Coastal/Materials/M_SaltwaterGelcoat")
+        TEXT("Coastal/Materials/M_SaltwaterGelcoat"), TEXT("Coastal/Materials/M_VolcanicRock")
     };
     for (int32 I=0; I<UE_ARRAY_COUNT(Finishes); ++I)
     {
@@ -62,6 +64,11 @@ bool FSailingSurfaceBindings::RunTest(const FString&)
         if (!TestNotNull(Finishes[I],P)) continue;
         TestTrue(Finishes[I],int32(P->SurfaceType)==I+1 && P->Density>0.f && P->Friction>=0.f &&
             P->StaticFriction>=P->Friction && P->Restitution>=0.f && P->Restitution<.2f);
+        if (P->SurfaceType==SurfaceType8 || P->SurfaceType==SurfaceType10)
+            TestTrue(TEXT("Wet surfaces limit grip"),P->bOverrideFrictionCombineMode &&
+                P->FrictionCombineMode==EFrictionCombineMode::Min);
+        if (P->SurfaceType==SurfaceType10)
+            TestEqual(TEXT("The density matches the buoyancy model in g/cm3"),P->Density,1.025f,.0001f);
     }
     return true;
 }
@@ -78,7 +85,7 @@ bool FSailingUnderstory::RunTest(const FString&)
     const FVector Eye(34850.,10950.,560.);
     const auto Fill=[&](FVector Camera)
     {
-        for (int32 Step=0;Step<49;++Step) Cover->Advance(Camera,3,false);
+        for (int32 Step=0;Step<81;++Step) Cover->Advance(Camera,3,false);
     };
     Cover->Advance(Eye,0,false);
     Fill(Eye);
@@ -94,7 +101,8 @@ bool FSailingUnderstory::RunTest(const FString&)
         if (TestTrue(TEXT("Long Cay has this layer"),Layer->GetInstanceTransform(0,Root,true))) First.Add(Layer,Root);
     }
     Fill(Eye+FVector(1350.,900.,0.));
-    Fill(Eye+FVector(7600.,0.,0.));
+    // Evict even the far side of the retained ring before testing regeneration.
+    Fill(Eye+FVector(9000.,0.,0.));
     Fill(Eye);
     for (const auto& Pair : First)
     {

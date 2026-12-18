@@ -310,9 +310,9 @@ void USailingViewportClient::FinalizeViews(FSceneViewFamily* Family, const TMap<
             Player->UpdatePointerMode();
         }
     }
-    if (bArmBackgroundIdle && GetWindow().IsValid() && GetWindow()->IsVisible() && FApp::HasFocus())
+    if (bArmBackgroundIdle && !IsStartupLoading() && GetWindow().IsValid() && GetWindow()->IsVisible())
     {
-        // Before Cocoa activates the first window, idling can stall startup.
+        // Unreal's idle mode skips world and viewport ticks. Keep both running until the loading overlay is gone.
         if (auto* Idle=IConsoleManager::Get().FindConsoleVariable(TEXT("t.IdleWhenNotForeground")))
             Idle->Set(1,ECVF_SetByGameSetting);
         bArmBackgroundIdle=false;
@@ -369,7 +369,7 @@ void USailingViewportClient::FinalizeViews(FSceneViewFamily* Family, const TMap<
     // Bound the reconstruction output separately from the primary shading size.
     static const auto* Budget=IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.DynamicRes.FrameTimeBudget"));
     const double TargetMs=Budget ? FMath::Max(8.f,Budget->GetValueOnGameThread()) : 33.33;
-    const double ReferencePixels=TargetMs<15. ? 1088.*680. : 1280.*800.;
+    const double ReferencePixels=bUltra || TargetMs<15. ? 1088.*680. : 1280.*800.;
     const double Pixels = double(Size.X) * Size.Y;
     if (Pixels <= ReferencePixels) return;
 

@@ -497,19 +497,54 @@ bool FSailingForcesTest::RunTest(const FString& Parameters)
     Helm.bEngineOn = true;
     Helm.Throttle = 1.;
     Hull.VelocityMps = FVector(3.,1.,0.);
+    Hull.OriginM.Z=Hull.CenterOfMassM.Z=4.;
+    const auto InFlight=Sailing::CalculateLoads(Hull,Helm,0.,0.);
+    Helm.Throttle=0.;
+    Helm.Rudder=1.;
+    const auto FreeFlight=Sailing::CalculateLoads(Hull,Helm,0.,0.);
+    TestTrue(TEXT("A dry propeller cannot accelerate the hull or cancel leeway"),
+        InFlight.ForceN.Equals(FreeFlight.ForceN,.001));
+    TestTrue(TEXT("A dry rudder cannot steer in flight"),InFlight.TorqueNm.Equals(FreeFlight.TorqueNm,.001));
+    Helm.Throttle=1.;
+    // At rest in flat water a lifted stern loses both prop wash and steering
+    // assistance, even though the forward stations still support the hull.
+    const auto Moving=Hull;
+    Hull.Rotation=FRotator(-18.,0.,0.).Quaternion();
+    Hull.OriginM.Z=0.;
+    Hull.CenterOfMassM=Hull.OriginM+Hull.Rotation.RotateVector({0,0,-.30});
+    Hull.VelocityMps=FVector::ZeroVector;
+    const auto SternClear=Sailing::CalculateLoads(Hull,Helm,0.,0.);
+    TestTrue(TEXT("The bow supports the boat with the screws out of water"),SternClear.ForceN.Z>0.);
+    TestEqual(TEXT("No powered turn with the stern clear"),SternClear.TorqueNm.Z,0.,.01);
+    TestEqual(TEXT("No bollard pull with the stern clear"),SternClear.ForceN.X,0.,.01);
+    Hull=Moving;
     for (int32 I=0; I<24; ++I)
     {
         Helm.Rudder = (I%2) ? 1. : -1.;
+        // Keep both screws immersed when testing powered helm authority.
+        // A hull pinned to z=0 can be several metres above a hurricane trough.
+        const auto PortSea=Sailing::SampleSea({6.,2.1},I*.65,0.,Sailing::HurricaneSeaScale);
+        const auto StarboardSea=Sailing::SampleSea({6.,5.9},I*.65,0.,Sailing::HurricaneSeaScale);
+        Hull.OriginM.Z=FMath::Min(PortSea.HeightM,StarboardSea.HeightM);
+        Hull.CenterOfMassM.Z=Hull.OriginM.Z-.30;
         const auto Turn = Sailing::CalculateLoads(Hull,Helm,I*.65,Sailing::HurricaneSeaScale);
         TestTrue(TEXT("A commanded turn keeps its sign through a hurricane crest and trough"),
             Turn.TorqueNm.Z*Helm.Rudder > 20000.);
         TestTrue(TEXT("Ahead throttle accelerates through the same seas"),Turn.ForceN.X>0.);
     }
     Helm.Rudder=0.;
+    Hull.OriginM.Z=0.;
+    Hull.CenterOfMassM.Z=-.30;
     // Settle the actual longitudinal force balance in still water.
     Helm.bEngineOn = true;
     Helm.Throttle = 1.;
     Hull.VelocityMps = FVector::ZeroVector;
+    TestEqual(TEXT("From rest, full power is bounded by static thrust"),
+        Sailing::CalculateLoads(Hull,Helm,0.,0.).ForceN.X,5000.,.01);
+    Helm.Throttle=.25;
+    TestEqual(TEXT("Quarter throttle delivers a quarter of bollard pull"),
+        Sailing::CalculateLoads(Hull,Helm,0.,0.).ForceN.X,1250.,.01);
+    Helm.Throttle=1.;
     for (int Step=0; Step<120*60; ++Step)
         Hull.VelocityMps.X += Sailing::CalculateLoads(Hull,Helm,0.,0.).ForceN.X/(Sailing::MassKg*60);
     AddInfo(FString::Printf(TEXT("Full ahead in still water: %.2f kn"), Hull.VelocityMps.X*Sailing::KnotsPerMps));

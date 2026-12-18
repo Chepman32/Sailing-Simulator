@@ -779,6 +779,7 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
     const double HeadSea = FMath::SmoothStep(3.,8.,FMath::Abs(FVector::DotProduct(State.VelocityMps,Forward)))
         * FMath::SmoothStep(1.6,3.8,SeaScale);
     double BowEntrySq = 0., EntryLiftN = 0.;
+    double PropWet = 0., PropBalance = 0.;
     FVector EntryTorqueNm = FVector::ZeroVector;
     for (const double X : StationsX)
     {
@@ -801,6 +802,15 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
             const double Depth = Sea.HeightM-Station.Z;
             const double Wet = FMath::SmoothStep(0.,StaticDraftM*.55,Depth);
             WetStations += Wet;
+            if (X==StationsX[0])
+            {
+                // Reuse the two aft samples. Each screw loses bite separately
+                // as the disc breaks the surface in pitch or roll.
+                const double ShaftDepth=Depth-(StaticDraftM-.55)*State.Rotation.GetUpVector().Z;
+                const double Share=.5*FMath::SmoothStep(-.14,.25,ShaftDepth);
+                PropWet+=Share;
+                PropBalance+=Share*Y;
+            }
             const double Entry = FMath::Clamp(Sea.SwellRiseMps-VelocityAt(Station).Z,0.,6.);
             if (X == StationsX[UE_ARRAY_COUNT(StationsX)-1])
                 BowEntrySq += Wet*Entry*Entry;
@@ -910,13 +920,14 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
     // against a filled sail. Thrust falls to the cruising value as inflow builds.
     const double AsternThrust = FMath::Lerp(4750., 2900., FMath::SmoothStep(0., 3., -U));
     const double Thrust = Helm.bEngineOn ? (Throttle >= 0.0 ? 5000.0 : AsternThrust) * Throttle : 0.0;
-    Apply(HullWet * Forward * Thrust, Point({ -3.8, 0.0, -0.55 }));
+    if (PropWet>0.)
+        Apply(PropWet * Forward * Thrust, Point({ -3.8, PropBalance/PropWet, -0.55 }));
 
     const FVector Rudder = Point({ -4.7, 0.0, -0.62 });
     const FSeaSample RudderSea = SampleSea({ Rudder.X, Rudder.Y }, TimeS, Immersion(Rudder), SeaScale, bCoralPass);
     const double RudderWet = FMath::SmoothStep(-0.08, 0.35, RudderSea.HeightM - Rudder.Z);
     const FVector SternFlow = VelocityAt(Rudder) - RudderSea.VelocityMps;
-    const double PropWash = 0.35 * FMath::Sqrt(2.0 * FMath::Max(0.0, Thrust) / (WaterDensity * 0.42));
+    const double PropWash = 0.35 * FMath::Sqrt(2.0 * PropWet * FMath::Max(0.0, Thrust) / (WaterDensity * 0.42));
     const double RawAxial = FVector::DotProduct(SternFlow, Forward) + PropWash;
     const double AxialSpeed = FMath::Abs(RawAxial);
     const double EffectiveAxial = FMath::Sign(RawAxial) * (FMath::Min(AxialSpeed, 3.8) + 0.25 * FMath::Max(0.0, AxialSpeed - 3.8));
@@ -961,7 +972,7 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
     const double PitchMoment = RightingMoment(Right,8.+9.*HeadSea,320000.+100000.*HeadSea)
         + HeadSea*PitchInertia*FMath::Clamp(PitchAccel,-1.8,1.8);
     // Quadratic roll resistance of the two separated immersed hulls.
-    const double RollRate = FVector::DotProduct(State.AngularVelocityRad,Forward);
+    const double RollRate = FMath::Clamp(FVector::DotProduct(State.AngularVelocityRad-WaterSpin,Forward),-2.,2.);
     const double RollDrag = .5*WaterDensity*WaterplanePerStationM2*StationCount*
         FMath::Pow(FMath::Abs(StationsY[0]),3.)*RollRate*FMath::Abs(RollRate);
     Loads.TorqueNm += Contact * (Forward*(RightingMoment(Forward,4.1,155000.)-RollDrag) + Right*PitchMoment);
@@ -982,12 +993,13 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
         const double Direction = bPowered ? FMath::Sign(Drive) : (GroundSurge < 0. ? -1. : 1.);
         const double Steer = FMath::Clamp(Helm.Rudder, -1., 1.);
         const double Way = FMath::SmoothStep(.05, 1.1, Speed);
-        const double Authority = FMath::Max(Way, FMath::SmoothStep(0., .08, FMath::Abs(Drive)));
+        const double Authority = FMath::Max(Way*HullWet, PropWet*FMath::SmoothStep(0., .08, FMath::Abs(Drive)));
         const double SailAuthority = HullWet * FMath::SmoothStep(.025, .52, Speed);
         const double SlowTurn = bPowered ? 1. : FMath::Lerp(.48, 1., FMath::SmoothStep(0., 1.4, Speed));
         const double Command = Direction * Steer * SlowTurn * FMath::Lerp(.54, .39, FMath::SmoothStep(2., 9., Speed));
         const double YawTorque = FMath::Clamp((Command-State.AngularVelocityRad.Z)*320000., -148000., 148000.);
-        const double SteeringAuthority = bPowered ? Authority : FMath::Max(SailAuthority, HullWet * Authority);
+        const double SteeringAuthority = bPowered ? Authority*FMath::Max(PropWet,RudderWet)
+            : FMath::Max(SailAuthority,Authority)*RudderWet;
         Loads.TorqueNm.Z = FMath::Lerp(Loads.TorqueNm.Z, YawTorque, SteeringAuthority);
         if (Authority > 0.)
         {
@@ -995,12 +1007,17 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
             const double Grip = MassKg * FMath::Clamp(-1.55*SwaySpeed, -3.2, 3.2);
             Loads.ForceN += Beam * ((Grip-ForceAcross)*Authority*.92);
         }
-        if (Drive != 0.)
+        if (Drive != 0. && PropWet>0.)
         {
             const double SpeedDemand = Drive * CruiseScale * (Drive > 0. ? 5.28 : 2.6);
-            const double Accel = FMath::Clamp((SpeedDemand-GroundSurge)*1.45,-2.8,3.0);
+            // Keep passage speeds, but limit spin-up to the available thrust
+            // per loaded mass. Hull resistance also helps when changing gear.
+            const double Error = SpeedDemand-GroundSurge;
+            const double Brake = Error*GroundSurge<0. ? FMath::Min(1.2,FMath::Abs(Surge)/MassKg) : 0.;
+            const double Limit = FMath::Abs(Thrust)/MassKg+Brake;
+            const double Accel = FMath::Clamp(Error*.8,-Limit,Limit);
             const double ForceAlong = FVector::DotProduct(Loads.ForceN,Heading);
-            Loads.ForceN += Heading*((MassKg*Accel-ForceAlong)*FMath::SmoothStep(0.,.06,FMath::Abs(Drive)));
+            Loads.ForceN += Heading*((MassKg*Accel-ForceAlong)*PropWet*FMath::SmoothStep(0.,.06,FMath::Abs(Drive)));
         }
     }
     return Loads;

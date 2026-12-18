@@ -186,15 +186,23 @@ def street_surface(asset, name, world, samples=None):
     elif name=="Timber":
         # Pile feet and deck boards share colour, grain and the same rain film.
         film=mat.shader(asset,"""
+            float3 n=cross(ddx(P),ddy(P));
+            float level=abs(n.z)*rsqrt(max(dot(n,n),1.e-10));
             float tide=1.-smoothstep(8.,94.,P.z+18.*(Grain-.5));
-            return float2(max(tide,M.z),tide*smoothstep(.22,.76,M.x+.18*Grain));
-            """,{"P":world,"M":mat.weathering(asset),"Grain":(samples["roughness"],channel)},mat.OUTPUT.CMOT_FLOAT2)
+            float grainPores=smoothstep(.25,.80,Grain);
+            float runoff=lerp(.28+.48*M.y,.84+.16*grainPores,level*level);
+            float wet=max(tide,M.z*runoff);
+            float algae=tide*smoothstep(.22,.76,M.x+.18*Grain);
+            float bleach=smoothstep(.44,.85,M.x+.17*grainPores)*(1.-tide);
+            return float3(wet,algae,bleach);
+            """,{"P":world,"M":mat.weathering(asset),"Grain":(samples["roughness"],channel)},mat.OUTPUT.CMOT_FLOAT3)
         mat.assign(mat.shader(asset,"""
-            float3 wood=clamp(Base,.012,.69)*(1.-.36*Film.x);
+            float grey=dot(Base,float3(.213,.715,.072));
+            float3 wood=clamp(lerp(Base,grey*1.18,.38*Film.z),.012,.69)*(1.-.36*Film.x);
             return wood*lerp(1.,float3(.55,.76,.46),Film.y);
             """,{"Base":samples["color"],"Film":film},mat.OUTPUT.CMOT_FLOAT3),PROP.MP_BASE_COLOR)
         mat.assign(samples["normal"],PROP.MP_NORMAL)
-        mat.assign(mat.shader(asset,"return lerp(clamp(Dry,.43,.91),.18+.16*Dry,Film.x);",
+        mat.assign(mat.shader(asset,"return lerp(clamp(Dry+.08*Film.z,.43,.91),.18+.16*Dry,Film.x);",
             {"Dry":(samples["roughness"],channel),"Film":film},mat.OUTPUT.CMOT_FLOAT1),PROP.MP_ROUGHNESS)
         mat.assign(mat.number(asset,.43),PROP.MP_SPECULAR)
     else:
@@ -352,9 +360,13 @@ def city_materials(only=None):
             rail=mat.number(asset,float(name=="Rail"))
             age=mat.shader(asset,"""
                 float splash=1.-smoothstep(20.,135.,P.z+M.x*24.);
-                float dirt=saturate(M.y*.40+splash*.43+.26*M.x);
+                float3 n=cross(ddx(P),ddy(P));
+                float level=abs(n.z)*rsqrt(max(dot(n,n),1.e-10));
+                float streak=M.y*(1.-level);
+                float dirt=saturate(streak*.40+splash*.43+.26*M.x);
                 float rust=smoothstep(.43,.82,dirt)*Rail;
-                return float3(dirt,rust,max(M.z,splash));
+                float film=M.z*lerp(.32+.62*streak,1.,level*level);
+                return float3(dirt,rust,max(film,splash));
                 """,{"P":world,"M":masks,"Rail":rail},mat.OUTPUT.CMOT_FLOAT3)
             base=mat.shader(asset,"""
                 float3 dry=lerp(C*(1.-.24*Age.x),float3(.21,.068,.021),Age.y);

@@ -149,6 +149,8 @@ def save(asset):
     from world_surfaces import apply
     apply(asset)
     apply_distance_visibility(asset)
+    if asset.get_name() in ("M_TidalRock", "M_Boulder", "M_DuneGrass"):
+        EDIT.set_base_material_usage(asset, unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
     EDIT.recompile_material(asset)
     if not ASSETS.save_loaded_asset(asset, only_if_is_dirty=False):
         raise RuntimeError(f"Could not save {asset.get_path_name()}")
@@ -511,7 +513,12 @@ def ground(textures, litter_maps):
     grass_weight = shader(asset,"return Paint*Substrate;",{"Paint":(paint,"G"),"Substrate":substrate},OUTPUT.CMOT_FLOAT1)
     stone_uv = shader(asset, """
         float2 p = P.xy*.01 + P.z*.0017*float2(.7,-.54);
-        return p*.32+.16*float2(cos(p.y*.59),sin(p.x*.47));
+        // Keep one continuous mapping for stone colour, normal and roughness.
+        // Broad domain variation breaks the grid without UV jumps or new samples.
+        float2 q=float2(dot(p,float2(.83,.56)),dot(p,float2(-.56,.83)));
+        float2 warp=float2(sin(.17*q.y+.041*q.x),cos(.19*q.x-.036*q.y));
+        warp+=.31*float2(sin(.47*q.x-.29*q.y),cos(.43*q.y+.23*q.x));
+        return q*.32+.32*warp;
         """, {"P":world}, OUTPUT.CMOT_FLOAT2)
     for node in stone.values():
         link(stone_uv,node,"UVs")
@@ -597,49 +604,96 @@ def ground(textures, litter_maps):
                   * (1.-smoothstep(.0,.60,max(Rock,Vegetation)));
         float nearMask=beach*(1.-smoothstep(.55,3.8,footprint));
         float patch=smoothstep(.29,.80,M.x+.28*M.y+.60*(.76-Sand));
-        float rubble=nearMask*(.28+.57*patch);
-        // Dark recesses hold water longer than the exposed tops of the chips.
-        float pores=saturate(.38+1.65*(1.-ARM.r)+.35*M.y+.52*(M.x-.5));
-        return float3(rubble,pores,beach);
+        // Old swash lines follow elevation, not a straight texture stripe.
+        float wrack=beach*exp2(-abs(P.z-(24.+55.*M.y))/19.)
+                   *smoothstep(.38,.75,.70*M.x+.49*M.y);
+        float rubble=nearMask*saturate(.20+.64*patch+.27*wrack);
+        // Retention: concave aggregate pockets and level sand hold water;
+        // steep faces drain. Use geometric derivatives, not the detail normal.
+        float3 area=cross(ddx(P),ddy(P));
+        float up=abs(area.z)*rsqrt(max(dot(area,area),1.e-12));
+        float level=smoothstep(.72,.98,up);
+        float pores=saturate(.19+1.80*(1.-ARM.r)+.32*M.y+.38*(M.x-.5));
+        return float4(rubble,pores,beach*lerp(.30,1.,level),wrack);
         """, {"P":world,"M":masks,"ARM":chips["surface"],"Sand":(sand["roughness"],"R"),
-              "Rock":rock_weight,"Vegetation":grass_weight}, OUTPUT.CMOT_FLOAT3)
+              "Rock":rock_weight,"Vegetation":grass_weight}, OUTPUT.CMOT_FLOAT4)
     swash = shader(asset, """
-        float film=max(W.y,.38*Rain*D.z);
-        float hold=lerp(1.,.24+.84*D.y,D.z);
-        float damp=W.x;
-        damp*=lerp(hold,1.,smoothstep(.68,1.,damp));
-        return float4(damp,saturate(film*hold),W.zw);
+        float retention=lerp(1.,lerp(.22,1.,smoothstep(.25,.73,D.y)),D.z);
+        float damp=max(W.x*lerp(retention,1.,smoothstep(.68,1.,W.x)),.72*Rain*D.z*retention);
+        // Keep the wave front continuous; only the rain film beads into pockets.
+        float film=max(W.y,.50*Rain*D.z*smoothstep(.48,.82,D.y));
+        return float4(damp,saturate(film),W.zw);
         """, {"W":swash,"Rain":rain,"D":sediment}, OUTPUT.CMOT_FLOAT4)
+    upland = shader(asset, """
+        float2 p=P.xy*.01;
+        // The frequencies match SailingGroundCover::MeadowPatch in metres.
+        float broad=sin(.37*p.x+.22*p.y+.74*sin(.31*p.y))*cos(.28*p.y-.19*p.x);
+        float fine=sin(1.37*p.x-.83*p.y)*cos(.91*p.y+.51*p.x);
+        float cover=smoothstep(.24,.68,saturate(.50+.30*broad+.16*fine));
+        float dryGround=smoothstep(100.,300.,P.z);
+        float moss=dryGround*smoothstep(.30,.73,.60*M.y+.46*cover)
+                  * smoothstep(.10,.74,Rock)*(1-.76*Litter);
+        float duff=dryGround*smoothstep(.19,.62,Vegetation)*lerp(.38,.09,cover)*(1-.77*Rock);
+        // The roughness and albedo share a moisture mask. Over exposed slopes
+        // rain drains; sheltered silty ground retains water between the roots.
+        float3 area=cross(ddx(P),ddy(P));
+        float upright=abs(area.z)*rsqrt(max(dot(area,area),1.e-12));
+        float basin=smoothstep(.72,.99,upright);
+        // Same elevations and exposure as the new pioneer grass band.
+        // Old grass fibres form a thin mattress on the sand, not a green strip.
+        float dune=smoothstep(60.,112.,P.z)*(1.-smoothstep(112.,176.,P.z))
+                  *smoothstep(.89,.99,upright)*(.10+.19*cover)*(1.-Rock);
+        duff=max(duff,.54*dune);
+        float seep=smoothstep(.24,.69,.50*M.y+.31*M.x+.36*duff);
+        float retain=dryGround*lerp(.18,.93,basin)*lerp(.53,1.,seep)*(1.-.52*Rock);
+        return float4(cover,moss,duff,retain);
+        """, {"P":world,"M":masks,"Rock":rock_weight,"Vegetation":grass_weight,"Litter":forest},OUTPUT.CMOT_FLOAT4)
     base = shader(asset, """
         float3 p = Position * 0.01;
-        float damp = max(Rain*.78,max(.23*(1-smoothstep(0,1.35,p.z)),Wash.x));
+        float damp = max(Rain*.78*(1.-D.z),max(.23*(1-smoothstep(0,1.35,p.z)),Wash.x));
         float3 grains=lerp(Sand,float3(.46,.38,.26),.15*(1-smoothstep(.1,1.,p.z)));
         float3 beach = grains * lerp(float3(.87,.85,.74),float3(.59,.49,.36),damp);
         float pigment=clamp(dot(Chip,float3(.2126,.7152,.0722))/.2214,.43,1.72);
         beach *= lerp(1.,pigment,.72*D.x)*(1.+.12*Wash.w);
-        float3 grass=Grass*lerp(float3(.80,.94,.59),float3(.38,.83,.41),M.x);
-        float3 ground=lerp(lerp(beach,grass,smoothstep(.06,.88,Vegetation)),Stone,Rock*.88);
-        float3 humus=Litter*float3(.53,.62,.50)*(1.-.26*Rain);
-        return clamp(lerp(ground*(1.-.19*Rain*max(Rock,Vegetation)),humus,Forest)*(1.+Light*.66),.006,.82);
+        beach *= lerp(1.,.73+.17*pigment,.57*D.w);
+        float3 grass=Grass*lerp(float3(.78,.84,.59),float3(.57,.81,.51),Upland.x);
+        float3 humus=Litter*float3(.53,.58,.48)*(1.-.31*Rain);
+        // Dark mineral seams and exposed ridges remain coherent at distances
+        // where the scanned grains have already faded into their mipmaps.
+        float strata=.5+.5*sin(dot(p,float3(.12,-.17,.48))+.77*sin(dot(p.xy,float2(.21,.08))));
+        float weathered=smoothstep(.22,.78,strata);
+        float3 mineral=Stone*lerp(float3(.82,.83,.85),float3(1.05,1.02,.96),weathered);
+        float3 stone=lerp(mineral,lerp(mineral,grass,.62),.44*Upland.y);
+        float plants=smoothstep(.06,.88,Vegetation)*lerp(.66,1.,Upland.x);
+        float3 ground=lerp(lerp(beach,grass,plants),stone,Rock*.88);
+        float soilWet=Rain*Upland.w;
+        ground*=lerp(float3(1.,1.,1.),float3(.70,.74,.78),soilWet);
+        ground*=1.-.12*Rain*Upland.y;
+        return clamp(lerp(ground,humus,saturate(Forest+Upland.z*(1.-Forest)))*(1.+Light*.66),.006,.82);
         """, {"Position": world, "Chip":chips["color"], "D":sediment, "Sand": sand["color"], "Stone": stone["color"],
               "Vegetation": grass_weight, "Rock": rock_weight, "Light": light, "Wash": swash,
-              "Rain":rain, "Forest":forest, "Litter":litter["color"],"Grass":meadow["color"],"M":masks}, OUTPUT.CMOT_FLOAT3)
+              "Rain":rain, "Forest":forest, "Litter":litter["color"],"Grass":meadow["color"],"Upland":upland}, OUTPUT.CMOT_FLOAT3)
     rough = shader(asset, """
         float dry=lerp(lerp(saturate(Sand*.75+.19),Grass,smoothstep(.06,.88,Vegetation)),Stone,Rock);
-        dry=saturate(dry+.42*D.x*(ChipR-.7673));
-        float substrate=lerp(lerp(dry,.31+.15*Sand,max(Wash.x,.78*Rain)),.23+.10*Sand,Wash.y);
-        return lerp(substrate,lerp(clamp(Litter,.48,.90),.28,Rain*.85),Forest);
+        dry=saturate(dry+.42*D.x*(ChipR-.7673)+.09*D.w);
+        float tidal=1.-smoothstep(.0,.30,Upland.w);
+        float substrate=lerp(lerp(dry,.31+.15*Sand,max(Wash.x,.78*Rain*(1.-D.z)*tidal)),.23+.10*Sand,Wash.y);
+        substrate=lerp(substrate,.43+.14*Sand,.64*Rain*Upland.w);
+        float cover=saturate(Forest+Upland.z*(1.-Forest));
+        substrate=lerp(substrate,lerp(.72,.49,Rain),.43*Upland.y);
+        return lerp(substrate,lerp(clamp(Litter,.48,.90),.33,Rain*.78),cover);
         """, {"D":sediment, "ChipR":(chips["surface"],"G"),
               "Wash": swash, "Rain":rain, "Sand": (sand["roughness"], "R"), "Stone": (stone["roughness"], "R"),
               "Rock":rock_weight,"Forest":forest,"Litter":(litter["roughness"],"R"),
-              "Grass":(meadow["surface"],"G"),"Vegetation":grass_weight}, OUTPUT.CMOT_FLOAT1, 240)
+              "Grass":(meadow["surface"],"G"),"Vegetation":grass_weight,"Upland":upland}, OUTPUT.CMOT_FLOAT1, 240)
     normals = shader(asset, """
         float3 mineral=lerp(Sand,Stone,Rock*.84);
         mineral.xy*=lerp(.52-.45*Wash.y,1.,Rock);
-        return normalize(lerp(mineral,Litter,Forest));
+        mineral.xy*=1.-.26*Upland.y;
+        return normalize(lerp(mineral,Litter,saturate(Forest+.72*Upland.z*(1.-Forest))));
         """,
                      {"Sand": sand["normal"], "Stone": stone["normal"], "Rock": rock_weight,
-                      "Litter": litter["normal"], "Forest": forest, "Wash": swash}, OUTPUT.CMOT_FLOAT3, 470)
+                      "Litter": litter["normal"], "Forest": forest, "Wash": swash,"Upland":upland}, OUTPUT.CMOT_FLOAT3, 470)
     relief = shader(asset, "return .62*Grass*(1.-Litter)*(1.-Rock);",
                     {"Grass":grass_weight,"Litter":forest,"Rock":rock_weight}, OUTPUT.CMOT_FLOAT1)
     normals = combine_normal(asset,normals,meadow["normal"],relief,grass_uv,world)
@@ -731,7 +785,8 @@ def coastal_weather_collection():
         name, f"{ROOT}/Materials", unreal.MaterialParameterCollection, unreal.MaterialParameterCollectionFactoryNew())
     vectors = list(collection.get_editor_property("vector_parameters"))
     names = {str(p.get_editor_property("parameter_name")) for p in vectors}
-    for name, value in {"WindAndRain": (5.,3.,0.,1.), "Walker": (0.,0.,0.,0.)}.items():
+    for name, value in {"WindAndRain": (5.,3.,0.,1.), "Walker": (0.,0.,0.,0.),
+                        "PreviousWalker": (0.,0.,0.,0.)}.items():
         if name not in names:
             vector = unreal.CollectionVectorParameter()
             vector.set_editor_property("parameter_name",name)
@@ -764,25 +819,42 @@ def shore_blades(name, submerged):
         mix += Sea > .5 ? .18*(PerBlade-.50) : .16*sin(dot(p,float2(.55,-.69)));
         return leaf*mix*(.80+.27*UV.y)*(1.-.23*Wind.z);
         """, {"P":world,"UV":uv,"PerBlade":(leaf,"R"),"Wind":wind,"Sea":number(asset,float(submerged))}, OUTPUT.CMOT_FLOAT3)
+    walker = expression(asset,unreal.MaterialExpressionCollectionParameter,collection=collection,parameter_name="Walker")
+    if not submerged:
+        old = expression(asset,unreal.MaterialExpressionCollectionParameter,collection=collection,parameter_name="PreviousWalker")
+        walker = previous_frame(asset,walker,old)
     move = shader(asset, """
         float2 m = P.xy*.01;
         float weight = Tip*Tip;
-        float2 gust = Wind.xy*(.49+.24*sin(dot(m,float2(.41,-.32))-T*2.1)
-                               +.14*cos(dot(m,float2(.8,.55))-T*3.4));
+        // Advect broad waves with the breeze. Dry tips flutter independently.
+        float speed = length(Wind.xy);
+        float2 heading = Wind.xy/max(.1,speed);
+        float phase = dot(m,heading)*.83 - T*min(4.,.31*speed);
+        float wave = .43+.21*sin(phase)+.10*cos(dot(m,float2(.8,.55))-T*3.4);
+        float flutter = sin(Blade*29.+phase*1.7-T*4.2)*Tip;
+        float2 gust = (Wind.xy*wave + float2(-heading.y,heading.x)*flutter*min(1.8,.17*speed))
+                      * (1.-.30*Wind.z);
         float2 water = float2(10*sin(m.x*.29+m.y*.33-T*1.7),6.8*cos(m.x*.30-m.y*.25+T*1.4));
         float2 offset = lerp(gust,water,Sea);
         float2 fromWalker = m-Walker.xy;
         float near = (1.-smoothstep(.27,.85,length(fromWalker)))*Walker.w*(1.-Sea);
         near *= 1.-smoothstep(.50,1.,abs(P.z*.01-Walker.z));
         offset += 19.*near*fromWalker/max(.20,length(fromWalker));
-        return weight*float3(offset,-length(offset)*(.16+.24*near)-6.*near);
+        float bend = length(offset);
+        // Limit the tip travel continuously in gales. A pressed stem loses
+        // height as it bends. The painted root stays fixed.
+        float limit = rsqrt(1.+bend*bend/900.);
+        return weight*float3(offset*limit,-bend*limit*(.16+.36*near)-6.*near);
         """, {"P":world,"Tip":(leaf,"A"),"Wind":wind,"T":time,"Sea":number(asset,float(submerged)),
-              "Walker":expression(asset,unreal.MaterialExpressionCollectionParameter,
-                                  collection=collection,parameter_name="Walker")}, OUTPUT.CMOT_FLOAT3)
+              "Walker":walker,"Blade":(leaf,"R")}, OUTPUT.CMOT_FLOAT3)
     assign(base, PROP.MP_BASE_COLOR)
     assign(shader(asset,"return Base*.58;",{"Base":base},OUTPUT.CMOT_FLOAT3),PROP.MP_SUBSURFACE_COLOR)
     assign(move,PROP.MP_WORLD_POSITION_OFFSET)
-    assign(shader(asset,"return lerp(.71,.46,Wind.z);",{"Wind":wind},OUTPUT.CMOT_FLOAT1),PROP.MP_ROUGHNESS)
+    assign(shader(asset,"""
+        float dry = .78-.12*Tip+.08*(Blade-.5);
+        float drops = Wind.z*smoothstep(.04,.72,Tip+.17*Blade);
+        return lerp(dry,.32+.09*Blade,drops);
+        """, {"Wind":wind,"Tip":(leaf,"A"),"Blade":(leaf,"R")},OUTPUT.CMOT_FLOAT1),PROP.MP_ROUGHNESS)
     assign(number(asset,.22),PROP.MP_SPECULAR)
     asset.set_editor_property("max_world_position_offset_displacement", 52)
     return save(asset)
@@ -901,6 +973,32 @@ def downloaded_coastal_materials(source, models):
                 variance = expression(asset, unreal.MaterialExpressionPerInstanceRandom)
                 paint = expression(asset, unreal.MaterialExpressionVertexColor)
                 finish_roughness = (rough, "G")
+                if model in ("IslandTree02","JacarandaTree") and not leaf:
+                    # Keep the authored colour/normal atlas on the whole tree.
+                    # A second metric bark layer restores the scale of fissures
+                    # near the viewer even on branches with compressed UVs.
+                    from world_surfaces import position, projected_uv, sample, combine_normal
+                    trunk = position(asset)
+                    bark_uv = projected_uv(asset,trunk,68.)
+                    bark = {role:sample(asset,"palm_tree_bark",role,bark_uv)
+                            for role in ("normal","color","surface")}
+                    detail = shader(asset, """
+                        float close=1.-smoothstep(580.,2100.,distance(P,Eye));
+                        return close*(1.-.32*Flex);
+                        """, {"P":trunk,"Eye":expression(asset,unreal.MaterialExpressionCameraPositionWS),
+                              "Flex":(paint,"A")}, OUTPUT.CMOT_FLOAT1)
+                    assign(combine_normal(asset,normal,bark["normal"],detail,bark_uv,trunk),PROP.MP_NORMAL)
+                    base = shader(asset, """
+                        float light=dot(Bark,float3(.21,.72,.07));
+                        float3 fibre=lerp(Bark,light.xxx,.26)*float3(.64,.52,.43);
+                        float3 wood=lerp(C*.68,fibre,.89*Detail);
+                        float cavity=saturate((.145-light)*6.)*(1.-AO*.65);
+                        float moss=Detail*cavity*smoothstep(.33,.72,M.x+.21*M.y);
+                        return clamp(wood*lerp(1.,float3(.54,.88,.35),moss),.012,.29);
+                        """, {"C":base,"Bark":bark["color"],"Detail":detail,"AO":(rough,"R"),
+                              "M":weathering(asset)}, OUTPUT.CMOT_FLOAT3)
+                    finish_roughness = shader(asset,"return lerp(R,clamp(Bark,.46,.92),.74*Detail);",
+                        {"R":finish_roughness,"Bark":(bark["surface"],"R"),"Detail":detail},OUTPUT.CMOT_FLOAT1)
                 if model == "CoconutPalm":
                     from world_surfaces import position, projected_uv, sample, combine_normal
                     # The palm has one atlas for bark and fronds. Use relative
@@ -1388,10 +1486,13 @@ struct Tracks {
 };
 Tracks tracks;
 float2 p=Position.xy*.01;
-float4 sum=tracks.Sample(Map,0,B0,p,T,Footprint)+tracks.Sample(Map,1,B1,p,T,Footprint)+tracks.Sample(Map,2,B2,p,T,Footprint);
+// The vertex pass supplies the mesh pitch; the pixel pass supplies its
+// projected footprint. Short crests must not displace undersampled triangles.
+float wakeFootprint=max(0.,Footprint.x);
+float4 sum=tracks.Sample(Map,0,B0,p,T,wakeFootprint)+tracks.Sample(Map,1,B1,p,T,wakeFootprint)+tracks.Sample(Map,2,B2,p,T,wakeFootprint);
 [branch] if (all(p>=B3.xy) && all(p<=B3.zw)) {
     [loop] for (int row=3; row<11; ++row)
-        sum+=tracks.Sample(Map,row,Map.Load(int3(17,row,0)),p,T,Footprint);
+        sum+=tracks.Sample(Map,row,Map.Load(int3(17,row,0)),p,T,wakeFootprint);
 }
 return sum;
 """
@@ -1502,7 +1603,7 @@ def water_fields(asset, world, grid, pixel, time, scale):
         link(box,bounds,"A")
         link(box,bounds,"B","A")
         tracks[f"B{i}"] = bounds
-    fleet = shader(asset,TRAFFIC_WATER,{**tracks,"Footprint":number(asset,0.)},OUTPUT.CMOT_FLOAT4)
+    fleet = shader(asset,TRAFFIC_WATER,{**tracks,"Footprint":grid},OUTPUT.CMOT_FLOAT4)
     offset = shader(asset, "return float3(Step.xy,100*(LongHeight+ShortHeight.x+Local.x+Fleet.x));",
                     {"LongHeight":(long_vertex,"Height"),"ShortHeight":short_vertex,"Fleet":fleet,"Local":local,"Step":shift},OUTPUT.CMOT_FLOAT3)
     # Sub-metre vertices already resolve the surveyed shore profile. Farther
@@ -2049,6 +2150,14 @@ def water(source):
         float gale=smoothstep(2.4,4.5,Scale);
         float shelter=smoothstep(.08,.67,dot(Sea.yz,float2(-.052336,-.998630)));
         rough=lerp(rough,rough*(1-.30*shelter)+.016*(1-shelter),gale);
+        // Broaden only facets whose normals change appreciably across one
+        // pixel. The coherent part of a pier or hull reflection stays sharp
+        // while sub-pixel crests stop behaving like individual mirrors.
+        float2 facets=Sea.yz+.38*Detail.xy;
+        float2 dx=ddx(facets),dy=ddy(facets);
+        float microvariance=min(.00135,.18*max(dot(dx,dx),dot(dy,dy)));
+        float ridge=smoothstep(.08,.47,length(Sea.yz));
+        rough=pow(pow(rough,4)+microvariance*lerp(.24,1.,ridge)*(1.-.52*film),.25);
         // Overlapping capillary wakes spread the lobe before the bubbles reach
         // the surface. A continuous foam raft is wider and mostly diffuse.
         rough=pow(pow(rough,4)+pow(.48*Churn,4),.25);

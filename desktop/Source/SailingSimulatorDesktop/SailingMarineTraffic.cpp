@@ -111,8 +111,14 @@ void USailingMarineTraffic::Advance(const ASailingYachtPawn& Yacht,float Time)
         auto& Trail=Wakes.Trails[3+I];
         const auto& Drive=Ski->Drive();
         const auto Dir=Drive.SurgeMps()<0 ? -Drive.Bow() : Drive.Bow();
-        const FVector2D Stern=FVector2D(Ski->GetActorLocation())*.01-Dir*1.45;
-        Trail.LengthM=3.15f; Trail.BeamM=1.16f;
+        const FVector2D Waterline=Ski->WaterlineSizeM();
+        const float LengthM=float(Waterline.X), BeamM=float(Waterline.Y);
+        // The last row may switch to the occupied craft. Do not reinterpret
+        // another hull's already emitted samples using the new hull's size.
+        if (Trail.LengthM!=LengthM || Trail.BeamM!=BeamM) Trail={};
+        Trail.LengthM=LengthM;
+        Trail.BeamM=BeamM;
+        const FVector2D Stern=FVector2D(Ski->GetActorLocation())*.01-Dir*(.47*LengthM);
         Trail.Record(Stern,Dir,Drive.SpeedMps(),FMath::Abs(Drive.Jet),Time);
     }
 }

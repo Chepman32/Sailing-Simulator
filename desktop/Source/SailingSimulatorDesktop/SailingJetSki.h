@@ -48,6 +48,7 @@ public:
     bool CanDismount() const { return Motion.SpeedMps() < 2.3; }
     bool HasWaterClearance() const;
     const Sailing::FJetSkiMotion& Drive() const { return Motion; }
+    FVector2D WaterlineSizeM() const; // Length, beam in metres; visual and flotation share the hull dimensions.
     FName BerthName() const { return Berth; }
     FVector Seat() const;
     bool CanArrive(const ASailingYachtPawn& Yacht, FVector2D At) const;

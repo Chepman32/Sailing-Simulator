@@ -181,6 +181,9 @@ class FMeridianMotionPreview final : public IAutomationLatentCommand
     TWeakObjectPtr<ASailingYachtPawn> Yacht;
     TWeakObjectPtr<ACameraActor> Camera;
     TWeakObjectPtr<ASkeletalMeshActor> Players[2];
+    TSet<FName> ActiveRigs;
+    int32 IslandIndex=0;
+    double NextIsland=0.;
     FDelegateHandle Capture;
     FVector Base=FVector::ZeroVector,LastHand=FVector::ZeroVector;
     double HandTravel=0;
@@ -212,8 +215,8 @@ public:
         if (!Yacht.IsValid())
         {
             Yacht=PC->GetPawn<ASailingYachtPawn>();
-            const FVector2D Plaza(189,69);
-            Base=At(Plaza,Plazas[1].Height+.015);
+            const auto& Port=Sailing::Islands::FirstStop(EMeridianService::Port);
+            Base=At(Port.Counter()-FVector(3.,0.,0.));
             bLeftHelm=!Yacht->Explorer().Away();
             if (bLeftHelm) Yacht->ToggleExplorer();
             Yacht->Explorer().Arrive(*Yacht,Base+FVector(350,150,0),true);
@@ -235,12 +238,25 @@ public:
         if (!SceneStarted)
         {
             TInlineComponentArray<USkeletalMeshComponent*> People(Yacht->Meridian());
-            TSet<const USkeletalMesh*> InGame;
             for (auto* Person : People)
                 if (auto* Motion=Cast<USailingCrowdMotion>(Person->GetAnimInstance());Person->IsVisible() && Motion && Motion->GetCurrentActiveMontage())
-                    InGame.Add(Person->GetSkeletalMeshAsset());
-            if (InGame.Num()<StreetPersonCount) return false;
-            Test.AddInfo(FString::Printf(TEXT("All %d street residents are playing native montages in the actual city"),StreetPersonCount));
+                    ActiveRigs.Add(Person->GetSkeletalMeshAsset()->GetFName());
+            // The island pool only activates nearby people. Exercise every
+            // appearance by walking the actual beaches instead of the old plaza.
+            if (ActiveRigs.Num()<StreetPersonCount)
+            {
+                if (World->GetTimeSeconds()>=NextIsland)
+                {
+                    const auto Cays=Sailing::Islands::Cays();
+                    const auto& Site=Cays[IslandIndex++%Cays.Num()];
+                    const FVector2D P=Site.Rim(-.85,-8.);
+                    Yacht->Explorer().Arrive(*Yacht,At(P,Site.Height(P,Site.Distance(P))),true);
+                    NextIsland=World->GetTimeSeconds()+.55;
+                }
+                return false;
+            }
+            Test.AddInfo(FString::Printf(TEXT("All %d resident rigs played native montages on the islands"),StreetPersonCount));
+            Yacht->Explorer().Arrive(*Yacht,Base+FVector(350,150,0),true);
             Camera=World->SpawnActor<ACameraActor>();
             Camera->GetCameraComponent()->SetFieldOfView(43.f);
             const FVector Eye=Base+FVector(65,495,142);

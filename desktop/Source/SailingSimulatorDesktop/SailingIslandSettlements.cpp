@@ -255,6 +255,133 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
         return Component;
     };
 
+    // Seat the visible foundation into the landscape without changing any
+    // of the existing slabs, ramps, door collision or interaction points.
+    TArray<FVector> ApronVertices,ApronNormals;
+    TArray<FVector2D> ApronUV;
+    TArray<FLinearColor> ApronPaint;
+    TArray<int32> ApronFaces;
+    const auto DressFoundation=[&](FVector2D Centre,FVector2D Half,FRotator Facing,double FoundationTop,
+                                    FVector2D EntranceApproach,int32 Seed)
+    {
+        auto* Stone=Batch(TEXT("Coastal_CoastRocks"),NAME_None,false,5100,false,TEXT("HouseFootingStone"));
+        auto* Gravel=Batch(TEXT("Coastal_Boulder"),NAME_None,false,3100,false,TEXT("HouseFootingGravel"));
+        if (!Stone || !Gravel) return;
+        Gravel->SetAffectDistanceFieldLighting(false);
+        Gravel->SetVisibleInRayTracing(false);
+        const auto Put=[&](UHierarchicalInstancedStaticMeshComponent& Instances,FVector Foot,
+                           const FQuat& Rotation,FVector DimensionsM)
+        {
+            const FBox Bounds=Instances.GetStaticMesh()->GetBoundingBox();
+            const FVector Scale=DimensionsM*100./Bounds.GetSize().ComponentMax(FVector(1.));
+            const FVector Base(Bounds.GetCenter().X,Bounds.GetCenter().Y,Bounds.Min.Z);
+            Instances.AddInstance(FTransform(Rotation,Foot-Rotation.RotateVector(Base*Scale),Scale));
+        };
+        FRandomStream Detail(Seed);
+        FCollisionQueryParams Query;
+        Query.bTraceComplex=true;
+        const FVector Origin=GetActorLocation();
+        const auto Sample=[&](FVector2D At,FHitResult& Hit)
+        {
+            const FVector Probe=Origin+FVector(At,FoundationTop)*100.;
+            return TerrainMesh->LineTraceComponent(Hit,Probe+FVector(0,0,180),Probe-FVector(0,0,230),Query) &&
+                Hit.ImpactNormal.Z>.77;
+        };
+        for (int32 Edge=0;Edge<4;++Edge)
+        {
+            const bool bSide=Edge<2;
+            const double Sign=Edge%2 ? 1. : -1.;
+            const double Run=bSide ? Half.Y : Half.X;
+            const int32 Segments=FMath::Clamp(FMath::CeilToInt(Run*1.35),5,16);
+            for (int32 I=0;I<Segments;++I)
+            {
+                const double U=(I+.5+Detail.FRandRange(-.30,.30))*2.*Run/Segments-Run;
+                // Keep the central part of every face as well as the actual
+                // entrance corridor free; exterior-only imports can have doors
+                // on any facade.
+                if (FMath::Abs(U)<1.50) continue;
+                const double Flare=Detail.FRandRange(.09,.24);
+                const FVector Local=bSide ? FVector(Sign*(Half.X+Flare),U,0.) : FVector(U,Sign*(Half.Y+Flare),0.);
+                const FVector2D Spot=Centre+FVector2D(Facing.RotateVector(Local));
+                if (FMath::PointDistToSegment(FVector(Spot,0.),FVector(EntranceApproach,0.),FVector(Centre,0.))<2.1) continue;
+                FHitResult Hit;
+                if (!Sample(Spot,Hit)) continue;
+                const double Gap=FoundationTop-(Hit.ImpactPoint.Z-Origin.Z)*.01;
+                const FRotator Along(0.,Facing.Yaw+(bSide ? 90. : 0.)+Detail.FRandRange(-14.,14.),0.);
+                if (Gap>.12 && Gap<.65)
+                {
+                    // A low, irregular shoulder joins the footing to the
+                    // actual ground triangles. It sits within a boot sole
+                    // of the existing floor collision, not above the route.
+                    const FVector Out=Facing.RotateVector(bSide ? FVector(Sign,0,0) : FVector(0,Sign,0));
+                    const FVector AlongEdge=Facing.RotateVector(bSide ? FVector(0,1,0) : FVector(1,0,0));
+                    const double HalfRun=.66*Run/Segments;
+                    const double Width=Detail.FRandRange(.31,.59);
+                    const FVector2D L=Spot-FVector2D(AlongEdge)*HalfRun, R=Spot+FVector2D(AlongEdge)*HalfRun;
+                    const FVector2D LW=FVector2D(Out)*(Width*Detail.FRandRange(.79,1.20));
+                    const FVector2D RW=FVector2D(Out)*(Width*Detail.FRandRange(.79,1.20));
+                    const FVector2D Rows[]={L,R,L+LW*.49,R+RW*.49,L+LW,R+RW};
+                    FHitResult Contacts[6];
+                    bool bSupported=true;
+                    for (int32 K=0;K<6 && bSupported;++K)
+                        bSupported=Sample(Rows[K],Contacts[K]) &&
+                            FMath::Abs(Contacts[K].ImpactPoint.Z-Hit.ImpactPoint.Z)<24. &&
+                            FVector::DotProduct(Contacts[K].ImpactNormal,Hit.ImpactNormal)>.82;
+                    if (bSupported)
+                    {
+                        const int32 V=ApronVertices.Num();
+                        const double WallHeight=Detail.FRandRange(3.0,6.0);
+                        for (int32 K=0;K<6;++K)
+                        {
+                            const double T=double(K/2)*.5;
+                            const FVector LocalPoint=Contacts[K].ImpactPoint-Origin;
+                            // Sink the outer row just beneath the sampled terrain.
+                            // Ending above it leaves an exposed floating rim and
+                            // a hard line in grazing light even with matching paint.
+                            const double Lift=FMath::Lerp(WallHeight,-1.7,FMath::SmoothStep(0.,1.,T));
+                            ApronVertices.Add(LocalPoint+FVector(0,0,Lift));
+                            ApronNormals.Add(Contacts[K].ImpactNormal);
+                            ApronUV.Add(FVector2D(LocalPoint)*.0025);
+                            const float Rock=float(FMath::Lerp(.46,.0,T));
+                            const float Plant=float(FMath::Lerp(.05,.20,T));
+                            ApronPaint.Add(FLinearColor(Rock,Plant,0.,1.));
+                        }
+                        // Follow the midpoint slope instead of spanning it
+                        // with a flat triangle; feather the outer material.
+                        for (int32 RowIndex=0;RowIndex<2;++RowIndex)
+                        {
+                            const int32 A=V+RowIndex*2;
+                            if (FVector::CrossProduct(ApronVertices[A+1]-ApronVertices[A],
+                                ApronVertices[A+2]-ApronVertices[A]).Z>0.)
+                                ApronFaces.Append({A,A+2,A+1,A+1,A+2,A+3});
+                            else ApronFaces.Append({A,A+1,A+2,A+1,A+3,A+2});
+                        }
+                    }
+                }
+                if (Gap>.09 && Gap<.76 && Detail.FRand()>.23)
+                {
+                    const double Rise=FMath::Min(.49,Gap+.055);
+                    Put(*Stone,Hit.ImpactPoint-FVector(0,0,6.),Along.Quaternion(),
+                        FVector(Detail.FRandRange(.44,.82),Detail.FRandRange(.24,.42),Rise));
+                }
+                // Concentrate fine gravel in the shadow of the base rather
+                // than paving a crisp continuous rectangle around the house.
+                const FVector2D Out(Facing.RotateVector(bSide ? FVector(Sign,0,0) : FVector(0,Sign,0)));
+                const FVector2D Grit=Spot+Out*Detail.FRandRange(.24,.52);
+                FHitResult SeedHit;
+                if (Detail.FRand()>.31 &&
+                    FMath::PointDistToSegment(FVector(Grit,0.),FVector(EntranceApproach,0.),FVector(Centre,0.))>=2.1 &&
+                    Sample(Grit,SeedHit))
+                {
+                    const double Width=Detail.FRandRange(.11,.29);
+                    const FQuat Tilt=FQuat::FindBetweenNormals(FVector::UpVector,SeedHit.ImpactNormal);
+                    Put(*Gravel,SeedHit.ImpactPoint-SeedHit.ImpactNormal*(Width*12.),
+                        Tilt*FQuat(FVector::UpVector,Detail.FRandRange(0.,UE_TWO_PI)),FVector(Width,Width*.77,Width*.34));
+                }
+            }
+        }
+    };
+
     TArray<const FHousePlacement*,TInlineAllocator<3>> BuiltHouses;
     for (const FHousePlacement& House : HousePlacements)
     {
@@ -354,6 +481,8 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
             Bar(TEXT("Concrete"),FVector(RampStart,Ground(RampStart)-.05),
                 FVector(Step,Floor-.38),1.8,.16,true);
         }
+        DressFoundation(House.Centre,Footprint*.5,Facing,Floor-.035,House.Landing,
+            26921+Index*331+BuiltHouses.Num()*79);
         BuiltHouses.Add(&House);
 
         using Sailing::Cargo::EItem;
@@ -397,7 +526,24 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
             Box(TEXT("Concrete"),FVector(Exterior.Centre,(Low+Bottom)*.5-.055),
                 {Half.X*2.,Half.Y*2.,Bottom-Low+.11},true,Exterior.Yaw);
         PlaceHouseMesh(Mesh,FVector(Exterior.Centre,Floor),Facing);
+        DressFoundation(Exterior.Centre,Half,Facing,Bottom-.025,Exterior.Centre,
+            58213+Index*401+BuiltExteriors.Num()*89);
         BuiltExteriors.Add({Exterior.Centre,Half,Facing});
+    }
+
+    if (ApronFaces.Num()>0)
+    {
+        auto* Aprons=NewObject<UProceduralMeshComponent>(this);
+        Aprons->SetupAttachment(GetRootComponent());
+        Aprons->SetMobility(EComponentMobility::Static);
+        Aprons->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Aprons->SetGenerateOverlapEvents(false);
+        Aprons->SetCanEverAffectNavigation(false);
+        Aprons->SetCastShadow(false);
+        Aprons->CreateMeshSection_LinearColor(0,ApronVertices,ApronFaces,ApronNormals,ApronUV,ApronPaint,{},false,false);
+        Aprons->SetMaterial(0,TerrainMesh->GetMaterial(0));
+        Aprons->SetCullDistance(6700);
+        Aprons->RegisterComponent();
     }
 
     const auto ClearHouseApproach=[&](FVector2D Place)
@@ -447,7 +593,23 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
         }
     }
 
+    // Keep walking routes on the dry shoulder east of the landing. FPath
+    // adds its own 20 cm road offset; a beach has no raised kerb.
+    TArray<FVector> Trail;
+    for (int32 I=0; I<=20; ++I)
+    {
+        const FVector2D P=Cay.Rim(-1.38+.062*I,-8.);
+        Trail.Add(FVector(P,Ground(P)-.20));
+    }
+    PopulateBeach(Trail,Cay.HasPier() ? 6 : 3);
     if (!Cay.HasPier()) return;
+    auto& Clerk=Walkers.AddDefaulted_GetRef();
+    Clerk.Path=INDEX_NONE;
+    Clerk.Position=Cay.Counter();
+    Clerk.Direction=FVector(0.,-1.,0.);
+    Clerk.Job=Cay.Service==EMeridianService::Yard || Cay.Service==EMeridianService::Garage ?
+        EPerformance::Workshop : EPerformance::Counter;
+    Points.Add({At(Clerk.Position+FVector(0.,0.,1.44)),{},EUse::Service,Cay.Service});
     const FVector2D Head=Cay.Pier(), Beach=Cay.Rim(-UE_HALF_PI);
     const FVector2D End=Beach+FVector2D(0.,9.);
     const double Deck=VisitorDeckM;

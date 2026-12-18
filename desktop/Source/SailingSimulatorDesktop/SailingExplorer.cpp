@@ -112,7 +112,7 @@ USailingExplorer::EFootSurface GroundFootSurface(const FHitResult& Hit, double W
         case SurfaceType5:return ESurface::Tile;
         case SurfaceType6:return ESurface::Metal;
         case SurfaceType7:return ESurface::Asphalt;
-        case SurfaceType8:return ESurface::Rock;
+        case SurfaceType8: case SurfaceType12:return ESurface::Rock;
         case SurfaceType10:return ESurface::Water;
         case SurfaceType11:return ESurface::Tile;
         default:break;
@@ -127,7 +127,7 @@ USailingExplorer::EFootSurface GroundFootSurface(const FHitResult& Hit, double W
     if (!Material && Component) Material = Component->GetMaterial(0);
     const UMaterial* Base = Material ? Material->GetMaterial() : nullptr;
     const FName Name = Base ? Base->GetFName() : NAME_None;
-    static const FName Timber(TEXT("M_CoastalTimber")), StationTimber(TEXT("M_StationTimber"));
+    static const FName Timber(TEXT("M_CoastalTimber")), StationTimber(TEXT("M_StationWood"));
     static const FName Boulder(TEXT("M_Boulder")), TidalRock(TEXT("M_TidalRock")), Volcano(TEXT("M_VolcanicRock"));
     static const FName Quay(TEXT("M_QuayConcrete")), Masonry(TEXT("M_LighthouseStone")), Ground(TEXT("M_CoastalGround"));
     static const FName CityTimber(TEXT("M_Timber")), Asphalt(TEXT("M_Asphalt")), Paving(TEXT("M_Paving"));

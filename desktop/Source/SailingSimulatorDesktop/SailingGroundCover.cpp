@@ -8,11 +8,34 @@ namespace
 {
 constexpr double CellCm = 600.;
 
+// Match the ground material's world-space meadow breakup. Persistent
+// clearings and ground colour therefore follow the same patch boundaries.
+double MeadowPatch(FVector2D Metres)
+{
+    const double Broad=FMath::Sin(.37*Metres.X+.22*Metres.Y+.74*FMath::Sin(.31*Metres.Y))
+                      *FMath::Cos(.28*Metres.Y-.19*Metres.X);
+    const double Fine=FMath::Sin(1.37*Metres.X-.83*Metres.Y)*FMath::Cos(.91*Metres.Y+.51*Metres.X);
+    return FMath::Clamp(.50+.30*Broad+.16*Fine,0.,1.);
+}
+
+double WalkingTrailClearance(FVector2D XY)
+{
+    const FVector2D LongCay=XY*.01-FVector2D(368.,178.);
+    if (LongCay.X<=-45. || LongCay.X>=78.) return 1000.;
+    const double Across=LongCay.Y+74.-.18*(LongCay.X+32.)-4.*FMath::Sin((LongCay.X+32.)/13.);
+    return FMath::Abs(Across)-1.57;
+}
+
+bool IsWalkingTrail(FVector2D XY)
+{
+    return WalkingTrailClearance(XY)<0.;
+}
+
 bool SoilAt(const AActor& Owner, FVector2D XY, FVector& Point, FVector& Up)
 {
     FName Surface;
     // First hit from above also excludes roofs, decking and paths built over the terrain.
-    return SailingCoastalGround(Owner,XY,Point,Up,10000.,&Surface) && Point.Z>105. && Up.Z>.84 &&
+    return SailingCoastalGround(Owner,XY,Point,Up,10000.,&Surface) && Point.Z>58. && Up.Z>.84 &&
         Surface!=TEXT("SM_Boulder") && Surface!=TEXT("SM_CoastRocks") && Surface!=TEXT("SM_Volcano");
 }
 }
@@ -63,9 +86,13 @@ void USailingGroundCover::Configure(int32 NewProfile)
             Layer->ComponentTags.Add(TEXT("IslandGroundCover"));
             Layer->RegisterComponent();
         }
-        // Finish the material fade before a cell can leave the window.
-        const int32 End=Profile==3 ? 1710 : Profile==2 ? 1150 : 820;
-        Layer->SetCullDistances(End*2/3,End);
+        // Let the larger plants bridge into the middle distance. Small loose
+        // details stay near the viewer, where they can actually read.
+        const bool bCanopyEdge=I==Fern || I==Broadleaf;
+        const bool bLooseDetail=I==Pebble || I==Branch;
+        const int32 End=Profile==3 ? (bCanopyEdge ? 2320 : bLooseDetail ? 1580 : 2110) :
+            Profile==2 ? (bCanopyEdge ? 1520 : bLooseDetail ? 1010 : 1370) : 820;
+        Layer->SetCullDistances(End*(bCanopyEdge ? 55 : 62)/100,End);
         if (I==Branch) Layer->SetCustomPrimitiveDataFloat(12,End);
         Layer->SetCastShadow(Profile>1 || I==Fern || I==Broadleaf);
     }
@@ -81,51 +108,126 @@ void USailingGroundCover::Plant(FIntPoint Cell)
     for (double X : {.25,.75})
         for (double Y : {.25,.75})
             if (!bLand) bLand=SoilAt(*GetOwner(),Origin+FVector2D(X,Y)*CellCm,P,Up);
+    if (!bLand && Profile>1)
+    {
+        // A diagonal sliver of soil at a cell edge may miss all four
+        // interior probes. Keep continuity across those narrow banks.
+        const FVector2D EdgeProbes[]={{.50,.50},{.09,.50},{.91,.50},{.50,.09},{.50,.91}};
+        for (const FVector2D& Edge : EdgeProbes)
+            if ((bLand=SoilAt(*GetOwner(),Origin+Edge*CellCm,P,Up))) break;
+    }
     if (!bLand) return;
 
     TArray<FTransform> Poses[LayerCount];
-    const int32 Samples=Profile==3 ? 76 : Profile==2 ? 56 : 36;
+    const int32 Samples=Profile==3 ? 94 : Profile==2 ? 65 : 36;
     for (int32 I=0; I<Samples; ++I)
     {
         // Each sample has its own stream. Changing profile keeps all shared roots fixed.
         FRandomStream R(HashCombineFast(GetTypeHash(Cell),uint32(I)+19391u));
         const FVector2D Jitter{R.FRand(),R.FRand()};
         const FVector2D XY=Origin+Jitter*CellCm;
-        if (!SoilAt(*GetOwner(),XY,P,Up)) continue;
-        // Keep the authored Long Cay walking trail clear (create_coral_pass.plant_grass).
-        const FVector2D LongCay=XY*.01-FVector2D(368.,178.);
-        if (LongCay.X>-45. && LongCay.X<78. &&
-            FMath::Abs(LongCay.Y+74.-.18*(LongCay.X+32.)-4.*FMath::Sin((LongCay.X+32.)/13.))<1.3) continue;
+        // Reject points in the authored footpath before tracing the terrain.
+        const double TrailClearance=WalkingTrailClearance(XY);
+        if (TrailClearance<0. || !SoilAt(*GetOwner(),XY,P,Up)) continue;
+        // Trampled shoulder: keep the actual trail clear, then fade from
+        // small shoots at its edge to full canopy width farther off the path.
+        const double Verge=FMath::SmoothStep(.08,.75,TrailClearance);
         const double Green=FMath::SmoothStep(110.,295.,P.Z)*FMath::SmoothStep(.84,.96,Up.Z);
-        const double Patchiness=.5+.5*FMath::PerlinNoise2D(XY*.0028);
+        const double Patchiness=MeadowPatch(XY*.01);
+        const double Cover=FMath::SmoothStep(.24,.68,Patchiness);
+        const double Margin=(1.-FMath::SmoothStep(.29,.56,Patchiness))*FMath::SmoothStep(.12,.29,Patchiness);
         const double Roll=R.FRand();
-        ELayer Kind=Grass;
-        if (Roll<.047) Kind=Pebble;
-        else if (Roll<.061 && Green>.40) Kind=Branch;
-        else if (R.FRand()>Green*(.12+1.42*Patchiness)) continue;
-        else if (Patchiness>.53 && Roll<.115) Kind=Roll<.097 ? Fern : Broadleaf;
-        const FQuat Align=FQuat::FindBetweenNormals(FVector::UpVector,Up);
-        const auto Add=[&](FVector At,FVector Scale,double SinkCm)
+        const bool bPioneer=P.Z<112.;
+        if (bPioneer)
         {
-            const FQuat Rotation=Align*FQuat(FVector::UpVector,R.FRand()*UE_TWO_PI);
-            Poses[Kind].Emplace(Rotation,At-Up*SinkCm,Scale);
+            // An intermittent fringe of low dune grass, above the active
+            // swash. Keep bare sand between patches; no woodland here.
+            const double Band=FMath::SmoothStep(60.,112.,P.Z);
+            const double Sheltered=FMath::SmoothStep(.89,.99,Up.Z);
+            if (Roll>(.10+.19*Cover)*Band*Sheltered) continue;
+        }
+        ELayer Kind=Grass;
+        if (!bPioneer)
+        {
+            if (Roll<.047) Kind=Pebble;
+            else if (Roll<.061 && Green>.40) Kind=Branch;
+            else if (R.FRand()>Green*(.065+.86*Cover+.10*Margin)) continue;
+            else if (Margin>.22 && Roll<.19)
+            {
+                // Broad leaves favour low, level margins; ferns take over higher
+                // and on sloping pockets instead of both layers alternating blindly.
+                const double Low=1.-FMath::SmoothStep(235.,520.,P.Z);
+                const double Level=FMath::SmoothStep(.85,.99,Up.Z);
+                const double BroadleafShare=FMath::Lerp(.16,.71,Low*Level);
+                Kind=R.FRand()<BroadleafShare ? Broadleaf : Fern;
+            }
+        }
+        const FQuat Align=FQuat::FindBetweenNormals(FVector::UpVector,Up);
+        const auto Add=[&](FVector At,FVector Scale,double SinkCm,FVector Normal)
+        {
+            // Plants bias towards gravity; stones and driftwood lie on the
+            // actual plane. Sink each pivot along the surface normal.
+            const double Upright=Kind==Grass ? .42 : Kind==Fern || Kind==Broadleaf ? .71 : 0.;
+            const FVector Stem=FMath::Lerp(Normal,FVector::UpVector,Upright).GetSafeNormal();
+            const FQuat Root=FQuat::FindBetweenNormals(FVector::UpVector,Stem);
+            const FQuat Rotation=Root*FQuat(FVector::UpVector,R.FRand()*UE_TWO_PI);
+            Poses[Kind].Emplace(Rotation,At-Normal*SinkCm,Scale);
         };
         if (Kind==Grass)
         {
-            const double Size=R.FRandRange(.25f,.51f);
-            const double Height=Size*(.55+1.17*Patchiness)*R.FRandRange(.76f,1.16f);
-            Add(P,FVector(Size,Size,Height),2.8);
-            // Short blades fill the gaps in the taller tussock on the same tangent plane.
-            const FVector Offset=Align.RotateVector({R.FRandRange(-21.f,21.f),R.FRandRange(-21.f,21.f),0.});
-            Add(P+Offset,FVector(Size*.67,Size*.61,Height*.59),1.9);
+            const double Size=R.FRandRange(.29f,.58f)*(bPioneer ? .73 : 1.);
+            const double Height=Size*(.53+.89*Cover)*R.FRandRange(.68f,1.17f)*(bPioneer ? .55 : 1.);
+            const double Width=Size*FMath::Lerp(.48,1.,Verge);
+            Add(P,FVector(Width*1.14,Width*.94,Height*FMath::Lerp(.35,1.,Verge)),3.1,Up);
+            // Short basal blades are local to the core of a tuft, not a second
+            // uniform layer over every bare patch.
+            if (!bPioneer && Cover>.50 && Profile>1 && TrailClearance>.32)
+            {
+                const FVector Offset=Align.RotateVector({R.FRandRange(-18.f,18.f),R.FRandRange(-18.f,18.f),0.});
+                const FVector2D Footprint(P+Offset);
+                FVector Root,RootNormal;
+                // The companion cannot float over a terrain seam or cross
+                // from the verge onto decking/paths.
+                if (!IsWalkingTrail(Footprint) && SoilAt(*GetOwner(),Footprint,Root,RootNormal) &&
+                    FMath::Abs(Root.Z-(P.Z+Offset.Z))<11. && FVector::DotProduct(RootNormal,Up)>.91)
+                    Add(Root,FVector(Size*.78,Size*.70,Height*.47),2.5,RootNormal);
+            }
         }
         else if (Kind==Pebble)
         {
             const double Size=R.FRandRange(.038f,.145f);
-            Add(P,FVector(Size,Size*.85,Size*.60),Size*18.);
+            Add(P,FVector(Size,Size*.85,Size*.60),Size*18.,Up);
+            // Broken fragments collect on the downhill side of larger stones.
+            // Sample each new root so a cluster cannot bridge a step or a path.
+            if (Profile>1 && Size>.083 && Cover<.72)
+            {
+                const double Azimuth=Up.Z<.998 ? FMath::Atan2(Up.Y,Up.X) : R.FRand()*UE_TWO_PI;
+                for (int32 Chip=0; Chip<Profile-1; ++Chip)
+                {
+                    const double Angle=Azimuth+R.FRandRange(-1.f,1.f);
+                    const double Reach=Size*(155.+Chip*99.+R.FRandRange(0.f,63.f));
+                    const FVector2D Spot=XY+FVector2D(FMath::Cos(Angle),FMath::Sin(Angle))*Reach;
+                    FVector Root,Normal;
+                    if (IsWalkingTrail(Spot) || !SoilAt(*GetOwner(),Spot,Root,Normal) ||
+                        FMath::Abs(FVector::DotProduct(Root-P,Up))>5. || FVector::DotProduct(Up,Normal)<.95) continue;
+                    const double Scale=Size*R.FRandRange(.24f,.54f);
+                    Add(Root,FVector(Scale,Scale*.78,Scale*.54),Scale*17.,Normal);
+                }
+            }
         }
-        else if (Kind==Branch) Add(P,FVector(R.FRandRange(.65f,1.4f),.37,.16),1.);
-        else Add(P,FVector(R.FRandRange(.25f,.56f)),3.);
+        else if (Kind==Branch)
+        {
+            const double Length=R.FRandRange(.62f,1.36f);
+            Add(P,FVector(Length,R.FRandRange(.28f,.47f),R.FRandRange(.12f,.20f)),1.,Up);
+        }
+        else
+        {
+            const double Crown=R.FRandRange(.26f,.58f);
+            const double Height=Crown*R.FRandRange(Kind==Fern ? .54f : .91f,Kind==Fern ? .82f : 1.24f);
+            const double Width=Crown*R.FRandRange(.79f,1.21f);
+            const double Skirt=FMath::Lerp(.38,1.,Verge);
+            Add(P,FVector(Crown*Skirt,Width*Skirt,Height*FMath::Lerp(.58,1.,Verge)),3.,Up);
+        }
     }
     for (int32 I=0; I<LayerCount; ++I)
         if (Layers[I] && Poses[I].Num())
@@ -140,13 +242,16 @@ void USailingGroundCover::Advance(FVector EyeCm, int32 Quality, bool bTarget60)
     const FIntPoint Block(FMath::FloorToInt(EyeCm.X/CellCm),FMath::FloorToInt(EyeCm.Y/CellCm));
     if (!Centre || *Centre!=Block)
     {
-        const int32 Radius=Profile==3 ? 3 : 2;
+        const int32 Radius=Profile==3 ? 4 : 3;
+        // Hold one extra cell ring behind the active view. A quick turn or
+        // short backtrack should not erase and reseed an already faded patch.
+        const int32 Retain=Radius+1;
         Centre=Block;
         Pending.Reset();
         for (auto It=Patches.CreateIterator(); It; ++It)
         {
             const FIntPoint D=It.Key()-Block;
-            if (FMath::Abs(D.X)<=Radius && FMath::Abs(D.Y)<=Radius) continue;
+            if (FMath::Abs(D.X)<=Retain && FMath::Abs(D.Y)<=Retain) continue;
             for (int32 I=0; I<LayerCount; ++I)
                 if (It.Value().Ids[I].Num()) Layers[I]->RemoveInstancesById(It.Value().Ids[I],false);
             It.RemoveCurrent();

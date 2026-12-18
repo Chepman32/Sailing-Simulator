@@ -287,6 +287,8 @@ bool FMeridianShoreMantle::RunTest(const FString&)
     const auto Key=[&](FKey Input,bool bDown)
     {
         Player->InputKey(FInputKeyEventArgs::CreateSimulated(Input,bDown ? IE_Pressed : IE_Released,bDown ? 1.f : 0.f));
+        // Deliver the release before a second synthetic press in the same world frame.
+        if (!bDown && Input!=EKeys::SpaceBar) Player->PlayerTick(1.f/60.f);
     };
     const auto Place=[&](FVector Feet,double Yaw)
     {
@@ -1417,13 +1419,14 @@ bool FMeridianTraversalTest::RunTest(const FString&)
     TestTrue(TEXT("A single gallery purchase equips both devices"),City.HasTraversalKit() && Wallet.Balance()==Balance-6800);
     const bool bLeftHelm=!Explorer.Away();
     if (bLeftHelm) Yacht->ToggleExplorer();
-    const FVector2D Outside(-307.35,-262.);
-    const FVector Start=At(Outside,SampleCoast(OriginM+Outside).GroundM+.10);
+    const auto& Cay=FirstStop(EMeridianService::Gallery);
+    const FVector2D Outside=Cay.Centre+FVector2D(Cay.TowerSize.X*.5+4.,2.);
+    const FVector Start=At(Outside,Cay.Height(Outside,Cay.Distance(Outside))+.10);
     Explorer.Arrive(*Yacht,Start,true);
     for (int32 I=0;I<12;++I) City.Advance(*Yacht,.12f);
     Explorer.SetWorldRotation(FRotator(48,180,0));
     const FString Cast=Explorer.UseTraversalKit(*Yacht,false);
-    TestTrue(TEXT("The climbing line attaches to the physical port-office wall"),Cast.IsEmpty());
+    TestTrue(TEXT("The climbing line attaches to the Glass Cay tower wall"),Cast.IsEmpty());
     for (int32 I=0;I<46;++I) Explorer.Advance(*Yacht,1.f/60.f);
     TestTrue(TEXT("Reeling raises the player's footing"),Explorer.ShoreFooting().Z>Start.Z+35.);
     const FVector Launch=At(FVector2D(189.,69.),23.);

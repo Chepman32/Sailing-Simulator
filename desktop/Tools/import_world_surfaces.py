@@ -234,7 +234,12 @@ def verify_coastal_lighting():
                 or not EDIT.get_material_property_input_node(surface, props.MP_OPACITY)
                 or EDIT.get_material_property_input_node(surface, props.MP_EMISSIVE_COLOR)):
             raise RuntimeError(f"Missing lit transparency or unexpected self-illumination on {name}")
+    rock = ASSETS.load_asset("/Game/Coastal/Materials/M_TidalRock")
+    if not rock or not rock.get_editor_property("used_with_instanced_static_meshes"):
+        raise RuntimeError("Tidal rock must support instanced ground cover")
     for name, source in (("CoconutPalm_0","palm_tree_bark"), ("CoastalPane","SurfaceImperfections003"),
+                         ("IslandTree02_0","palm_tree_bark"), ("IslandTree02_2","palm_tree_bark"),
+                         ("JacarandaTree_0","palm_tree_bark"), ("JacarandaTree_1","palm_tree_bark"),
                          ("CoastalGround","grass_ground")):
         asset = ASSETS.load_asset("/Game/Coastal/Materials/M_" + name)
         if not asset or not uses_source(asset,source):

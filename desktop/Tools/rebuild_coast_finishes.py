@@ -13,6 +13,18 @@ import coastal_materials as coast
 
 def main():
     source = Path(__file__).resolve().parents[1] / "Saved/CoastalSources"
+    if os.environ.get("SAILING_BARK_ONLY") == "1":
+        os.environ["SAILING_REFRESH_COASTAL_MATERIALS"] = "IslandTree02,JacarandaTree"
+        coast.downloaded_coastal_materials(source, ["IslandTree02","JacarandaTree"])
+        return
+    if os.environ.get("SAILING_SHORE_CONTACT_ONLY") == "1":
+        coast.shore_blades("M_DuneGrass", False)
+        for name in ("M_TidalRock", "M_Boulder"):
+            asset = coast.ASSETS.load_asset(f"{coast.ROOT}/Materials/{name}")
+            if not asset.get_editor_property("used_with_instanced_static_meshes"):
+                coast.save(asset)
+        island.city_materials({"Timber", "Concrete", "Rail"})
+        return
     coast.airborne()
     coast.storm_spindrift(source)
     if os.environ.get("SAILING_COAST_AIR_ONLY") == "1":
@@ -26,8 +38,9 @@ def main():
     coast.shore_blades("M_DuneGrass", False)
     coast.foliage()
     if (source / "CoastalModels/materials.json").exists():
-        os.environ["SAILING_REFRESH_COASTAL_MATERIALS"] = "CoconutPalm"
-        coast.downloaded_coastal_materials(source, ["CoconutPalm"])
+        trees = ["CoconutPalm", "IslandTree02", "JacarandaTree"]
+        os.environ["SAILING_REFRESH_COASTAL_MATERIALS"] = ",".join(trees)
+        coast.downloaded_coastal_materials(source, trees)
     else:
         unreal.log_warning("Keeping the imported coconut atlas. Prepare CoastalModels to rebuild it.")
     island.city_materials({"Timber", "Concrete", "Rail"})

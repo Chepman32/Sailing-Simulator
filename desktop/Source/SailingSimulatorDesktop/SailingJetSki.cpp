@@ -322,6 +322,15 @@ void ASailingJetSki::Advance(ASailingYachtPawn& Yacht, float Dt)
     }
 }
 
+FVector2D ASailingJetSki::WaterlineSizeM() const
+{
+    if (IsExpedition()) return {34.,8.};
+    if (IsTender()) return FVector2D(TenderSizeM);
+    if (bMotoryacht) return {10.3,3.2};
+    if (bLaunch) return {5.84,2.0};
+    return {2.4,1.};
+}
+
 void ASailingJetSki::StepPose(const ASailingYachtPawn& Yacht, double Dt)
 {
     const FVector2D Bow = Motion.Bow();
@@ -331,8 +340,8 @@ void ASailingJetSki::StepPose(const ASailingYachtPawn& Yacht, double Dt)
     // in which the renderer advances by two or three simulation steps.
     if (Dt==StepSeconds) Frame.TimeS-=Accumulator;
     const auto Height = [&](FVector2D At) { return Yacht.RenderedSurfaceHeightM(At,Frame); };
-    const double Length=IsExpedition() ? 34. : IsTender() ? TenderSizeM.X : bMotoryacht ? 10.3 : bLaunch ? 5.84 : 2.4;
-    const double Width=IsExpedition() ? 8. : IsTender() ? TenderSizeM.Y : bMotoryacht ? 3.2 : bLaunch ? 2.0 : 1.;
+    const FVector2D Waterline=WaterlineSizeM();
+    const double Length=Waterline.X, Width=Waterline.Y;
     const double Fore = Height(PositionM + Bow * (Length*.5)), Aft = Height(PositionM - Bow * (Length*.5));
     const double Left = Height(PositionM - Beam * (Width*.5)), Right = Height(PositionM + Beam * (Width*.5));
     const double Plane = IsExpedition() ? 0. : Motion.Planing();

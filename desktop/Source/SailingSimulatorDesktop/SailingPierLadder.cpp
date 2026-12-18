@@ -11,7 +11,9 @@ namespace
 // Ladder space is centimetres, facing inland. The origin is the top edge of the deck.
 constexpr double RailX=-21., RailY=30.5, CrownZ=65., Bend=23., RailBottom=-385., RungSpace=30.;
 constexpr double LadderLandingX=81., MantleLandingX=73.;
-constexpr double ShoreMantleReach=116., ShoreMantleMinRise=56., ShoreMantleMaxRise=190.;
+// Include the 2.24 m east plinth during ascent. The current eye-to-lip
+// distance still limits the grab, independent of the height at takeoff.
+constexpr double ShoreMantleReach=116., ShoreMantleMinRise=56., ShoreMantleMaxRise=230.;
 constexpr double MantleEyeClearance=14., MantleHandSpacing=26., UpperArmLength=32., ForearmLength=27.;
 struct FRing { FVector Center; double Width, Depth; };
 
@@ -527,7 +529,9 @@ bool USailingExplorer::TryMantle(const ASailingYachtPawn& Yacht,FVector Directio
         if (bFromShore)
         {
             if (Rise<ShoreMantleMinRise || Rise>ShoreMantleMaxRise ||
-                Top.ImpactPoint.Z<Feet.Z+18. || Top.ImpactPoint.Z>Eye.Z+42.) continue;
+                // Wait for the shoulder to rise within arm's reach. At first
+                // contact the wrist has to clear the lip as well as reach it.
+                Top.ImpactPoint.Z<Feet.Z+18. || Top.ImpactPoint.Z>Eye.Z+15.) continue;
         }
         else if (Rise<4.) continue;
 
@@ -548,12 +552,17 @@ bool USailingExplorer::TryMantle(const ASailingYachtPawn& Yacht,FVector Directio
         }
 
         const FVector LocalStart=Frame.InverseTransformPositionNoScale(Eye);
-        constexpr int32 PathSamples=20;
+        // Peak wrist extension can fall between the 10% and 15% poses.
+        // Sample the initial reach at 1% intervals before committing to the
+        // pull. A jump can then keep rising until both arms reach safely.
+        const int32 ReachSamples=bFromShore ? 25 : 0;
+        const int32 PathSamples=bFromShore ? ReachSamples+15 : 20;
         FVector Previous=LocalStart;
+        double Before=0.;
         bool bPathClear=true;
         for (int32 I=1; I<=PathSamples; ++I)
         {
-            const double T=double(I)/PathSamples, Before=double(I-1)/PathSamples;
+            const double T=I<=ReachSamples ? I*.01 : 1.-(PathSamples-I)*.05;
             const FVector Next=MantleEyeAt(LocalStart,T,bFromShore,EyeHeight,CrouchEyeHeight);
             if (!MantleSegmentClear(Query,Frame.TransformPosition(Previous),Frame.TransformPosition(Next),
                     Before,T,StartHeight,LocalStart.Z) ||
@@ -563,6 +572,7 @@ bool USailingExplorer::TryMantle(const ASailingYachtPawn& Yacht,FVector Directio
                 break;
             }
             Previous=Next;
+            Before=T;
         }
         if (!bPathClear) continue;
 

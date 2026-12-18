@@ -38,7 +38,7 @@ public:
     void SelectCondition(int32 Index);
     void SelectLighting(int32 Choice);
     void SelectWeather(int32 Choice);
-    void SetGraphicsQuality(int32 Level, bool bTarget60);
+    void SetGraphicsQuality(int32 Level, bool bTarget60, bool bHardwareTracing);
     float NightWeight() const { return Strengths[3]+.68f*Strengths[4]; }
     float CityLightWeight() const { return Strengths[3]+.16f*Strengths[1]+.84f*Strengths[4]; }
     float Rainfall() const { return RainRate; }
@@ -131,6 +131,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<ASailingSea> SeaActor;
     FVector RainTravel = FVector::ZeroVector;
     float SurfaceWetness = 0.f;
+    FLinearColor GrassContact = FLinearColor::Transparent;
     float RainRate = 0.f;
     FBox LastRainShelter{ForceInit};
     float SeaScale = 1.f;

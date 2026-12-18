@@ -277,8 +277,174 @@ void ASailingMegaIsland::Build()
 {
     const auto Cays=Sailing::Islands::Cays();
     for (int32 I=0; I<Cays.Num(); ++I) BuildIsland(Cays[I],I);
+    // Decorative sediment only. The existing rocks and pier still own
+    // gameplay collision, while two shared batches cover all surveyed cays.
+    TInlineComponentArray<UProceduralMeshComponent*> ShoreTerrain(this);
+    auto* Shingle=Batch(TEXT("Coastal_Boulder"),NAME_None,false,5100,false,TEXT("CoastalShingle"));
+    auto* Cobbles=Batch(TEXT("Coastal_CoastRocks"),NAME_None,false,8100,false,TEXT("CoastalCobbles"));
+    auto* Shelves=Batch(TEXT("Coastal_CoastRocks"),NAME_None,false,10700,false,TEXT("ExposedRockShelves"));
+    auto* TideGrit=Batch(TEXT("Coastal_Boulder"),NAME_None,false,1900,false,TEXT("TideGrit"));
+    for (auto* Fine : {Shingle,TideGrit})
+        if (Fine)
+        {
+            Fine->SetAffectDistanceFieldLighting(false);
+            Fine->SetVisibleInRayTracing(false);
+        }
+    for (int32 I=0; Shingle && I<Cays.Num(); ++I)
+    {
+        const auto& Cay=Cays[I];
+        const auto* Found=ShoreTerrain.FindByPredicate([&](const UProceduralMeshComponent* Mesh)
+        {
+            return Mesh->ComponentHasTag(TEXT("IslandTerrain")) &&
+                FVector2D(Mesh->GetRelativeLocation()).Equals(Cay.Centre*100.,1.);
+        });
+        if (!Found) continue;
+        const FVector2D Beach=Cay.Rim(-UE_HALF_PI);
+        FCollisionQueryParams Query;
+        Query.bTraceComplex=true;
+        const auto Place=[&](FVector2D Spot, double Span, bool bCobble, FRandomStream& Rock,
+                              const FVector2D* BedrockAxis=nullptr,UHierarchicalInstancedStaticMeshComponent* OverrideBatch=nullptr)
+        {
+            const FVector Probe=GetActorLocation()+FVector(Spot,0.)*100.;
+            FHitResult Hit;
+            if (!(*Found)->LineTraceComponent(Hit,Probe+FVector(0,0,410),Probe-FVector(0,0,110),Query) ||
+                Hit.ImpactNormal.Z<.74) return;
+            const FVector Contact=(Hit.ImpactPoint-GetActorLocation())*.01;
+            if (Contact.Z < (BedrockAxis ? -.35 : -.42) || Contact.Z > (BedrockAxis ? .42 : 1.65)) return;
+            const double Height=BedrockAxis ? Span*Rock.FRandRange(.13,.21)
+                : Span*Rock.FRandRange(bCobble ? .35 : .23,bCobble ? .57 : .49);
+            const FVector Size(Span,Span*(BedrockAxis ? Rock.FRandRange(.31,.59) : Rock.FRandRange(.59,1.24)),Height);
+            const double Heading=BedrockAxis ? FMath::Atan2(BedrockAxis->Y,BedrockAxis->X)+Rock.FRandRange(-.21,.21)
+                : Rock.FRandRange(0.,UE_TWO_PI);
+            FVector SeatNormal=Hit.ImpactNormal;
+            double SeatDepth=BedrockAxis ? .74 : .57;
+            if (BedrockAxis)
+            {
+                // A long coastal shelf must be seated at both ends, not just
+                // balanced on its centre hit above an unseen terrain step.
+                const FVector Run(FMath::Cos(Heading),FMath::Sin(Heading),0.);
+                FHitResult Ends[2];
+                for (int32 End=0;End<2;++End)
+                {
+                    const FVector P=Hit.ImpactPoint+Run*(Span*38.*(End ? 1. : -1.));
+                    if (!(*Found)->LineTraceComponent(Ends[End],P+FVector(0,0,85),P-FVector(0,0,85),Query) ||
+                        FVector::DotProduct(Ends[End].ImpactNormal,Hit.ImpactNormal)<.83) return;
+                }
+                const double MidZ=.5*(Ends[0].ImpactPoint.Z+Ends[1].ImpactPoint.Z);
+                if (FMath::Abs(MidZ-Hit.ImpactPoint.Z)>Height*55.) return;
+                SeatNormal=(Hit.ImpactNormal*2.+Ends[0].ImpactNormal+Ends[1].ImpactNormal).GetSafeNormal();
+                SeatDepth+=FMath::Clamp((Hit.ImpactPoint.Z-MidZ)/(Height*100.),0.,.25);
+            }
+            const FQuat Ground=FQuat::FindBetweenNormals(FVector::UpVector,SeatNormal);
+            const FQuat Turn(FVector::UpVector,Heading);
+            const FTransform Pose(Ground*Turn,(Contact-SeatNormal*Height*SeatDepth)*100.,Size);
+            auto* Instances=OverrideBatch ? OverrideBatch
+                : BedrockAxis && Shelves ? Shelves : bCobble && Cobbles ? Cobbles : Shingle;
+            Instances->AddInstance(MeshPlacement(Instances->GetStaticMesh()->GetBoundingBox(),Pose));
+        };
+        // Banded but interrupted pebble fields: a few promontories carry
+        // cobbles while the open arcs between them retain unbroken sand.
+        const int32 Sectors=Cay.Radii.GetMin()>50. ? 19 : 14;
+        for (int32 Sector=0; Sector<Sectors; ++Sector)
+        {
+            FRandomStream Field(HashCombineFast(uint32(I)+71023u,uint32(Sector)+203u));
+            const double Angle=(Sector+Field.FRandRange(.14,.86))*UE_TWO_PI/Sectors;
+            const double Exposure=.56+.25*FMath::Cos(3.*Angle+Cay.Phase)
+                +.16*FMath::Sin(5.*Angle-Cay.Phase);
+            if (Field.FRand()>Exposure) continue;
+            const FVector2D Axis(FMath::Cos(Angle),FMath::Sin(Angle));
+            const FVector2D Tangent(-Axis.Y,Axis.X);
+            const FVector2D Rim=Cay.Rim(Angle,Field.FRandRange(-4.3,.8));
+            const double Spread=Field.FRandRange(3.2,6.8);
+            // The higher-energy headlands expose slabs in coherent bands.
+            // Confine the large silhouettes to the intertidal zone rather
+            // than adding invisible obstacles to the dry walking route.
+            if (Exposure>.71 && Shelves)
+            {
+                FRandomStream Bedrock(HashCombineFast(uint32(I)+83017u,uint32(Sector)+917u));
+                constexpr double RimStep=.008;
+                const double ShelfInset=Bedrock.FRandRange(-1.25,1.10);
+                const FVector2D RimDerivative=(Cay.Rim(Angle+RimStep,ShelfInset)
+                    -Cay.Rim(Angle-RimStep,ShelfInset))/(2.*RimStep);
+                const double MetresPerRadian=FMath::Max(1.,RimDerivative.Size());
+                const int32 Rows=Bedrock.RandRange(2,4);
+                for (int32 J=0;J<Rows;++J)
+                {
+                    const double Along=(J-.5*(Rows-1))*1.65+Bedrock.FRandRange(-.30,.30);
+                    const double A=Angle+Along/MetresPerRadian;
+                    const double Inset=ShelfInset+Bedrock.FRandRange(-.55,.70);
+                    const FVector2D Spot=Cay.Rim(A,Inset);
+                    // Follow the irregular rim itself, not the tangent to an
+                    // imaginary circular island, including when a band turns.
+                    const FVector2D LocalTangent=(Cay.Rim(A+RimStep,Inset)
+                        -Cay.Rim(A-RimStep,Inset)).GetSafeNormal();
+                    if (LocalTangent.IsNearlyZero()) continue;
+                    if (Cay.HasPier() && FMath::Abs(Spot.X-Beach.X)<8. && FMath::Abs(Spot.Y-Beach.Y)<24.) continue;
+                    Place(Spot,Bedrock.FRandRange(1.10,2.38),true,Bedrock,&LocalTangent);
+                }
+            }
+            for (int32 J=0; J<12; ++J)
+            {
+                const FVector2D Spot=Rim+Tangent*Field.FRandRange(-Spread,Spread)
+                    +Axis*Field.FRandRange(-1.6,1.5);
+                if (Cay.HasPier() && FMath::Abs(Spot.X-Beach.X)<5.9 &&
+                    FMath::Abs(Spot.Y-Beach.Y)<22.) continue;
+                const bool bCobble=J<3 && Exposure>.48;
+                const double Span=bCobble ? Field.FRandRange(.43,.88)
+                    : .065+.315*FMath::Pow(Field.FRand(),2.15);
+                Place(Spot,Span,bCobble,Field);
+            }
+        }
+        // Interrupted upper tide deposits, roughly parallel to the actual
+        // shoreline. Leave clear arcs of sand between the sorted deposits.
+        // This is embedded aggregate, not a row of unreachable collectible props.
+        const int32 TidePatches=TideGrit ? (Cay.Radii.GetMin()>50. ? 13 : 9) : 0;
+        for (int32 Patch=0;Patch<TidePatches;++Patch)
+        {
+            FRandomStream Tide(HashCombineFast(uint32(I)+47731u,uint32(Patch)+163u));
+            const double Angle=(Patch+Tide.FRandRange(.20,.80))*UE_TWO_PI/TidePatches;
+            const double Retention=.51+.26*FMath::Cos(2.*Angle+Cay.Phase)
+                -.17*FMath::Cos(5.*Angle-Cay.Phase);
+            if (Tide.FRand()>Retention) continue;
+            const double Span=Tide.FRandRange(2.1,5.9);
+            const double Recess=Tide.FRandRange(-4.9,-1.7);
+            const double AngularSpan=Span/Cay.Radii.GetMin();
+            const int32 Grains=Tide.RandRange(7,12);
+            for (int32 J=0;J<Grains;++J)
+            {
+                const double U=Tide.FRandRange(-1.,1.);
+                // The old swash line has irregular shoulders rather than a
+                // fixed distance to the water across each island.
+                const double Shore=Recess+.45*FMath::Sin(U*3.1+Angle*2.7)+Tide.FRandRange(-.32,.32);
+                const FVector2D Spot=Cay.Rim(Angle+U*AngularSpan,Shore);
+                if (Cay.HasPier() && FMath::Abs(Spot.X-Beach.X)<8. && FMath::Abs(Spot.Y-Beach.Y)<24.) continue;
+                const double Grain=.035+.155*FMath::Pow(Tide.FRand(),2.1)*(1.-.44*FMath::Abs(U));
+                Place(Spot,Grain,false,Tide,nullptr,TideGrit);
+            }
+        }
+        // Sparse shingle at the two flanks of the finished landing. Leave
+        // the central ramp clear at full player width.
+        if (Cay.HasPier())
+            for (int32 Side : {-1,1})
+                for (int32 Patch=0; Patch<5; ++Patch)
+                {
+                    FRandomStream Gravel(73123+I*439+Side*97+Patch*13);
+                    const FVector2D Centre=Beach+FVector2D(Side*(4.4+Patch*2.7),Gravel.FRandRange(-1.6,4.4));
+                    for (int32 J=0; J<11; ++J)
+                    {
+                        const double Angle=Gravel.FRandRange(0.,UE_TWO_PI);
+                        const double Radius=FMath::Sqrt(Gravel.FRand())*Gravel.FRandRange(.9,2.1);
+                        const FVector2D Spot=Centre+FVector2D(FMath::Cos(Angle),FMath::Sin(Angle)*.68)*Radius;
+                        Place(Spot,.048+.32*FMath::Pow(Gravel.FRand(),2.6),false,Gravel);
+                    }
+                }
+    }
+    UE_LOG(LogTemp,Verbose,TEXT("Coastal sediment: %d shingle, %d cobble instances"),
+        Shingle ? Shingle->GetInstanceCount() : 0,Cobbles ? Cobbles->GetInstanceCount() : 0);
     BuildIslandBoatLines();
     SpaceOriginalPalms();
+    PopulateOriginalIslands();
+    BuildLife();
     for (const auto& Entry : Batches) Entry.Value->BuildTreeIfOutdated(false,true);
 }
 
