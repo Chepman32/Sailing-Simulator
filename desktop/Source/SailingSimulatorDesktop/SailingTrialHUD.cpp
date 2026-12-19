@@ -244,23 +244,35 @@ void ASailingTrialHUD::DrawHUD()
     const FString Notice = Player->NoticeText();
     if (const float Fade=Explorer.RecoveryFade(); Fade>0.f)
         DrawRect(FLinearColor(0.f,0.f,0.f,Fade),0.,0.,ScreenWidth,ScreenHeight);
-    constexpr float BarWidth=78.f*1.75f, VitalsWidth=BarWidth+96.f, BarHeight=6.f*1.3f;
+    constexpr float BarWidth=78.f*1.75f, VitalsWidth=BarWidth+80.f, BarHeight=6.f*1.3f;
     const float HealthX=ScreenWidth-VitalsWidth-16.f, HealthY=Explorer.Away() ? 16.f : 52.f;
-    Paint.Box(ETile::Card,HealthX,HealthY,VitalsWidth,55,8);
+    const bool bShowAir=Explorer.ShowAirGauge();
+    Paint.Box(ETile::Card,HealthX,HealthY,VitalsWidth,bShowAir ? 53.f : 32.f,8);
     const FLinearColor HealthTint=FLinearColor(.90f,.31f,.24f);
     DrawRect(HealthTint,HealthX+12,HealthY+15,10,2);
     DrawRect(HealthTint,HealthX+16,HealthY+11,2,10);
     const auto Vital=[&](float Y,float Amount,FLinearColor Tint)
     {
-        DrawRect(FLinearColor(.15f,.19f,.20f),HealthX+50,Y+4.1f,BarWidth,BarHeight);
-        DrawRect(Tint,HealthX+50,Y+4.1f,BarWidth*Amount,BarHeight);
+        DrawRect(FLinearColor(.15f,.19f,.20f),HealthX+34,Y+4.1f,BarWidth,BarHeight);
+        DrawRect(Tint,HealthX+34,Y+4.1f,BarWidth*Amount,BarHeight);
         Paint.Label(FString::Printf(TEXT("%d%%"),FMath::RoundToInt(Amount*100)),
-            HealthX+58+BarWidth,Y,12,Muted,true,34);
+            HealthX+42+BarWidth,Y,12,Muted,true,34);
     };
     Vital(HealthY+8,DisplayedHealth,HealthTint);
-    const FLinearColor AirTint(.35f,.78f,.96f);
-    Paint.Label(TEXT("Air"),HealthX+12,HealthY+30,10,AirTint,true,34);
-    Vital(HealthY+28,Explorer.AirFraction(),AirTint);
+    if (bShowAir)
+    {
+        const FLinearColor AirTint(.35f,.78f,.96f);
+        const float X=HealthX+17, Y=HealthY+36;
+        DrawLine(X,Y-7,X,Y-1,AirTint,1.5f);
+        for (float Side : {-1.f,1.f})
+        {
+            DrawLine(X,Y-1,X+Side*3,Y+1,AirTint,1.5f);
+            const FVector2D Lung[]={{2,4},{2,-2},{3,-4},{5,-3},{7,1},{7,5},{6,6},{2,4}};
+            for (int32 I=1; I<UE_ARRAY_COUNT(Lung); ++I)
+                DrawLine(X+Side*Lung[I-1].X,Y+Lung[I-1].Y,X+Side*Lung[I].X,Y+Lung[I].Y,AirTint,1.4f);
+        }
+        Vital(HealthY+28,Explorer.AirFraction(),AirTint);
+    }
     if (Explorer.Incapacitated()) return;
     if (!Notice.IsEmpty())
     {
@@ -414,7 +426,7 @@ void ASailingTrialHUD::DrawHUD()
         Action(Name,Glyph,Label,Key,ActionRight-Width,15,Width,38,Style,FLinearColor::White,true);
         ActionRight -= Width+7;
     };
-    TopAction(TEXT("Overboard"),ETile::Overboard,TEXT("Overboard"),TEXT("T"),65,ETile::Emergency);
+    TopAction(TEXT("Overboard"),ETile::Overboard,TEXT("Overboard"),Helm.Mooring.Active() ? TEXT("") : TEXT("T"),65,ETile::Emergency);
     TopAction(TEXT("Radio"),ETile::Radio,TEXT("Radio"),TEXT("0"),65);
     TopAction(TEXT("Sound"),ETile::Sound,Player->Sound().Enabled() ? TEXT("Sound on") : TEXT("Sound off"),TEXT("M"),65);
     TopAction(TEXT("Help"),ETile::Help,TEXT("Controls"),TEXT("H"),65);
@@ -434,7 +446,7 @@ void ASailingTrialHUD::DrawHUD()
 
     constexpr float EngineWidth=132, EngineHeight=48;
     const float EngineX=Right-15-EngineWidth, EngineY=Bottom-EngineHeight-2;
-    if (Helm.bEngineOn)
+    if (Helm.bEngineOn || (Helm.Mooring.Active() && !Helm.Mooring.bReleasing))
     {
         constexpr float LeverWidth=104;
         const float Axis=EngineX+EngineWidth*.5f;

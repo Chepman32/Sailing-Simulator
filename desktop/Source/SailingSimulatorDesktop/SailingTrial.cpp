@@ -334,9 +334,27 @@ void ASailingYachtPawn::SetRudder(double Value)
     bKeyboardRudder = false;
 }
 
+void ASailingYachtPawn::SetThrottle(double Value)
+{
+    if (MooringInProgress()) return;
+    if (Helm.Mooring.Active() && !Helm.Mooring.bReleasing && !FMath::IsNearlyZero(Value))
+    {
+        ReleaseMooring();
+        if (!Helm.Mooring.bReleasing) return;
+        // A direct lever command selects its own gear, including astern.
+        Helm.bEngineOn = true;
+    }
+    Helm.Throttle = FMath::Clamp(Value, -1.0, 1.0);
+}
+
 void ASailingYachtPawn::SetEngineRunning(bool bRunning)
 {
-    if (bRunning && (Helm.Mooring.Active() || MooringInProgress())) return;
+    if (bRunning && MooringInProgress()) return;
+    if (bRunning && Helm.Mooring.Active())
+    {
+        ReleaseMooring();
+        if (!Helm.Mooring.bReleasing) return;
+    }
     if (bRunning && !Helm.bEngineOn && FMath::Abs(Helm.Throttle) <= 0.08)
     {
         SetThrottle(0.12);
@@ -346,7 +364,8 @@ void ASailingYachtPawn::SetEngineRunning(bool bRunning)
 
 void ASailingYachtPawn::DriveHelm(float DeltaSeconds, int32 Steering, int32 Throttle, int32 Ease)
 {
-    if (Helm.Mooring.Active() || MooringInProgress()) return;
+    if (MooringInProgress()) return;
+    if (Helm.Mooring.Active() && !Helm.Mooring.bReleasing && !Throttle) return;
     constexpr double RudderRate = 6.5;
     constexpr double RudderCenteringRate = 8.0;
     if (Steering != 0)
@@ -774,7 +793,10 @@ void ASailingYachtPawn::AdvanceMooring(double Dt)
 
 void ASailingYachtPawn::ReleaseMooring()
 {
-    if (!MooringInProgress() && Helm.Mooring.Active() && !SkipperView->Away()) Helm.Mooring.bReleasing = true;
+    if (MooringInProgress() || !Helm.Mooring.Active() || Helm.Mooring.bReleasing ||
+        SkipperView->Away() || SkipperView->Incapacitated()) return;
+    Helm.Mooring.bReleasing = true;
+    if (City) City->IslandAudio()->Event(TEXT("Veh_CastOff"), GetActorLocation(), .4f);
 }
 
 FVector ASailingYachtPawn::WorldFocus() const
@@ -1026,6 +1048,7 @@ void ASailingYachtPawn::AsyncPhysicsTickActor(float DeltaSeconds, float SimTime)
         OriginCm / CmPerM, CenterOfMassCm / CmPerM, Rotation, Body->V() / CmPerM, Body->W()
     };
     const float Scale = SeaScale.load(std::memory_order_relaxed);
+    Controls.bByPier = Coast && Coast->ByPier(FVector2D(State.OriginM));
     if (DockingDrive.Weight > 0.) Controls.AnchorM = FVector2D(State.OriginM);
     Sailing::FLoads Loads = Sailing::CalculateLoads(State, Controls, SimTime, Scale, bCoralPass, &ContactWaves, &PhysicsWakeTrail, &TrafficWaves);
     DockingDrive.Apply(State, Loads);

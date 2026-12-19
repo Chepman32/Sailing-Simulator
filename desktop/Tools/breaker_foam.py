@@ -59,7 +59,7 @@ def spray_atlas():
         # Neighbouring jets share a launch direction. Smaller droplets spread
         # away from each jet as drag carries them over the falling sheet.
         count = 100000
-        jet_count = 115
+        jet_count = 58
         jet = rng.integers(0, jet_count, count)
         source = rng.uniform(-.23,.23,jet_count)[jet]
         spread = rng.normal(0,.13,jet_count)[jet] + source*.67
@@ -67,8 +67,8 @@ def spray_atlas():
         foot = rng.uniform(-.040,.065,jet_count)[jet]
         eddy = rng.uniform(-.10,.10,jet_count)[jet]
         age = rng.uniform(.04,1.2,count)
-        side = (.5 + source + rng.normal(0,.012,count) + age*spread
-                + age**2*(.12 + rng.normal(0,.09,count)) + eddy*age*np.sin(4*age))
+        side = (.5 + source + rng.normal(0,.005,count) + age*spread
+                + age**2*(.12 + rng.normal(0,.071,count)) + eddy*age*np.sin(4*age))
         altitude = foot + age*(lift+rng.normal(0,.075,count)) - .48*age**2
         row = (.93-altitude*1.24)*size
         col = side*size
@@ -79,7 +79,7 @@ def spray_atlas():
         def blur(sigma):
             return np.fft.ifft2(spectrum*np.exp(-2*np.pi**2*sigma**2*radius2)).real
         veil = np.maximum(0,blur(8))
-        threads = np.maximum(0,blur(1.3))
+        threads = np.maximum(0,blur(.85))
         # A gutter surrounds each tile so mips fade out at the card boundary.
         edge = smooth(.012,.09,np.minimum.reduce((x,y,1-x,1-y))) * (1-smooth(.70,.98,y))
         texture = np.stack((1-np.exp(-threads*.55),1-np.exp(-veil*.45),
@@ -123,15 +123,27 @@ def bake(directory):
     u += .019 * noise(u, v, 9, rng)
     u += .0028 * noise(u, v, 43, rng)
     v += .0032 * noise(u, v, 39, rng)
-    density = .52 + .30 * noise(u, v, 8, rng) + .13 * noise(u, v, 23, rng)
-    grain = noise(u, v, 85, rng)
-    filaments = 1 - smooth(.025, .235, cell_walls(u, v, 12, rng))
-    bubbles = 1 - smooth(.02, .24, cell_walls(u, v, 38, rng))
-    # Old films drain, leaving interconnected strands and small rafts of beads.
-    rafts = smooth(.38, .65, density + .09 * grain)
-    lace = np.maximum(filaments * (.50 + .45 * rafts), bubbles * rafts * .83)
-    # Freshly aerated water still has small pockets of open water in the sheet.
-    pores = smooth(.22, .70, density + .34 * bubbles + .14 * grain)
+    # Fold the draining film around eddies on a torus so opposite edges tile.
+    # A compact rotation preserves area, unlike adding noise to both coordinates.
+    for radius in (.17, .105, .067):
+        for cx, cy in rng.random((7, 2)):
+            dx, dy = u-cx-np.rint(u-cx), v-cy-np.rint(v-cy)
+            angle = rng.uniform(-3.6, 3.6) * (1-smooth(0., radius, np.hypot(dx, dy)))
+            c, s = np.cos(angle)-1., np.sin(angle)
+            u += c*dx - s*dy
+            v += s*dx + c*dy
+    folds = noise(u, v, 14, rng)
+    grain = noise(u, v, 95, rng)
+    flecks = noise(x, y, 274, rng)
+    density = .51 + .32*noise(u, v, 6, rng) + .14*folds + .09*noise(u, v, 37, rng)
+    # Large rafts tear along stretched density contours. Closed cells only
+    # survive locally at the smaller bubble scale.
+    filaments = 1-smooth(.018, .17, np.abs(folds+.12*grain+.045*flecks))
+    bubbles = 1-smooth(.015, .21, cell_walls(u, v, 51, rng))
+    rafts = smooth(.37, .66, density + .11*grain + .08*flecks)
+    lace = np.maximum(filaments*(.22+.73*rafts), bubbles*(.17+.83*rafts))
+    lace = np.maximum(lace, rafts*smooth(.14, .84, grain+.5*flecks))
+    pores = smooth(.25, .72, density + .30*bubbles + .19*grain + .11*flecks)
     rgb = np.stack((lace, density, pores), axis=2)
     directory.mkdir(parents=True, exist_ok=True)
     write_texture(directory / "T_BreakerFoam.tga", rgb)

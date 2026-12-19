@@ -1,7 +1,9 @@
 #include "SailingShoreGuard.h"
 #include "SailingIslandCoast.h"
 #include "SailingArchipelago.h"
+#include "SailingMegaIsland.h"
 
+#include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
@@ -27,6 +29,17 @@ FVector2D OffsetFromSegment(FVector2D Offset, FVector2D Segment, double InverseL
 
 FShoreMap::FShoreMap(UWorld& World)
 {
+    // Snapshot the actual decks, including the yard extension, before async physics begins.
+    for (TActorIterator<ASailingMegaIsland> Island(&World); Island; ++Island)
+    {
+        TInlineComponentArray<UBoxComponent*> Boxes(*Island);
+        for (const auto* Box : Boxes)
+        {
+            if (!Box->ComponentHasTag(TEXT("PierFender"))) continue;
+            const FBox Bounds = Box->Bounds.GetBox();
+            PierFenders.Emplace(FVector2D(Bounds.Min)*.01, FVector2D(Bounds.Max)*.01);
+        }
+    }
     if (World.GetMapName().EndsWith(TEXT("CoralPass")))
         for (const auto& Cay : Islands::Cays())
         {
@@ -133,6 +146,15 @@ double FShoreMap::OffshoreDistanceM(FVector2D ListenerM, double LimitM) const
         if (bInside) return 0.;
     }
     return FMath::Sqrt(BestSquared);
+}
+
+bool FShoreMap::ByPier(FVector2D CenterM) const
+{
+    // Leave steering to the skipper within a hull radius plus two metres of manoeuvring room.
+    constexpr double Reach = 6.2 + 2.;
+    for (const auto& Pier : PierFenders)
+        if (Pier.ComputeSquaredDistanceToPoint(CenterM) <= Reach*Reach) return true;
+    return false;
 }
 
 FShoreContact FShoreMap::AtHull(FVector2D CenterM, FVector2D Bow) const
@@ -260,7 +282,8 @@ bool FShoreGuard::Constrain(const FShoreMap& Map, const FRigidState& Boat, const
     const double BrakingRoom=FMath::Min(LookAheadM,3.+Closing*1.2+Closing*Closing/4.);
     const bool SteeringOut=Helm.Rudder*DriveSign*FVector2D::CrossProduct(Travel,Out)>.12;
     const bool bAlongside=Contact.bBerthWall && FMath::Abs(HeadingOut)<.29 && Velocity.SizeSquared()<1.1 && Closing<.45;
-    if (Helm.bHoveTo || Helm.Mooring.Active() || bAlongside || SteeringOut || D>BrakingRoom+(PassingSide ? 6. : 0.) || HeadingOut>.28) PassingSide=0;
+    if (Helm.bByPier || Helm.bHoveTo || Helm.Mooring.Active() || bAlongside || SteeringOut ||
+        D>BrakingRoom+(PassingSide ? 6. : 0.) || HeadingOut>.28) PassingSide=0;
     else if (!PassingSide && HeadingOut<-.12 && (FMath::Abs(Ahead)>.35 || (Helm.bEngineOn && FMath::Abs(Helm.Throttle)>.05)))
     {
         const double AlongSpeed=FVector2D::DotProduct(Travel,Along);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "InstanceDataTypes.h"
 #include "SailingPickup.h"
 #include "SailingCrabs.generated.h"
 
@@ -26,15 +27,18 @@ private:
     {
         FIntPoint Cell{MAX_int32,MAX_int32};
         FVector Home=FVector::ZeroVector, Position=FVector::ZeroVector, Normal=FVector::UpVector;
-        float Heading=0, Width=0, Speed=0, Phase=0, Decision=0, Gait=0;
+        float Heading=0, Course=0, Width=0, Speed=0, Phase=0, Decision=0, Gait=0;
+        float StrideSpeed=0, Effort=0, Blocked=0;
         int32 Species=INDEX_NONE;
-        bool bMoving=false, bVisible=false;
+        bool bMoving=false, bVisible=false, bAnimated=false;
     };
     void Place(FCrab& Crab,FIntPoint Cell);
+    void Scuttle(FCrab& Crab, FVector Eye, float Step);
     UPROPERTY() TObjectPtr<UStaticMesh> Models[2];
+    UPROPERTY(Transient) TObjectPtr<class USailingSeabed> HabitatBed;
     UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Meshes[2];
+    FPrimitiveInstanceId InstanceIds[2][Side*Side];
     FCrab Animals[Side*Side];
     TSet<FIntPoint> CollectedCells;
-    FVector PreviousEye=FVector::ZeroVector;
-    float Elapsed=0, ScanIn=0;
+    float Elapsed=0;
 };

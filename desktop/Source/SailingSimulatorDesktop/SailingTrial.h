@@ -84,7 +84,7 @@ public:
     Sailing::FSail ReadSail() const;
     void DriveHelm(float DeltaSeconds, int32 Steering, int32 Throttle, int32 Ease);
     void SetRudder(double Value);
-    void SetThrottle(double Value) { Helm.Throttle = Helm.Mooring.Active() || MooringInProgress() ? 0. : FMath::Clamp(Value, -1.0, 1.0); }
+    void SetThrottle(double Value);
     void SetEngineRunning(bool bRunning);
     void ResumeAutoTrim() { Helm.bAutoTrim = true; }
     void CycleView();

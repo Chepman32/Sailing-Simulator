@@ -37,6 +37,7 @@ constexpr double MovementSpeedScale = 1.5;
 constexpr double WalkRunMultiplier = 2.25;
 constexpr double WalkRunSpeedScale = MovementSpeedScale * WalkRunMultiplier;
 constexpr double WalkSpeedCmS = 290. * WalkRunSpeedScale;
+constexpr double SprintSpeedCmS = WalkSpeedCmS * 2.4;
 constexpr double VerticalSwimSpeedCmS = 135 * MovementSpeedScale;
 constexpr double WadeStepDepthCm = 5;
 constexpr float DuckDiveSeconds = .9f;
@@ -394,7 +395,7 @@ void USailingExplorer::StepSwim(const ASailingYachtPawn& Yacht, float Dt)
     else if (Air <= 0 || DepthCm <= 7.) bFloating = true;
     const double Boost = RationTime > 0 ? 1. + Sailing::Cargo::SwimBonus : 1.;
     RationTime = FMath::Max(0.f, RationTime - Dt);
-    const double Speed = Boost * MovementSpeedScale * (bFloating ? (bSprint ? 240 : 115) : (bSprint ? 370 : 175));
+    const double Speed = Boost * MovementSpeedScale * (bFloating ? 115. : 175.) * (bSprint ? 3.5 : 1.);
     FVector Target = MoveDirection() * Speed;
     if (bDiving) Target.Z = -VerticalSwimSpeedCmS * Boost;
     else if (bRising && !bFloating) Target.Z = VerticalSwimSpeedCmS * Boost;
@@ -406,7 +407,7 @@ void USailingExplorer::StepSwim(const ASailingYachtPawn& Yacht, float Dt)
         Velocity.Z = FMath::Max(Velocity.Z, -35.);
     }
     const double VerticalSpeed = Velocity.Z;
-    const double Response = EntryGlide > 0 ? 1.35 : (bSprint ? 6. : 3.);
+    const double Response = EntryGlide > 0 ? 1.35 : (bSprint ? 11. : 4.);
     Velocity = FMath::Lerp(Velocity, Target, 1. - FMath::Exp(-Response * Dt));
     if (PendingImpact > 0)
         Velocity.Z = VerticalSpeed - GravityCmS2 * Dt;
@@ -517,7 +518,7 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
     if (bDeck) Direction = FRotator(0, -Yacht.GetActorRotation().Yaw, 0).RotateVector(Direction);
     const double Uphill = bGrounded ? FMath::Clamp(-FVector::DotProduct(Direction, FloorNormal), 0., .75) : 0.;
     const double Run = bSprint && !bCrouched ? FMath::Clamp(Movement.X,0.,1.) : 0.;
-    const double Pace = bCrouched ? 135. * MovementSpeedScale : WalkSpeedCmS + 160. * WalkRunSpeedScale * Run;
+    const double Pace = bCrouched ? 135. * MovementSpeedScale : FMath::Lerp(WalkSpeedCmS,SprintSpeedCmS,Run);
     const double Speed = Pace * (1-.55*Wade) * (1-.54*Uphill);
     FVector Target = Direction*Speed;
     // A planted foot holds in ankle-deep wash. Deeper water pushes against
@@ -531,7 +532,8 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
     }
     FVector Horizontal(Velocity.X, Velocity.Y, 0);
     const bool bInput = !Direction.IsNearlyZero();
-    const double Acceleration = bGrounded ? (bInput ? 1980. : 2650.) * (bCrouched ? 1. : WalkRunMultiplier) * (1-.32*Wade) : 385.;
+    const double ResponseScale=FMath::Max(1.+Run,Horizontal.Size2D()/WalkSpeedCmS);
+    const double Acceleration = bGrounded ? (bInput ? 1980. : 2650.) * (bCrouched ? 1. : WalkRunMultiplier*ResponseScale) * (1-.32*Wade) : 385.;
     if (bGrounded || bInput)
         Horizontal = FMath::VInterpConstantTo(Horizontal, Target, Dt, Acceleration);
     if (!bDeck && Traversal!=ETraversal::Packed) StepTraversal(Yacht,Dt,Horizontal);
@@ -559,11 +561,14 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
         }
         if (Ground < -80)
         {
-            const FVector Eye = Pose.TransformPosition(Next + FVector::UpVector * EyeHeight);
-            const float Impact = FMath::Sqrt(2.f * GravityCmS2 * FMath::Max(0., Eye.Z - Water));
-            FVector EntryVelocity = Pose.TransformVectorNoScale(Horizontal)*.73;
-            EntryVelocity.Z = FMath::Min(0.,Velocity.Z);
-            EnterWater(Yacht, Eye, EntryVelocity, Impact);
+            // Leaving the deck changes the reference frame, not the medium.
+            // Keep the jump through the gap. The ordinary shore sweep will
+            // land on the pier or enter the sea when the feet reach it.
+            State=ESkipperMode::Shore;
+            StandAt(Pose.TransformPosition(Next),
+                Pose.TransformVectorNoScale(Horizontal+FVector(0,0,Velocity.Z))+Yacht.GetVelocity());
+            bGrounded=false;
+            SetWorldLocation(Feet+FVector(0,0,EyeHeight));
             return;
         }
     }
@@ -587,7 +592,7 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
             Ground = GroundAt(Feet, Feet.Z + StepUp, &GroundContact);
         }
         const double WaterAhead = FVector::DistSquared2D(Feet,Next) > 1 ? WaterAt(Yacht, Next) : Water;
-        if (WaterAhead - Ground > 142 && Feet.Z < WaterAhead + 15)
+        if (WaterAhead - Ground > 142 && Feet.Z < WaterAhead + 15 && Velocity.Z<=0.)
         {
             EnterWater(Yacht, Next + FVector::UpVector * EyeHeight, Horizontal*.73,
                 bGrounded ? 0 : FMath::Max(0.,-Velocity.Z));
@@ -630,7 +635,7 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
     if (bGrounded && Traversal==ETraversal::Gliding) PackTraversal();
     if (bLanded && !bDeck && Yacht.Meridian()) Yacht.Meridian()->IslandAudio()->Event(TEXT("Move_Land"),Next,.36f);
     const bool bRunning = Run>.5;
-    const double Stride = bCrouched ? 117. : (bDeck ? 150. : 225.)*(bRunning ? 1.5 : 1.);
+    const double Stride = bCrouched ? 117. : (bDeck ? 150. : 225.)*(bRunning ? 2.2 : 1.);
     const double TravelCm = FVector::Dist2D(Feet, Next);
     if (bGrounded)
     {

@@ -10,6 +10,7 @@ struct FFoamPose
     FVector2D CenterM, Bow;
     float PortMps, StarboardMps, Thrust;
     bool bWaterJet = false;
+    float PortSheet = 0, StarboardSheet = 0;
 };
 
 class FFoamField

@@ -284,6 +284,25 @@ USailingSeabed::FPatch USailingSeabed::Plant(FIntPoint Cell) const
     return Patch;
 }
 
+bool USailingSeabed::OverlapsReef(FVector FootCm, double RadiusCm) const
+{
+    // Reef heads are visual instances without player collision. Use the same
+    // streamed patches for foot clearance instead of adding thousands of bodies.
+    const FIntPoint Cell(FMath::FloorToInt(FootCm.X/GrowthCellCm),FMath::FloorToInt(FootCm.Y/GrowthCellCm));
+    const auto* Model=GrowthModels[int32(EGrowth::Reef)].Get();
+    if (!Model) return false;
+    for (int32 Y=-1; Y<=1; ++Y)
+    for (int32 X=-1; X<=1; ++X)
+    {
+        const auto* Patch=Patches.Find(Cell+FIntPoint(X,Y));
+        if (!Patch || Patch->Kinds.IsEmpty() || Patch->Kinds[0]!=EGrowth::Reef) continue;
+        const auto& Pose=Patch->Poses[0];
+        const auto Bounds=Model->GetBoundingBox().TransformBy(Pose);
+        if (Bounds.ComputeSquaredDistanceToPoint(FootCm)<FMath::Square(RadiusCm)) return true;
+    }
+    return false;
+}
+
 void USailingSeabed::Advance(FVector Eye)
 {
     constexpr double BlockCm=GrowthCellCm*CellsPerBlock;

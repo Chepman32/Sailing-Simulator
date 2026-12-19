@@ -3,6 +3,7 @@
 #include "SailingMeridianAudio.h"
 
 #include "Algo/Find.h"
+#include "Components/BoxComponent.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/TextRenderComponent.h"
@@ -133,6 +134,22 @@ void ASailingMegaIsland::Bar(FName Material, FVector A, FVector B, double Width,
 {
     if (auto* Mesh=Batch(TEXT("Cube"),Material,bSolid,0,false,Tag))
         Mesh->AddInstance(FTransform((B-A).Rotation(),(A+B)*50.,{FVector::Dist(A,B),Width,Height}));
+    if (!bSolid || Tag!=TEXT("ClimbablePierDeck")) return;
+    // A trough can put both pontoons below the slab. Give hulls a
+    // continuous side contact without closing the passage for swimmers.
+    auto* Fender=NewObject<UBoxComponent>(this);
+    Fender->ComponentTags.Add(TEXT("PierFender"));
+    Fender->SetupAttachment(GetRootComponent());
+    Fender->SetMobility(EComponentMobility::Static);
+    Fender->SetRelativeLocationAndRotation((A+B)*50.-FVector(0,0,100.),(B-A).Rotation());
+    Fender->InitBoxExtent(FVector(FVector::Dist(A,B)*50.,Width*50.,250.));
+    Fender->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+    Fender->SetCollisionObjectType(ECC_WorldStatic);
+    Fender->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Fender->SetCollisionResponseToChannel(ECC_PhysicsBody,ECR_Block);
+    Fender->SetGenerateOverlapEvents(false);
+    Fender->SetCanEverAffectNavigation(false);
+    Fender->RegisterComponent();
 }
 
 void ASailingMegaIsland::Model(FName Name, FVector Position, FVector Size, double Yaw, bool bSolid, int32 DrawDistance)

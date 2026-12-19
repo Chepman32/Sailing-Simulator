@@ -54,6 +54,7 @@ public:
     bool TorchOn() const;
     void SetFrozen(bool bValue) { bFrozen = bValue; ClearInput(); }
     float DepthM() const { return Depth; }
+    bool ShowAirGauge() const { return State==ESkipperMode::Swim && Depth>.04f; }
     FVector ShoreFooting() const { return Feet; }
     float AirFraction() const { return Air; }
     double SwimSpeedCmS() const { return State==ESkipperMode::Swim ? Velocity.Size() : 0.; }
@@ -66,7 +67,6 @@ public:
     bool Incapacitated() const { return State==ESkipperMode::Incapacitated || Health<=0.f; }
     void Injure(float Fraction);
     float RecoveryFade() const;
-    static constexpr double SprintSpeedCmS=450.*1.5*2.25;
     float AirSecondsAtDepth() const;
     float RationRemaining() const { return RationTime; }
     void EatRation();

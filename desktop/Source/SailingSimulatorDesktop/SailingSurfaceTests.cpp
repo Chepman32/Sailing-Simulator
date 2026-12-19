@@ -85,7 +85,7 @@ bool FSailingUnderstory::RunTest(const FString&)
     const FVector Eye(34850.,10950.,560.);
     const auto Fill=[&](FVector Camera)
     {
-        for (int32 Step=0;Step<81;++Step) Cover->Advance(Camera,3,false);
+        for (int32 Step=0;Step<289;++Step) Cover->Advance(Camera,3,false);
     };
     Cover->Advance(Eye,0,false);
     Fill(Eye);
@@ -102,7 +102,7 @@ bool FSailingUnderstory::RunTest(const FString&)
     }
     Fill(Eye+FVector(1350.,900.,0.));
     // Evict even the far side of the retained ring before testing regeneration.
-    Fill(Eye+FVector(9000.,0.,0.));
+    Fill(Eye+FVector(12000.,0.,0.));
     Fill(Eye);
     for (const auto& Pair : First)
     {
@@ -110,6 +110,9 @@ bool FSailingUnderstory::RunTest(const FString&)
         TestTrue(TEXT("Eviction and return preserve rooted placement"),
             Pair.Key->GetInstanceTransform(0,Root,true) && Pair.Value.Equals(Root,.01));
     }
+    Cover->Advance(Eye,3,true);
+    for (auto* Layer : Layers)
+        TestTrue(TEXT("Fast Ultra keeps detail beyond twenty metres"),Layer->InstanceEndCullDistance>=2000);
     Cover->Advance(Eye,0,false);
     for (auto* Layer : Layers) TestEqual(TEXT("Low releases the whole window"),Layer->GetInstanceCount(),0);
     return true;

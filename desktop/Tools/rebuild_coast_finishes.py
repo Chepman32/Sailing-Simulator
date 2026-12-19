@@ -13,6 +13,23 @@ import coastal_materials as coast
 
 def main():
     source = Path(__file__).resolve().parents[1] / "Saved/CoastalSources"
+    if os.environ.get("SAILING_CRABS_ONLY") == "1":
+        for kind in ("Red", "Blue"):
+            coast.crab_material(kind, source)
+        return
+    if os.environ.get("SAILING_FOAM_ONLY") == "1":
+        coast.storm_spindrift(source)
+        coast.water(source)
+        return
+    if os.environ.get("SAILING_DENOISE_ONLY") == "1":
+        coast.scene_denoise()
+        return
+    if os.environ.get("SAILING_SURFACE_FILTERS_ONLY") == "1":
+        coast.scene_denoise()
+        coast.shore_blades("M_DuneGrass", False)
+        coast.shore_blades("M_SeaGrass", True)
+        coast.water(source)
+        return
     if os.environ.get("SAILING_BARK_ONLY") == "1":
         os.environ["SAILING_REFRESH_COASTAL_MATERIALS"] = "IslandTree02,JacarandaTree"
         coast.downloaded_coastal_materials(source, ["IslandTree02","JacarandaTree"])
@@ -29,6 +46,7 @@ def main():
     coast.storm_spindrift(source)
     if os.environ.get("SAILING_COAST_AIR_ONLY") == "1":
         return
+    coast.scene_denoise()
     coast.coastal_pane()
     coast.distant_sky(source)
     maps = coast.import_textures(source)

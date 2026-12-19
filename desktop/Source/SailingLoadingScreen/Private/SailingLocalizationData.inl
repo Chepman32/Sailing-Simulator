@@ -2863,7 +2863,7 @@ constexpr FTranslation Translations[] = {
     {8, TEXT("Collection seal"), TEXT("коллекционная печать")},
     {8, TEXT("Securing the lines…"), TEXT("Закрепляем швартовы…")},
     {8, TEXT("Casting off…"), TEXT("Отдаём швартовы…")},
-    {8, TEXT("E   Cast off     T   Step onto deck"), TEXT("E   Отдать швартовы     T   Выйти на палубу")},
+    {8, TEXT("E / T / Space / W / S   Cast off"), TEXT("E / T / Пробел / W / S   Отдать швартовы")},
     {8, TEXT("E   Moor at {0}"), TEXT("E   Пришвартоваться к {0}")},
     {8, TEXT("Mooring approach   ·   Parallel to quay, below 1.3 kn"), TEXT("Швартовка   ·   Параллельно причалу, скорость до 1,3 узла")},
     {8, TEXT("Ease alongside the marked berth at walking speed"), TEXT("Подойдите к отмеченному месту малым ходом")},

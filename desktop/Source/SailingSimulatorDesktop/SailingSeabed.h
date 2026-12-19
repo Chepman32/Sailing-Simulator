@@ -43,6 +43,7 @@ public:
     USailingSeabed();
     void Populate(bool bCoralPass);
     void Advance(FVector Eye);
+    bool OverlapsReef(FVector FootCm, double RadiusCm) const;
     void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:

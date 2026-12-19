@@ -569,7 +569,9 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
         Road.At(C.Distance+FMath::Max(9.,C.Speed*.8),Bend);
         const double Straight=FMath::SmoothStep(.43,.99,FVector::DotProduct(Direction,Bend));
         const double Urban=1.-FMath::SmoothStep(0.,100.,FMath::Max(FMath::Abs(P.X)-440.,FMath::Abs(P.Y+55.)-195.));
-        const double Cruise=FMath::Lerp(7.5,USailingExplorer::SprintSpeedCmS*.03,Straight);
+        // Car cruise speeds are in m/s, independent of the player's sprint.
+        constexpr double StraightCruiseMps=45.5625;
+        const double Cruise=FMath::Lerp(7.5,StraightCruiseMps,Straight);
         double TrafficPace=.7*C.TypePace*(C.bLoose ? FMath::Min(Cruise,8.6) : Cruise*FMath::Lerp(1.,.80,Urban));
         for (const FCar& Other : Cars)
         {

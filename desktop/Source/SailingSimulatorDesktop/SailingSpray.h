@@ -57,4 +57,31 @@ struct FSprayPuff
             *(1.f-FMath::SmoothStep(FadeFrom,1.f,Phase));
     }
 };
+
+// Dense drops leave the sheet with its momentum. Linear drag gives a continuous
+// velocity for streak orientation and makes small drops follow the wind sooner.
+struct FSprayDrop
+{
+    FVector OriginM, InitialMps, TerminalMps;
+    float Born=-10, Response=.3f, RadiusM=0, Strength=0;
+
+    void Launch(const FSprayPuff& Fan, FRandomStream& Random)
+    {
+        Born=Fan.Born+Random.FRandRange(0.f,.042f);
+        OriginM=Fan.OriginM;
+        RadiusM=Random.FRandRange(.003f,.013f);
+        Response=.17f+33.f*RadiusM;
+        InitialMps=Fan.VelocityMps*Random.FRandRange(.72f,1.27f)+Random.VRand()*.85;
+        InitialMps.Z=FMath::Max(.7,InitialMps.Z*1.19);
+        TerminalMps=Fan.WindMps-FVector::UpVector*(9.81*Response);
+        Strength=Fan.Strength;
+    }
+
+    FVector Evaluate(float Age,FVector& Velocity) const
+    {
+        const float Decay=FMath::Exp(-Age/Response);
+        Velocity=TerminalMps+(InitialMps-TerminalMps)*Decay;
+        return OriginM+TerminalMps*Age+(InitialMps-TerminalMps)*(Response*(1.-Decay));
+    }
+};
 }

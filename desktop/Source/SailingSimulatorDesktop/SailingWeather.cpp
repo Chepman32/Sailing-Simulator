@@ -163,6 +163,8 @@ ASailingWeather::ASailingWeather()
     static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> WaterVolume(
         TEXT("/Game/Coastal/Materials/M_UnderwaterOptics.M_UnderwaterOptics"), LOAD_Quiet | LOAD_NoWarn);
     UnderwaterMaterial = WaterVolume.Get();
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Denoise(TEXT("/Game/Coastal/Materials/M_CoastalDenoise"));
+    SceneDenoise = Denoise.Object;
     Bolt = Effect(TEXT("Lightning"));
     StrikeLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("LightningBounce"));
     StrikeLight->SetupAttachment(GetRootComponent());
@@ -229,6 +231,10 @@ void ASailingWeather::BeginPlay()
     Bolt->SetMaterial(0, BoltInstance);
     RainInstance = Rain->CreateDynamicMaterialInstance(0,RainMaterial);
     if (Optics && UnderwaterMaterial) UnderwaterOptics = UMaterialInstanceDynamic::Create(UnderwaterMaterial, this);
+    // Only the resolved scene passes through the filter. Instruments and Slate
+    // composite afterwards, at display resolution.
+    if (Optics && SceneDenoise && !FParse::Param(FCommandLine::Get(), TEXT("SailingNoDenoise")))
+        Optics->AddOrUpdateBlendable(SceneDenoise.Get(), 1.f);
     FString StartingWeather;
     if (FParse::Value(FCommandLine::Get(), TEXT("SailingWeather="), StartingWeather))
     {
@@ -293,7 +299,7 @@ void ASailingWeather::BeginPlay()
     AirColors.Init(FLinearColor::Transparent,AirUVs.Num());
     Airborne->CreateMeshSection_LinearColor(0,AirVertices,AirIndices,{},AirUVs,AirColors,{},false);
 
-    constexpr int32 PuffCount = UE_ARRAY_COUNT(SprayPuffs);
+    constexpr int32 PuffCount = UE_ARRAY_COUNT(SprayPuffs)+UE_ARRAY_COUNT(SprayDrops);
     SprayVertices.Init(FVector::ZeroVector,4*PuffCount);
     SprayColors.Init(FLinearColor::Transparent,4*PuffCount);
     for (int32 I = 0; I < PuffCount; ++I)
@@ -535,6 +541,9 @@ void ASailingWeather::Tick(float DeltaSeconds)
             const float Noon = Strengths[0] * FMath::SmoothStep(32000.f, 82500.f, SunLux);
             const float Daylight = 1.f - Strengths[3] - .45f*Strengths[4];
             auto& Settings = Optics->Settings;
+            // Let broad patches of direct sun under a canopy influence the
+            // meter while still rejecting the brightest glints on the sea.
+            Settings.AutoExposureHighPercent = 88.f + 8.f*Noon;
             // The camera meters the loss of light already. Leave the warm
             // and cool separation to the emitters, not a second strong grade.
             // Start adapting as soon as the sky dims, before the disc softens.
@@ -825,6 +834,8 @@ void ASailingWeather::SetGraphicsQuality(int32 Level, bool bTarget60, bool bHard
         Settings.SceneFringeIntensity = 0.f;
         Settings.bOverride_Sharpen = true;
         Settings.Sharpen = 0.f;
+        Settings.bOverride_FilmGrainIntensity = true;
+        Settings.FilmGrainIntensity = 0.f;
         Settings.bOverride_BloomThreshold = true;
         Settings.BloomThreshold = 1.65f;
         Settings.bOverride_MotionBlurAmount = true;
@@ -1033,6 +1044,16 @@ Sailing::FSprayPuff* ASailingWeather::AcquireBowPuff(int32 Side, float Now, bool
     return bStrike ? &Slots[Oldest] : nullptr;
 }
 
+void ASailingWeather::ShedDrops(const Sailing::FSprayPuff& Fan, int32 Count)
+{
+    if (GraphicsQuality<2 || Fan.Sheet<.5f) return;
+    for (int32 I=0; I<Count; ++I)
+    {
+        SprayDrops[NextDrop].Launch(Fan,DropRandom);
+        NextDrop=(NextDrop+1)%UE_ARRAY_COUNT(SprayDrops);
+    }
+}
+
 void ASailingWeather::EmitShoreSpray(Sailing::FSeaFrame Frame, const FVector& EyeM, const FVector& Forward,
                                      const FVector& Right, const FVector& Wind)
 {
@@ -1065,6 +1086,7 @@ void ASailingWeather::EmitShoreSpray(Sailing::FSeaFrame Frame, const FVector& Ey
             Puff.Life=.23f+.28f*Strength;
             Puff.Strength=Strength*.54f;
             Puff.Seed=ShoreRandom.FRand();
+            if (Ahead<18.f) ShedDrops(Puff,Ultra ? 6 : 3);
         }
         return;
     }
@@ -1127,7 +1149,7 @@ void ASailingWeather::UpdateSpindrift(const ASailingYachtPawn& Yacht,float Air,c
         const bool bStrike = Contact.LastStrikeS>LastThrown[Side] && Now-Contact.LastStrikeS<.24f;
         if (!bStrike && (Contact.Sheet<.13f || Now<NextSheet[Side])) continue;
         LastThrown[Side]=Contact.LastStrikeS;
-        NextSheet[Side]=Now+FMath::Lerp(.28f,.14f,Contact.Sheet);
+        NextSheet[Side]=Now+FMath::Lerp(.16f,.085f,Contact.Sheet);
         const FVector Origin = bStrike ? Contact.StrikeM : Contact.WaterlineM;
         if (FVector::DistSquared(Origin,Eye*.01)>100.*100.) continue;
         // Throw a fan out from the hull that actually entered the wave. The
@@ -1144,10 +1166,12 @@ void ASailingWeather::UpdateSpindrift(const ASailingYachtPawn& Yacht,float Air,c
             const float Fan = (J+SprayRandom.FRand())/Count;
             // The fast fringe leaves first. The stem keeps feeding the inner
             // sheet for part of a second as it travels through the wave.
-            const float Delay=bStrike ? .27f*Gale*Energy*(1.f-Fan) : 0.f;
+            const float Delay=bStrike ? (.085f+.185f*Gale)*Energy*(1.f-Fan) : 0.f;
             const FVector Source=Origin+FVector(BoatMps.X,BoatMps.Y,0)*Delay;
             Puff->LaunchFromBow(Source,Beam,Bow,BoatMps,Wind,bStrike ? Contact.LastStrikeS+Delay : Now,
                                 Energy,Gale,Fan,J%3==0,SprayRandom);
+            if (FVector::DistSquared(Origin,Eye*.01)<32.*32.)
+                ShedDrops(*Puff,bStrike ? 12 : 4);
         }
     }
 
@@ -1171,7 +1195,8 @@ void ASailingWeather::UpdateSpindrift(const ASailingYachtPawn& Yacht,float Air,c
         const FVector Launch(Puff.VelocityMps.X,Puff.VelocityMps.Y,0.);
         const FVector Lift=FVector::UpVector*(Puff.HeightM*(.74+(1.12+.55*Puff.Suspension)*Life))
             + Puff.WindMps*(.04+(.07+.15*Puff.Suspension)*Life) + Launch*(.09*Puff.StormThrow*(1.-Life));
-        const float Attached=Puff.Sheet>.5f ? Puff.StormThrow*(1.f-FMath::SmoothStep(.12f,.65f,Age)) : 0.f;
+        const float Attached=Puff.Sheet>.5f ? FMath::Lerp(.68f,1.f,Puff.StormThrow)*
+            (1.f-FMath::SmoothStep(.025f,.23f+.42f*Puff.StormThrow,Age)) : 0.f;
         const FVector Foot=FMath::Lerp(Center-Lift,Puff.OriginM,Attached);
         const FVector FootWidth=Width*(1.-.60*Attached);
         SprayVertices[V]=(Foot-FootWidth)*100.;
@@ -1182,6 +1207,39 @@ void ASailingWeather::UpdateSpindrift(const ASailingYachtPawn& Yacht,float Air,c
         const float SheetTag=Puff.Sheet*(1.f-FMath::Min(1.f,1.6f*Puff.Suspension));
         const FLinearColor Color(SheetTag,Puff.Seed,Life,Alpha);
         for (int32 J=0; J<4; ++J) SprayColors[V+J]=Color;
+    }
+    // Reuse the same draw as the sheets. Each droplet sweeps a short segment
+    // along its projected flight, losing brightness when smaller than a pixel.
+    for (int32 I=0; I<UE_ARRAY_COUNT(SprayDrops); ++I)
+    {
+        auto& Drop=SprayDrops[I];
+        const int32 V=4*(UE_ARRAY_COUNT(SprayPuffs)+I);
+        const float Age=Now-Drop.Born;
+        if (Age<0 || Age>2.f || Drop.Strength<=0)
+        {
+            for (int32 J=0; J<4; ++J) SprayVertices[V+J]=Eye;
+            continue;
+        }
+        FVector Velocity;
+        const FVector Center=Drop.Evaluate(Age,Velocity);
+        if (Velocity.Z<0. && Center.Z<Sailing::SeaHeight(FVector2D(Center),Frame,Yacht.HasCoralCoast()))
+        {
+            Drop.Strength=0;
+            for (int32 J=0; J<4; ++J) SprayVertices[V+J]=Eye;
+            continue;
+        }
+        bHasSpray=true;
+        const FVector Sight=Center-Eye*.01;
+        const FVector Across=FVector::CrossProduct(Sight,Velocity).GetSafeNormal(UE_SMALL_NUMBER,Right);
+        const double Radius=FMath::Max(double(Drop.RadiusM),.0011*Sight.Size());
+        const FVector Width=Across*Radius;
+        const FVector Stretch=FVector::CrossProduct(Across,Sight.GetSafeNormal())*Radius+Velocity*.003;
+        SprayVertices[V]=(Center-Width-Stretch)*100.;
+        SprayVertices[V+1]=(Center+Width-Stretch)*100.;
+        SprayVertices[V+2]=(Center-Width+Stretch)*100.;
+        SprayVertices[V+3]=(Center+Width+Stretch)*100.;
+        const float Alpha=Air*Drop.Strength*(Drop.RadiusM/Radius)*FMath::SmoothStep(0.f,.035f,Age);
+        for (int32 J=0; J<4; ++J) SprayColors[V+J]=FLinearColor(1.f,0.f,0.f,Alpha);
     }
     Spindrift->SetVisibility(bHasSpray);
     if (!bHasSpray) return;

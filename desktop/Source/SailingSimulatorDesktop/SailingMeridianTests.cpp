@@ -107,7 +107,11 @@ bool FMeridianTrafficTest::RunTest(const FString&)
         City.Paths.Pop();
         return false;
     }
-    ON_SCOPE_EXIT { Mesh->DestroyComponent(); City.Paths.Pop(); Explorer.BoardAtHelm(*Boat); };
+    ON_SCOPE_EXIT {
+        Mesh->DestroyComponent();
+        City.Paths.Pop();
+        if (Explorer.Away()) Boat->ToggleExplorer();
+    };
     const TGuardValue<FVector2D> Focus(City.LastWorldFocus,FVector2D(A));
     const TGuardValue<double> LifeUpdate(City.NextLifeUpdate,DBL_MAX);
     const TGuardValue<TArray<ASailingMegaIsland::FCar>> Cars(City.Cars,{});
@@ -144,6 +148,109 @@ bool FMeridianTrafficTest::RunTest(const FString&)
     for (int32 I=0;I<195;++I) Explorer.Advance(*Boat,.02f);
     TestTrue(TEXT("The pedestrian survives a single hit and stands up ashore"),Explorer.Mode()==ESkipperMode::Shore &&
         !Explorer.Incapacitated());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianDeckJump,"Sailing.Meridian.DeckJump",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FMeridianDeckJump::RunTest(const FString&)
+{
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Boat=World ? Cast<ASailingYachtPawn>(UGameplayStatics::GetPlayerPawn(World,0)) : nullptr;
+    if (!Boat || !Boat->Meridian()) return false;
+    const FVector2D Head=FirstStop(EMeridianService::Port).Pier();
+    const FVector Below=At(Head+FVector2D(5.,0.),-1.);
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(PierFenderTest),false,Boat);
+    for (auto Channel : {ECC_PhysicsBody,ECC_Pawn})
+    {
+        const bool Hit=World->SweepTestByChannel(Below-FVector(0,400,0),Below+FVector(0,220,0),
+            FQuat::Identity,Channel,FCollisionShape::MakeSphere(24.),Query);
+        TestEqual(TEXT("Only vessels collide with the pier between piles in a trough"),Hit,Channel==ECC_PhysicsBody);
+    }
+    auto* Hull=CastChecked<UPrimitiveComponent>(Boat->GetRootComponent());
+    const FTransform Original=Boat->GetActorTransform();
+    const FVector Speed=Boat->GetVelocity(), Spin=Hull->GetPhysicsAngularVelocityInRadians();
+    auto& Walker=Boat->Explorer();
+    if (!Walker.Away()) Boat->ToggleExplorer();
+    ON_SCOPE_EXIT {
+        if (Walker.Away()) Boat->ToggleExplorer();
+        Boat->SetActorTransform(Original,false,nullptr,ETeleportType::TeleportPhysics);
+        Hull->SetPhysicsLinearVelocity(Speed);
+        Hull->SetPhysicsAngularVelocityInRadians(Spin);
+    };
+    Boat->SetActorLocationAndRotation(At(Head-FVector2D(0.,PierHalfWidth+3.42),0.),
+        FRotator::ZeroRotator,false,nullptr,ETeleportType::TeleportPhysics);
+    Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
+    Hull->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
+    Walker.BoardAtHelm(*Boat);
+    Walker.SetMovement({0.,1.},false,false,false);
+    for (int32 I=0;I<3;++I) Walker.Advance(*Boat,1.f/60);
+    Walker.Jump();
+    for (int32 I=0;I<90;++I)
+    {
+        if (I==36) Walker.ClearInput();
+        Walker.Advance(*Boat,1.f/60);
+    }
+    const FVector Foot=Walker.ShoreFooting();
+    AddInfo(FString::Printf(TEXT("Landing %s, eye offset %.1f cm, mode %d"),
+        *LocalXY(Foot).ToString(),Walker.GetComponentLocation().Z-Foot.Z,int32(Walker.Mode())));
+    TestTrue(TEXT("Jump from the deck lands standing on timber without using E"),
+        Walker.Mode()==ESkipperMode::Shore && FMath::Abs(Foot.Z-VisitorDeckM*100.)<2. &&
+        Walker.GetComponentLocation().Z-Foot.Z>158. && !Walker.ShowAirGauge());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianPierImpact,"Sailing.Meridian.PierImpact",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FMeridianPierImpact::RunTest(const FString&)
+{
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Boat=World ? Cast<ASailingYachtPawn>(UGameplayStatics::GetPlayerPawn(World,0)) : nullptr;
+    if (!Boat || !Boat->Meridian()) return false;
+    auto* Hull=CastChecked<UPrimitiveComponent>(Boat->GetRootComponent());
+    const FTransform Original=Boat->GetActorTransform();
+    const FVector Speed=Boat->GetVelocity(), Spin=Hull->GetPhysicsAngularVelocityInRadians();
+    const FVector Edge=At(FirstStop(EMeridianService::Port).Pier()-FVector2D(0.,PierHalfWidth),0.);
+    const double Length=Sailing::HullHalfLengthM*100.;
+    const auto& PierMap=*Boat->ShoreGeometry();
+    const FVector Contact=(Edge-FVector(0.,Length,0.))*.01;
+    TestTrue(TEXT("The bow overlaps the pier steering zone"), PierMap.ByPier(FVector2D(Contact)));
+    TestFalse(TEXT("The approach still uses normal sailing controls"), PierMap.ByPier(FVector2D(Contact)-FVector2D(0.,30.)));
+    for (const double Throttle : {0.,.5,-.5})
+    {
+        Sailing::FHelm Helm;
+        Helm.bByPier=PierMap.ByPier(FVector2D(Contact));
+        Helm.bEngineOn=Throttle!=0.;
+        Helm.Throttle=Throttle;
+        Sailing::FRigidState State{Contact,Contact,FRotator(0,90,0).Quaternion(),{0.,-.6,0.},FVector::ZeroVector};
+        for (const double Rudder : {-1.,1.})
+        {
+            Helm.Rudder=Rudder;
+            auto Loads=Sailing::CalculateLoads(State,Helm,0.,0.);
+            Sailing::FShoreGuard Guard;
+            Guard.Constrain(PierMap,State,Helm,1./60.,Loads);
+            TestTrue(TEXT("Only a selected reverse gear reverses helm response on rebound"),
+                Rudder*Loads.TorqueNm.Z*(Throttle<0. ? -1. : 1.)>0.);
+        }
+    }
+    // Drive straight at the timber in a trough, with real Chaos steps and no mooring.
+    Boat->SetActorLocationAndRotation(Edge-FVector(0.,Length+160.,60.),FRotator(0,90,0),
+        false,nullptr,ETeleportType::TeleportPhysics);
+    Hull->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
+    Hull->SetPhysicsLinearVelocity(FVector(0,800,0));
+    const double End=World->GetTimeSeconds()+1.2;
+    ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=,this, Closest=DBL_MAX]() mutable
+    {
+        Closest=FMath::Min(Closest,Edge.Y-Boat->GetActorLocation().Y-Length);
+        if (World->GetTimeSeconds()<End) return false;
+        AddInfo(FString::Printf(TEXT("Closest bow clearance at 8 m/s: %.1f cm"),Closest));
+        TestTrue(TEXT("The bow reaches the pier and stays on the seaward side"),Closest<40. && Closest>-20.);
+        Boat->SetActorTransform(Original,false,nullptr,ETeleportType::TeleportPhysics);
+        Hull->SetPhysicsLinearVelocity(Speed);
+        Hull->SetPhysicsAngularVelocityInRadians(Spin);
+        return true;
+    }));
     return true;
 }
 
@@ -849,6 +956,33 @@ bool FMeridianAutoMooringTest::RunTest(const FString&)
         Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f));
         Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0.f));
     };
+    // Start each command from a stationary yacht at the same free berth.
+    for (int32 Command=0; Command<6; ++Command)
+    {
+        Place(Berth,0.,0.);
+        Tap(EKeys::E);
+        for (int32 I=0; I<12; ++I) Yacht->Tick(.1f);
+        if (!TestTrue(TEXT("The departure starts with secured lines"),Yacht->ReadHelm().Mooring.Strength>=.99)) return false;
+        Yacht->ToggleExplorer();
+        Yacht->DriveHelm(.016f,0,0,0);
+        TestFalse(TEXT("Returning without a departure command keeps the lines"),Yacht->ReadHelm().Mooring.bReleasing);
+        if (Command==0) Tap(EKeys::E);
+        else if (Command==1) Tap(EKeys::SpaceBar);
+        else if (Command==2) Tap(EKeys::W);
+        else if (Command==3) Tap(EKeys::S);
+        else if (Command==4) Yacht->SetThrottle(-.42);
+        else Tap(EKeys::T);
+        TestTrue(TEXT("The departure command eases the lines at the helm"),
+            !Yacht->Explorer().Away() && Yacht->ReadHelm().Mooring.bReleasing);
+        if (Command>=1 && Command<=4)
+            TestTrue(TEXT("The selected gear survives release"),Yacht->ReadHelm().bEngineOn &&
+                Yacht->ReadHelm().Throttle*(Command>=3 ? -1. : 1.)>0.);
+        for (int32 I=0; I<6; ++I) Yacht->Tick(.1f);
+        Yacht->SetEngineRunning(false);
+        Yacht->SetThrottle(0.);
+        if (!TestFalse(TEXT("The helm regains control after casting off"),Yacht->ReadHelm().Mooring.Active())) return false;
+    }
+
     const auto Refused = [&](const TCHAR* Reason)
     {
         const FTransform Before = Yacht->GetActorTransform();
@@ -942,7 +1076,7 @@ bool FMeridianAutoMooringTest::RunTest(const FString&)
                 if (Yacht->Explorer().Mode()==ESkipperMode::Gangway) return false;
                 TestTrue(TEXT("The gangway gets the player aboard"), Yacht->Explorer().Mode()==ESkipperMode::Deck);
                 Tap(EKeys::T);
-                Tap(EKeys::E);
+                TestTrue(TEXT("T returns to the wheel and eases the lines"), Yacht->ReadHelm().Mooring.bReleasing);
                 Phase=3;
                 return false;
             }
@@ -1010,7 +1144,15 @@ bool FMeridianLookUpTest::RunTest(const FString&)
     auto* Arm=Yacht->FindComponentByClass<USpringArmComponent>();
     if (!TestNotNull(TEXT("The exterior camera has its spring arm"),Arm)) return false;
     const EYachtView Previous=Yacht->CurrentView();
-    ON_SCOPE_EXIT { Yacht->SelectView(Previous); };
+    // This zero-time limit check must not inherit a previous camera's lagged pose.
+    const bool bLag=Arm->bEnableCameraLag, bRotationLag=Arm->bEnableCameraRotationLag;
+    Arm->bEnableCameraLag=false;
+    Arm->bEnableCameraRotationLag=false;
+    ON_SCOPE_EXIT {
+        Arm->bEnableCameraLag=bLag;
+        Arm->bEnableCameraRotationLag=bRotationLag;
+        Yacht->SelectView(Previous);
+    };
     for (EYachtView Mode : {EYachtView::Helm,EYachtView::Chase,EYachtView::Orbit,EYachtView::Drone})
     {
         Yacht->SelectView(Mode);
@@ -1053,16 +1195,32 @@ bool FMeridianVisitTest::RunTest(const FString&)
         Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Released,0.f));
     };
     const FTransform Original=Yacht->GetActorTransform();
-    const auto Place=[&](FVector2D P,double Yaw,double Speed=0.)
+    const FVector Velocity=Yacht->GetVelocity(), Spin=Hull->GetPhysicsAngularVelocityInRadians();
+    ON_SCOPE_EXIT {
+        Player->FlushPressedKeys();
+        if (Explorer.Away()) Yacht->ToggleExplorer();
+        if (Yacht->ReadHelm().Mooring.Active())
+        {
+            Yacht->ReleaseMooring();
+            for (int32 I=0; I<6; ++I) Yacht->Tick(.1f);
+        }
+        Yacht->SetActorTransform(Original,false,nullptr,ETeleportType::TeleportPhysics);
+        Hull->SetPhysicsLinearVelocity(Velocity);
+        Hull->SetPhysicsAngularVelocityInRadians(Spin);
+    };
+    const auto Place=[&](FVector2D P,double Yaw,double Speed=0.,bool bSettled=false)
     {
-        Yacht->SetActorLocationAndRotation(FVector(P,Yacht->SurfaceHeightM(P)+.06)*100.,FRotator(0,Yaw,0),false,nullptr,ETeleportType::TeleportPhysics);
+        const double Water=bSettled ? 0. : Yacht->SurfaceHeightM(P);
+        Yacht->SetActorLocationAndRotation(FVector(P,Water+.06)*100.,FRotator(0,Yaw,0),false,nullptr,ETeleportType::TeleportPhysics);
         Hull->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
         Hull->SetPhysicsLinearVelocity(FVector(Speed,0,0));
     };
     for (int32 Berth=0; Berth<Cays().Num(); ++Berth)
     {
         if (!Cays()[Berth].HasPier()) continue;
-        Place(BerthCenter(Berth),Berth%2==0 ? 0. : 180.);
+        // No physics frames elapse in this loop. Test a settled hull instead of
+        // freezing the gangway at an arbitrary wave crest for the entire visit.
+        Place(BerthCenter(Berth),Berth%2==0 ? 0. : 180.,0.,true);
         City.Advance(*Yacht,.02f);
         Tap(EKeys::E);
         if (!Explorer.Away())
@@ -1086,7 +1244,7 @@ bool FMeridianVisitTest::RunTest(const FString&)
         Tap(EKeys::E);
         Explorer.Advance(*Yacht,.51f);
         if (!TestTrue(TEXT("The gangway also leads back to the pier"), Explorer.Mode()==ESkipperMode::Shore)) return false;
-        Tap(EKeys::T);
+        Yacht->ToggleExplorer();
         Tap(EKeys::E);
         for (int32 I=0; I<6; ++I) Yacht->Tick(.1f);
         if (!TestFalse(TEXT("The helm regains control after casting off"),Yacht->ReadHelm().Mooring.Active())) return false;
@@ -1397,7 +1555,6 @@ bool FMeridianVisitTest::RunTest(const FString&)
     Service(EMeridianService::Lounge,5);
     TestEqual(TEXT("Repeat finds can be exchanged for a physical shell pendant"),Pendants(),BeforeExchange+1);
     Weather->SelectLighting(Lighting);
-    Yacht->SetActorTransform(Original,false,nullptr,ETeleportType::TeleportPhysics);
     return true;
 }
 

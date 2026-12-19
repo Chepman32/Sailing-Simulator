@@ -170,6 +170,7 @@ bool FSailingWorldTest::RunTest(const FString&)
     TestEqual(TEXT("High enables Nanite displacement"),ReadCVar(TEXT("r.Nanite.Tessellation")),1);
     TestEqual(TEXT("High uses screen-space water reflections"),ReadCVar(TEXT("r.Water.SingleLayer.Reflection")),3);
     TestEqual(TEXT("High uses higher quality screen-space rays"),ReadCVar(TEXT("r.SSR.Quality")),3);
+    TestEqual(TEXT("High stabilizes screen-space water reflections"),ReadCVar(TEXT("r.SSR.Temporal")),1);
     Player->SetWorldChoice(EWorldSetting::Graphics,4);
     int32 SavedMode=0;
     const bool bHadMode=GConfig->GetInt(TEXT("Sailing.World"),TEXT("ShadingMode"),SavedMode,GGameUserSettingsIni);
@@ -208,6 +209,24 @@ bool FSailingWorldTest::RunTest(const FString&)
                 ReadCVar(TEXT("r.DynamicRes.FrameTimeBudget")),Mode==2 ? 12 : 22);
             TestEqual(TEXT("Only native oversamples the TSR history"),
                 ReadCVar(TEXT("r.TSR.History.ScreenPercentage")),Mode==1 ? 125 : 100);
+            TestEqual(TEXT("No profile applies a sharpening pass"),ReadCVar(TEXT("r.Tonemapper.Sharpen")),0);
+            TestEqual(TEXT("Film grain stays disabled across profile changes"),ReadCVar(TEXT("r.FilmGrain")),0);
+            TestEqual(TEXT("Fine dither stays below one 8-bit level"),
+                ReadCVar(TEXT("r.BackbufferQuantizationDitheringOverride")),10);
+            TestEqual(TEXT("Reflection filtering follows the shading budget"),
+                ReadCVar(TEXT("r.Lumen.Reflections.BilateralFilter.NumSamples")),Mode==1 ? 8 : Mode==0 ? 6 : 4);
+            TestEqual(TEXT("Scaled textures stay within half a mip of the pixel footprint"),
+                CVars.FindConsoleVariable(TEXT("r.ViewTextureMipBias.Min"))->GetFloat(),-.5f);
+            TestEqual(TEXT("Only screen-space water uses the SSR history"),
+                ReadCVar(TEXT("r.SSR.Temporal")),Mode==2 ? 1 : 0);
+            if (Mode==2)
+                TestEqual(TEXT("Fast mode filters temporally upsampled inputs"),ReadCVar(TEXT("r.TemporalAA.Quality")),2);
+            else
+            {
+                TestEqual(TEXT("Stable highlights retain twenty samples"),ReadCVar(TEXT("r.TSR.History.SampleCount")),20);
+                TestEqual(TEXT("Metal retains enough reflection history"),
+                    ReadCVar(TEXT("r.Lumen.Reflections.Temporal.MaxFramesAccumulated")),12);
+            }
             if (Mode!=1) TestEqual(TEXT("The performance profiles use distance fields"),
                 ReadCVar(TEXT("r.Lumen.HardwareRayTracing")),0);
             TestEqual(TEXT("Glass reflections follow the active profile"),
@@ -314,6 +333,16 @@ bool FSailingWeatherColorTest::RunTest(const FString&)
         S.HistogramLogMin<S.AutoExposureMinBrightness && S.HistogramLogMax>=S.AutoExposureMaxBrightness);
     TestTrue(TEXT("The lens retains fine detail and limits highlight bloom"), S.SceneFringeIntensity==0.f &&
         S.MotionBlurAmount==0.f && S.BloomThreshold>1.f && S.BloomIntensity<.2f && S.VignetteIntensity<.1f);
+    TestTrue(TEXT("The world camera disables grain and sharpening"),
+        S.bOverride_FilmGrainIntensity && S.FilmGrainIntensity==0.f && S.bOverride_Sharpen && S.Sharpen==0.f);
+    int32 DenoisePasses=0;
+    for (const FWeightedBlendable& Entry : S.WeightedBlendables.Array)
+    {
+        if (Entry.Object && Entry.Object->GetFName()==TEXT("M_CoastalDenoise") && Entry.Weight>0.f)
+            ++DenoisePasses;
+    }
+    TestEqual(TEXT("The resolved scene gets exactly one denoising pass unless bypassed"),DenoisePasses,
+        FParse::Param(FCommandLine::Get(),TEXT("SailingNoDenoise")) ? 0 : 1);
     Weather->SelectWeather(4);
     Weather->Tick(.1f);
     const float ChangingEV = S.AutoExposureBias;

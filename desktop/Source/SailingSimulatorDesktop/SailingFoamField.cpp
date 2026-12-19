@@ -34,16 +34,28 @@ FTracks Tracks(const FFoamPose& P, float Age, float Birth)
         const float Energy = FMath::SmoothStep(.28f,3.3f,Speed)*Tail;
         const FVector2D Outboard = Beam*(Side ? 1. : -1.);
         const FVector2D Hull = P.CenterM+Outboard*1.93+Drift;
-        const float Eddy = (.09f+.21f*FMath::Sqrt(Age))*FMath::Sin(.82f*Birth+Age*.39f+Side*2.2f);
+        const float Phase=.82f*Birth+Age*.39f+Side*2.2f;
+        const float Eddy = (.09f+.21f*FMath::Sqrt(Age))*(FMath::Sin(Phase)+.42f*FMath::Sin(2.71f*Phase+Side));
+        const float Spread=1.f+.16f*FMath::Sin(2.9f*Birth+.63f*Age+Side*1.7f);
         // The two stern boils spread inward as well as outward. A few boat
         // lengths aft their bubble plumes meet and dilute into a single slick.
         Out[Side] = {Hull-Forward*4.7 + Outboard*(.013*Travel+Eddy),
-            .65f+.18f*FMath::Sqrt(Travel)+.092f*Travel,Energy*FMath::Exp(-.16f*Age)};
-        // The unbroken divergent waves carry no foam. Bow slams emit separate transient fans.
+            .65f+Spread*(.18f*FMath::Sqrt(Travel)+.092f*Travel),Energy*FMath::Exp(-.16f*Age)};
+        // A stem cutting into a crest sheds a narrow surface ribbon even between
+        // hard slams. Each ribbon detaches and drifts in its own emission frame.
+        const float Sheet=Side ? P.StarboardSheet : P.PortSheet;
+        const float SpreadOut=(.54f+1.08f*Sheet)*(1.f-FMath::Exp(-1.65f*Age));
+        Out[2+Side]={Hull+P.Bow*(4.45-.48*SpreadOut)+Outboard*(.35+SpreadOut+.27*Eddy),
+            .38f+.35f*Sheet+.28f*Age,Sheet*FMath::Exp(-1.05f*Age)*(1-FMath::SmoothStep(2.f,3.f,Age))};
     }
     const float Power = FMath::Abs(P.Thrust);
     const FVector2D Prop = P.CenterM-P.Bow*4.35-P.Bow*FMath::Sign(P.Thrust)*FMath::Min(Age*(1.4+1.8*Power),14.);
-    Out[4] = {Prop+Drift,.56f+.19f*FMath::Sqrt(Age)+.055f*Age,Power*FMath::Exp(-.33f*Age)*Tail};
+    // The jet broadens and rolls up on its way to the surface. Keep the
+    // turbulence tied to the emission time so it follows a turn downstream.
+    const float Roll=FMath::Sin(2.35f*Birth+.57f*Age+.72f*FMath::Sin(.83f*Birth));
+    const float Spread=FMath::Sqrt(Age);
+    Out[4] = {Prop+Drift+Beam*(.21f*Spread*Roll),.56f+Spread*(.39f+.12f*Roll)+.09f*Age,
+        Power*FMath::Exp(-.34f*Age)*Tail};
     return Out;
 }
 
@@ -91,7 +103,8 @@ bool FFoamField::Record(const FFoamPose& Pose, float Now)
         const FFoamPose& Old = Head.Pose;
         History[Next] = {{FMath::Lerp(Old.CenterM,Pose.CenterM,U), FMath::Lerp(Old.Bow,Pose.Bow,U).GetSafeNormal(),
             FMath::Lerp(Old.PortMps,Pose.PortMps,U), FMath::Lerp(Old.StarboardMps,Pose.StarboardMps,U),
-            FMath::Lerp(Old.Thrust,Pose.Thrust,U), Pose.bWaterJet}, NextTime};
+            FMath::Lerp(Old.Thrust,Pose.Thrust,U), Pose.bWaterJet,
+            FMath::Lerp(Old.PortSheet,Pose.PortSheet,U),FMath::Lerp(Old.StarboardSheet,Pose.StarboardSheet,U)}, NextTime};
         Next = (Next+1)%Capacity;
         Count = FMath::Min(Count+1,Capacity);
         NextTime += Interval;

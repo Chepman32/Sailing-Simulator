@@ -94,6 +94,7 @@ private:
     void UpdateSpindrift(const ASailingYachtPawn& Yacht, float Air, const FVector& Eye, const FVector& Forward, const FVector& Right);
     void EmitShoreSpray(Sailing::FSeaFrame Frame, const FVector& EyeM, const FVector& Forward, const FVector& Right, const FVector& Wind);
     Sailing::FSprayPuff* AcquireBowPuff(int32 Side, float Now, bool bStrike);
+    void ShedDrops(const Sailing::FSprayPuff& Fan, int32 Count);
     void StartStrike(float Time, const FVector& Eye, const FVector& Forward, const FVector& Right);
     void AddBolt(const TArray<FVector>& Path, const FVector& Eye, float WidthCm, float Strength);
     void UpdateSunShadows();
@@ -126,6 +127,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> DistantSky;
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> BoltInstance;
     UPROPERTY() TObjectPtr<UMaterialInterface> UnderwaterMaterial;
+    UPROPERTY() TObjectPtr<UMaterialInterface> SceneDenoise;
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> UnderwaterOptics;
     UPROPERTY(Transient) TObjectPtr<UExponentialHeightFogComponent> HeightFog;
     UPROPERTY(Transient) TObjectPtr<ASailingSea> SeaActor;
@@ -148,6 +150,9 @@ private:
     static constexpr int32 FirstShorePuff = CrestPuffCount + 2*BowPuffsPerSide + WhalePuffCount + BreachPuffCount;
     static constexpr int32 ShorePuffCount = 48;
     Sailing::FSprayPuff SprayPuffs[FirstShorePuff + ShorePuffCount + SkipperPuffCount];
+    Sailing::FSprayDrop SprayDrops[384];
+    int32 NextDrop=0;
+    FRandomStream DropRandom{2591};
     FRandomStream SprayRandom{4387};
     FRandomStream ShoreRandom{6831};
     float NextShoreSpray = 0.f;

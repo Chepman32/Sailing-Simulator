@@ -274,6 +274,7 @@ void ASailingJetSki::Advance(ASailingYachtPawn& Yacht, float Dt)
         while (Accumulator >= StepSeconds)
         {
             Accumulator -= StepSeconds;
+            const double PreviousYaw=Motion.YawRad;
             if (IsExpedition())
             {
                 Motion.Jet=FMath::FInterpConstantTo(Motion.Jet,Throttle,StepSeconds,.34);
@@ -286,19 +287,45 @@ void ASailingJetSki::Advance(ASailingYachtPawn& Yacht, float Dt)
             else if (bMotoryacht) Motion.Advance(Throttle*.74,Steering*.58,StepSeconds);
             else Motion.Advance(Throttle, Steering, StepSeconds);
             if (!bRidden) Motion.VelocityMps *= FMath::Exp(-3.8 * StepSeconds);
-            const FVector2D Next = PositionM + Motion.VelocityMps * StepSeconds;
-            if (Next.Equals(PositionM, .0001))
+            FVector2D Next = PositionM + Motion.VelocityMps * StepSeconds;
+            const bool bTurning=!FMath::IsNearlyEqual(Motion.YawRad,PreviousYaw,1.e-6);
+            if (!bTurning && Next.Equals(PositionM, .0001))
             {
                 StepPose(Yacht, StepSeconds);
                 continue;
             }
 
-            const double Z = GetActorLocation().Z + 20.;
+            // Sweep the full beam through the waterline even in a trough.
+            // The three keel soundings alone miss the corners while turning.
+            const double WaterZ=GetActorLocation().Z+20.;
+            const double Z=FMath::Clamp(WaterZ,45.,70.);
+            FVector Extent=Hull.GetBox();
+            Extent.Z+=FMath::Abs(WaterZ-Z);
+            const FCollisionShape SweptHull=FCollisionShape::MakeBox(Extent);
+            const FQuat OldHeading(FVector::UpVector,PreviousYaw);
             const FQuat Heading(FVector::UpVector, Motion.YawRad);
-            const bool bBlocked = !HasWaterClearance(Next, Motion.Bow()) ||
-                GetWorld()->SweepTestByChannel(FVector(PositionM * 100., Z), FVector(Next * 100., Z),
-                    Heading, ECC_Visibility, Hull, Query);
-            if (bBlocked) Motion.VelocityMps = FVector2D::ZeroVector;
+            const auto Blocked=[&](FVector2D To)
+            {
+                return !HasWaterClearance(To,Motion.Bow()) ||
+                    (bTurning && GetWorld()->OverlapBlockingTestByChannel(FVector(To*100.,Z),Heading,ECC_Visibility,SweptHull,Query)) ||
+                    GetWorld()->SweepTestByChannel(FVector(PositionM*100.,Z),FVector(To*100.,Z),
+                        OldHeading,ECC_Visibility,SweptHull,Query);
+            };
+            bool bBlocked=Blocked(Next);
+            if (bBlocked && bTurning)
+            {
+                // While casting off, a stern touching the dock can act as a
+                // pivot. Validate both the slide and the new orientation.
+                const FVector2D Turn=Motion.Bow()-FVector2D(OldHeading.GetAxisX());
+                Next+=Turn*(Extent.X*.01*FMath::Sign(Motion.SurgeMps()));
+                bBlocked=Blocked(Next);
+            }
+            if (bBlocked)
+            {
+                Motion.VelocityMps = FVector2D::ZeroVector;
+                Motion.YawRad=PreviousYaw;
+                Motion.YawRate=0.;
+            }
             else PositionM = Next;
             StepPose(Yacht, StepSeconds);
         }

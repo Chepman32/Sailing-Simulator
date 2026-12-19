@@ -7,6 +7,7 @@
 namespace
 {
 constexpr double CellCm = 600.;
+constexpr int32 CoverRadius(int32 Profile) { return 4+Profile; }
 
 // Match the ground material's world-space meadow breakup. Persistent
 // clearings and ground colour therefore follow the same patch boundaries.
@@ -90,9 +91,8 @@ void USailingGroundCover::Configure(int32 NewProfile)
         // details stay near the viewer, where they can actually read.
         const bool bCanopyEdge=I==Fern || I==Broadleaf;
         const bool bLooseDetail=I==Pebble || I==Branch;
-        const int32 End=Profile==3 ? (bCanopyEdge ? 2320 : bLooseDetail ? 1580 : 2110) :
-            Profile==2 ? (bCanopyEdge ? 1520 : bLooseDetail ? 1010 : 1370) : 820;
-        Layer->SetCullDistances(End*(bCanopyEdge ? 55 : 62)/100,End);
+        const int32 End=CoverRadius(Profile)*int32(CellCm)-(bCanopyEdge ? 0 : bLooseDetail ? 950 : 200);
+        Layer->SetCullDistances(End*65/100,End);
         if (I==Branch) Layer->SetCustomPrimitiveDataFloat(12,End);
         Layer->SetCastShadow(Profile>1 || I==Fern || I==Broadleaf);
     }
@@ -242,7 +242,9 @@ void USailingGroundCover::Advance(FVector EyeCm, int32 Quality, bool bTarget60)
     const FIntPoint Block(FMath::FloorToInt(EyeCm.X/CellCm),FMath::FloorToInt(EyeCm.Y/CellCm));
     if (!Centre || *Centre!=Block)
     {
-        const int32 Radius=Profile==3 ? 4 : 3;
+        // Seed one full cell beyond the longest fade. At sprint speed a
+        // newly exposed row must be ready before it comes into view.
+        const int32 Radius=CoverRadius(Profile)+1;
         // Hold one extra cell ring behind the active view. A quick turn or
         // short backtrack should not erase and reseed an already faded patch.
         const int32 Retain=Radius+1;
@@ -265,7 +267,12 @@ void USailingGroundCover::Advance(FVector EyeCm, int32 Quality, bool bTarget60)
         Pending.Sort([Block](FIntPoint A,FIntPoint B){return (A-Block).SizeSquared()>(B-Block).SizeSquared();});
     }
     // Bound traces during a fast arrival. No queries at all for a settled camera.
-    if (!Pending.IsEmpty()) Plant(Pending.Pop(EAllowShrinking::No));
+    const double Start=FPlatformTime::Seconds();
+    for (int32 Count=0; Count<5 && !Pending.IsEmpty(); ++Count)
+    {
+        Plant(Pending.Pop(EAllowShrinking::No));
+        if (FPlatformTime::Seconds()-Start>.0015) break;
+    }
     // These maps use metre-scale world projections. Mesh UV density alone
     // underestimates their footprint on an island-sized terrain section.
     // Use timed streaming requests so leaving the shore releases the mips.

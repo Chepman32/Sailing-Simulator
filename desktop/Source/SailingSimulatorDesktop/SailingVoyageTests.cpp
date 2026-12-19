@@ -834,12 +834,12 @@ bool FSailingFootstepAudioTest::RunTest(const FString&)
     bool bNoConsecutiveRepeat = true;
     for (const USoundWave* Clip : Played)
     {
-        if (!Clip->GetName().StartsWith(TEXT("FootstepGround"))) continue;
+        if (!Clip->GetName().StartsWith(TEXT("SW_Step_Sand_"))) continue;
         bNoConsecutiveRepeat &= Clip != Previous;
         Previous = Clip;
         GroundClips.Add(Clip);
     }
-    TestEqual(TEXT("Walking plays all ten ground variants"), GroundClips.Num(), 10);
+    TestEqual(TEXT("Walking plays all six sand recordings"), GroundClips.Num(), 6);
     TestTrue(TEXT("Consecutive steps use different recordings"), bNoConsecutiveRepeat);
     UAudioComponent* Footstep = nullptr;
     for (const auto& Listener : Listeners)
@@ -858,8 +858,8 @@ bool FSailingFootstepAudioTest::RunTest(const FString&)
     Advance(25);
     const FVector RunStart = Explorer.GetComponentLocation();
     Advance(15);
-    TestEqual(TEXT("Running on dry ground is 50 percent faster than 10.125 m/s"),
-        FVector::Dist2D(RunStart, Explorer.GetComponentLocation()), 379.6875, 1.);
+    TestEqual(TEXT("Sprint reaches 2.4 times dry walking pace"),
+        FVector::Dist2D(RunStart, Explorer.GetComponentLocation()), 587.25, 1.);
 
     TapKey(*Player, EKeys::T);
     TapKey(*Player, EKeys::T);
@@ -878,7 +878,7 @@ bool FSailingFootstepAudioTest::RunTest(const FString&)
         *Explorer.ShoreFooting().ToCompactString(),Explorer.LastFootfall().Sequence-BoardedStep,int32(Explorer.Mode())));
     TestTrue(TEXT("The skipper can walk up the open stern steps into the cockpit"),
         FVector::Dist2D(BoardedAt,Explorer.ShoreFooting())>=150. && Explorer.LastFootfall().Sequence>BoardedStep);
-    TestTrue(TEXT("Walking after climbing aboard plays a deck recording"), PlayedSurface(TEXT("FootstepDeck")));
+    TestTrue(TEXT("Walking after climbing aboard plays a deck recording"), PlayedSurface(TEXT("SW_Step_WoodPier_")));
 
     TapKey(*Player, EKeys::T);
     TapKey(*Player, EKeys::T);
@@ -956,8 +956,9 @@ bool FSailingSwimControlsTest::RunTest(const FString&)
     Key(EKeys::LeftShift, false);
     Advance(90);
     const double SurfaceCruise = SwimDistance(24);
+    TestFalse(TEXT("The air gauge is hidden when floating"),Explorer.ShowAirGauge());
     TestEqual(TEXT("Surface swimming covers 69 cm in 0.4 seconds"), SurfaceCruise, 69., 1.5);
-    TestEqual(TEXT("Sustained surface sprint covers 144 cm in 0.4 seconds"), HeldSprint, 144., 1.5);
+    TestEqual(TEXT("Surface sprint reaches 3.5 times cruise speed"), HeldSprint, 241.5, 1.5);
     TestTrue(TEXT("Shift held when going overboard still accelerates swimming"), HeldSprint > 1.8 * SurfaceCruise);
     Key(EKeys::LeftShift, true);
     const double SurfaceSprint = SwimDistance(24);
@@ -965,7 +966,7 @@ bool FSailingSwimControlsTest::RunTest(const FString&)
     Key(EKeys::W, false);
     Advance(90);
     TestTrue(TEXT("Shift noticeably accelerates surface swimming within one stroke"),
-        SurfaceCruise > 35. && SurfaceSprint > 1.55 * SurfaceCruise);
+        SurfaceCruise > 35. && SurfaceSprint > 2.7 * SurfaceCruise);
 
 #if PLATFORM_MAC
     constexpr int32 CKeyCode = 0x08;
@@ -992,6 +993,7 @@ bool FSailingSwimControlsTest::RunTest(const FString&)
     Explorer.Look(0, -Explorer.GetComponentRotation().Pitch / .13f);
     Advance(90);
     const double UnderwaterCruise = SwimDistance(24);
+    TestTrue(TEXT("The air gauge follows the submerged swimmer"),Explorer.ShowAirGauge());
     Key(EKeys::RightShift, true);
     const double UnderwaterSprint = SwimDistance(24);
     Advance(90);
@@ -1001,9 +1003,9 @@ bool FSailingSwimControlsTest::RunTest(const FString&)
     const double ReleasedSprint = SwimDistance(24);
     Key(EKeys::W, false);
     TestTrue(TEXT("Shift noticeably accelerates underwater swimming within one stroke"),
-        Explorer.DepthM() > .5f && UnderwaterCruise > 55. && UnderwaterSprint > 1.55 * UnderwaterCruise);
+        Explorer.DepthM() > .5f && UnderwaterCruise > 55. && UnderwaterSprint > 2.7 * UnderwaterCruise);
     TestEqual(TEXT("Underwater swimming covers 105 cm in 0.4 seconds"), UnderwaterCruise, 105., 1.5);
-    TestEqual(TEXT("Sustained underwater sprint covers 222 cm in 0.4 seconds"), HeldUnderwaterSprint, 222., 1.5);
+    TestEqual(TEXT("Underwater sprint reaches 3.5 times cruise speed"), HeldUnderwaterSprint, 367.5, 1.5);
     TestEqual(TEXT("Releasing Shift restores cruising speed"), ReleasedSprint, UnderwaterCruise, 3.);
     AddInfo(FString::Printf(TEXT("Distance in 0.4 s at cruise and sprint: surface %.0f/%.0f cm, underwater %.0f/%.0f cm"),
         SurfaceCruise, SurfaceSprint, UnderwaterCruise, UnderwaterSprint));

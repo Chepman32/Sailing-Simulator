@@ -23,6 +23,7 @@ class FShoreMap
 {
 public:
     explicit FShoreMap(UWorld& World);
+    bool ByPier(FVector2D CenterM) const;
     FShoreContact AtHull(FVector2D CenterM, FVector2D Bow) const;
     bool CorridorClear(FVector2D StartM, FVector2D EndM, double MarginM) const;
     // Zero on land and inside the marina. Distances above LimitM are clamped.
@@ -41,6 +42,7 @@ private:
         TArray<FEdge> Edges;
     };
     TArray<FBarrier> Barriers, Shorelines;
+    TArray<FBox2D> PierFenders;
     struct FWaterObstacle { FVector2D Center; double Radius; };
     TArray<FWaterObstacle> WaterObstacles;
     static void AddBarrier(TArray<FBarrier>& Polygons, TConstArrayView<FVector2D> Rim, bool bMeridian = false);

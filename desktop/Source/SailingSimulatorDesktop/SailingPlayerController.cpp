@@ -230,11 +230,23 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
     Set(TEXT("r.Water.SingleLayer.Reflection"),bFast ? 3 : bUltra ? 1 : bDetailedWater ? 3 : 2);
     const bool bUseTSR = !bFast && (!PLATFORM_MAC || bDetailedWater);
     Set(TEXT("r.AntiAliasingMethod"),int32(bUseTSR ? AAM_TSR : AAM_TemporalAA));
+    Set(TEXT("r.Tonemapper.Sharpen"),0.f);
+    Set(TEXT("r.FilmGrain"),0);
+    // Keep a small amount of quantization dither for long sky gradients.
+    // The full 8-bit pattern otherwise survives on dark hulls and sails.
+    Set(TEXT("r.BackbufferQuantizationDitheringOverride"),10);
+    // Temporal upscaling otherwise adds a negative bias even at 1:1.
+    // Cap it at half a mip on scaled frames so sand and bark don't
+    // repeatedly resolve detail finer than the shading grid.
+    Set(TEXT("r.ViewTextureMipBias.Offset"),0.f);
+    Set(TEXT("r.ViewTextureMipBias.Min"),-.5f);
     // Bilinear reconstruction keeps scaled views free of bright rims around spray.
     Set(TEXT("r.Upscale.Quality"),1);
     Set(TEXT("r.TSR.History.ScreenPercentage"),bNative ? (PLATFORM_MAC ? 125 : 150) : 100);
-    // Limit the trail from wind-driven silhouettes when a bright sky is revealed.
-    Set(TEXT("r.TSR.History.SampleCount"),bNative ? 12 : bDetailedWater ? 10 : 8);
+    // Accumulate stable highlights for longer. Keep the shorter default
+    // velocity clamp for moving sails and the existing rejection on cuts.
+    Set(TEXT("r.TSR.History.SampleCount"),bDetailedWater ? 20 : 12);
+    Set(TEXT("r.TSR.ShadingRejection.SampleCount"),3.f);
     Set(TEXT("r.TSR.History.UpdateQuality"),bUltra ? 3 : P.ScalabilityLevel);
     Set(TEXT("r.TSR.RejectionAntiAliasingQuality"),bUltra ? 2 : P.ScalabilityLevel > 0 ? 1 : 0);
     Set(TEXT("r.MaxAnisotropy"),bUltra ? 16 : bDetailedWater ? 8 : 4);
@@ -244,6 +256,9 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
     Set(TEXT("r.Water.SingleLayer.Reflection.ScreenSpaceReconstruction"),int32(bUltra && !bFast));
     Set(TEXT("r.Water.SingleLayer.Reflection.Denoising"),int32(bUltra && !bFast));
     Set(TEXT("r.SSR.Quality"),bFast ? 2 : bUltra ? 4 : GraphicsChoice == 3 ? 3 : P.ScalabilityLevel > 0 ? 2 : 0);
+    // Filter screen-space reflections before the moving water normal and
+    // shoreline are composited. Lumen has its own history on detailed Ultra.
+    Set(TEXT("r.SSR.Temporal"),int32(bFast || (bDetailedWater && !bUltra)));
 #if PLATFORM_MAC
     Set(TEXT("r.Shadow.Virtual.Enable"),int32(bDetailedWater && !bFast));
 #endif
@@ -252,6 +267,10 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
     // shorter on Metal and leave the performance preset's cascades alone.
     const int32 SunShadowSamples=bFast ? 2 : bNative ? 6 : bDetailedWater ? 4 : 2;
     Set(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"),SunShadowSamples);
+    // Match the dither radius to the dense shadow pages near the player.
+    // Wide jitter on the penumbra shows up as moving flecks under foliage.
+    Set(TEXT("r.Shadow.Virtual.SMRT.TexelDitherScaleDirectional"),bUltra ? 1.f : 1.5f);
+    Set(TEXT("r.Shadow.Virtual.SMRT.TexelDitherScaleLocal"),bUltra ? 1.25f : 1.5f);
     Set(TEXT("r.Lumen.ScreenProbeGather.RadianceCache.NumProbesToTraceBudget"),bFast ? 16 : bNative ? 128 : bBalanced ? 64 : GraphicsChoice == 3 ? 40 : 32);
     // The translucent shore, spray and opaque beach share the same sky lighting.
     // Spend the high-frequency samples on moving water and leaf silhouettes.
@@ -259,7 +278,12 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
     Set(TEXT("r.Lumen.ScreenProbeGather.RadianceCache.ProbeResolution"),bFast ? 8 : 16);
     // Resolve tiny gaps between roots and terrain on the native grid.
     Set(TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.DownsampleFactor"),bNative ? 1 : 2);
-    Set(TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.NumSamples"),bUltra && !bFast ? 5 : 3);
+    Set(TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.Temporal"),1);
+    Set(TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.Temporal.NeighborhoodClampScale"),1.25f);
+    Set(TEXT("r.Lumen.Reflections.BilateralFilter.NumSamples"),bNative ? 8 : bBalanced ? 6 : 4);
+    Set(TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.NumSamples"),bUltra && !bFast ? 8 : 3);
+    Set(TEXT("r.Lumen.Reflections.DenoiserTonemapRange"),5.f);
+    Set(TEXT("r.Lumen.ScreenProbeGather.Temporal.MaxFramesAccumulated"),bDetailedWater ? 14.f : 10.f);
     Set(TEXT("r.Lumen.Reflections.DownsampleFactor"),bUltra && !bFast ? 1 : 2);
     Set(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),bFast ? 48 : bNative ? 16 : bDetailedWater ? 24 : 32);
     Set(TEXT("r.Water.SingleLayer.RefractionDownsampleFactor"),bUltra && !bFast ? 1 : 2);
@@ -276,7 +300,7 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
     // Preserve the device/scalability settings when switching back to native.
     static const struct { const TCHAR* Name; const TCHAR* Value; } FastSettings[] = {
         {TEXT("r.GTSyncType"),TEXT("1")},
-        {TEXT("r.TemporalAA.Upsampling"),TEXT("1")}, {TEXT("r.TemporalAA.Quality"),TEXT("1")},
+        {TEXT("r.TemporalAA.Upsampling"),TEXT("1")}, {TEXT("r.TemporalAA.Quality"),TEXT("2")},
         {TEXT("r.Nanite.PrimaryRaster.PixelsPerEdgeScaling"),TEXT("35")}, {TEXT("r.Nanite.PrimaryRaster.TimeBudgetMs"),TEXT("1.6")},
         {TEXT("r.Nanite.ShadowRaster.TimeBudgetMs"),TEXT("1.25")}, {TEXT("r.LightShaftDownSampleFactor"),TEXT("6")},
         {TEXT("r.Nanite.DicingRate"),TEXT("4")}, {TEXT("r.Shadow.CSM.MaxCascades"),TEXT("2")}, {TEXT("r.Shadow.MaxCSMResolution"),TEXT("1024")},
@@ -531,12 +555,15 @@ void ASailingPlayerController::Signal(ASailingYachtPawn& Yacht, FKey Key)
     Notice(bGreen ? TEXT("Green flare") : TEXT("Red flare"));
 }
 
-void ASailingPlayerController::ToggleSkipper(ASailingYachtPawn& Yacht)
+void ASailingPlayerController::ToggleSkipper(ASailingYachtPawn& Yacht, bool bCastOff)
 {
     const bool bHoldingLeftShift = bLeftShift;
     const bool bHoldingRightShift = bRightShift;
     EndSignalView(Yacht);
-    Yacht.ToggleExplorer();
+    // The on-screen deck button still lets the skipper walk aboard while tied up.
+    const bool bDepart = bCastOff && Yacht.ReadHelm().Mooring.Active();
+    if (!bDepart || Yacht.Explorer().Away()) Yacht.ToggleExplorer();
+    if (bDepart) Yacht.ReleaseMooring();
     FlushPressedKeys();
     UpdatePointerMode();
     if (Yacht.Explorer().Away())
@@ -988,7 +1015,7 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
         else if (Key == EKeys::T)
         {
             ClosePanel();
-            ToggleSkipper(*Yacht);
+            ToggleSkipper(*Yacht, true);
         }
         else return bHandled;
         return true;
@@ -1008,7 +1035,7 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
     }
     if (Key == EKeys::T && Panel == ESailingPanel::None)
     {
-        ToggleSkipper(*Yacht);
+        ToggleSkipper(*Yacht, true);
         return true;
     }
     if (Panel != ESailingPanel::None) return bHandled;
@@ -1082,6 +1109,9 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
     }
     else if (Key == EKeys::W || Key == EKeys::Up)
         Yacht->SetEngineRunning(true);
+    else if ((Key == EKeys::S || Key == EKeys::Down) && Yacht->ReadHelm().Mooring.Active() &&
+             !Yacht->ReadHelm().Mooring.bReleasing)
+        Yacht->SetThrottle(-.12);
     else if (Key == EKeys::Y && (bLeftShift || bRightShift))
         Yacht->ResumeAutoTrim();
     else if (Weather && Key == EKeys::L)
@@ -1212,7 +1242,7 @@ void ASailingPlayerController::PressPointer(FVector2D Position, ASailingYachtPaw
     const FHUDHitBox* Box =
         HUD && HUD->bShowHUD && !Yacht.IsCinematic() ? HUD->GetHitBoxAtCoordinates(Position) : nullptr;
     const FName Name = Box ? Box->GetName() : NAME_None;
-    if (Box && (Name != TEXT("Throttle") || Yacht.ReadHelm().bEngineOn))
+    if (Box && (Name != TEXT("Throttle") || Yacht.ReadHelm().bEngineOn || Yacht.ReadHelm().Mooring.Active()))
     {
         LastTapTime = -1;
         if (Panel != ESailingPanel::None && PanelButton(Name, Yacht, *HUD)) return;
@@ -1295,7 +1325,8 @@ void ASailingPlayerController::MovePointer(FVector2D Position, ASailingYachtPawn
     }
     else if (Drag == EDrag::Throttle)
     {
-        if (HUD && Yacht.ReadHelm().bEngineOn) Yacht.SetThrottle(HUD->ThrottleAt(Position.Y));
+        if (HUD && (Yacht.ReadHelm().bEngineOn || Yacht.ReadHelm().Mooring.Active()))
+            Yacht.SetThrottle(HUD->ThrottleAt(Position.Y));
         else Drag = EDrag::None;
     }
     LastPosition = Position;

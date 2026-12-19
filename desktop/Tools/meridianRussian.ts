@@ -192,7 +192,7 @@ export const meridianRussian: Record<string, string> = {
   "Collection seal": "коллекционная печать",
   "Securing the lines…": "Закрепляем швартовы…",
   "Casting off…": "Отдаём швартовы…",
-  "E   Cast off     T   Step onto deck": "E   Отдать швартовы     T   Выйти на палубу",
+  "E / T / Space / W / S   Cast off": "E / T / Пробел / W / S   Отдать швартовы",
   "E   Moor at {0}": "E   Пришвартоваться к {0}",
   "Mooring approach   ·   Parallel to quay, below 1.3 kn": "Швартовка   ·   Параллельно причалу, скорость до 1,3 узла",
   "Ease alongside the marked berth at walking speed": "Подойдите к отмеченному месту малым ходом",

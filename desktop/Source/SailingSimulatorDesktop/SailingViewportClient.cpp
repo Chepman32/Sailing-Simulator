@@ -675,6 +675,11 @@ void USailingViewportClient::UpdateWaterView()
         const FVector Beam(-Forward.Y,Forward.X,0), Center=Yacht->GetActorLocation()*0.01;
         FVector Eye=Beach ? FVector(322,61,2.7) : Center-Forward*25+Beam*4+FVector(0,0,14);
         FVector Aim=Beach ? FVector(344,73,.32) : Center-Forward*6;
+        if (WaterView==TEXT("bow-spray"))
+        {
+            Eye=Center+Forward*8.+Beam*6.2+FVector(0.,0.,2.35);
+            Aim=Center+Forward*3.4+Beam*1.95+FVector(0.,0.,.40);
+        }
         if (SailOrbit)
         {
             // Sweep the sail across sky and sea, then hold the camera at each end.

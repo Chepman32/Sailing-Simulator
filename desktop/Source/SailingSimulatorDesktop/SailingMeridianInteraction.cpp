@@ -71,7 +71,7 @@ FString ASailingMegaIsland::HelmPrompt(const ASailingYachtPawn& Yacht) const
     {
         if (State.bReleasing) return TEXT("Casting off…");
         if (State.Strength<.98) return {};
-        return TEXT("E   Cast off     T   Step onto deck");
+        return TEXT("E / T / Space / W / S   Cast off");
     }
     const FVector2D Here=FVector2D(Yacht.GetActorLocation())*.01;
     if (const auto Target=ContractLocation(); Target && FVector2D::DistSquared(*Target,Here)<FMath::Square(30.))
@@ -98,11 +98,7 @@ bool ASailingMegaIsland::HelmAction(ASailingYachtPawn& Yacht, USailingWallet& Wa
     const auto& State = Yacht.ReadHelm().Mooring;
     if (State.Active())
     {
-        if (!State.bReleasing && State.Strength >= .98)
-        {
-            Yacht.ReleaseMooring();
-            Audio->Event(TEXT("Veh_CastOff"), Yacht.GetActorLocation(), .4f);
-        }
+        Yacht.ReleaseMooring();
         return true;
     }
     const FVector2D P = FVector2D(Yacht.GetActorLocation()) * .01;

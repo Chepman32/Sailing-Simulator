@@ -122,7 +122,7 @@ private:
     bool bRearLook = false;
     float MouseScale = 1.f;
     bool bMouseScaleDirty = false;
-    void ToggleSkipper(ASailingYachtPawn& Yacht);
+    void ToggleSkipper(ASailingYachtPawn& Yacht, bool bCastOff = false);
     void Signal(ASailingYachtPawn& Yacht, FKey Key);
     void EndSignalView(ASailingYachtPawn& Yacht);
     void Notice(FString Message);

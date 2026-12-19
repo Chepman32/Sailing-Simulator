@@ -1,6 +1,7 @@
 #include "SailingCrabs.h"
 #include "SailingCoastalVisibility.h"
 #include "SailingFinds.h"
+#include "SailingSeabed.h"
 #include "SailingTrial.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -25,6 +26,7 @@ USailingCrabs::USailingCrabs()
 }
 void USailingCrabs::Populate()
 {
+    HabitatBed=GetOwner()->FindComponentByClass<USailingSeabed>();
     static_assert((Side / 2) * PatchCm - HomeRangeCm >= Sailing::CoastalVisibility::RetireCm);
     for (int32 I=0; I<2; ++I)
     {
@@ -41,11 +43,12 @@ void USailingCrabs::Populate()
         // negligibly to the Lumen surface cache for the whole sea.
         Mesh->SetAffectDynamicIndirectLighting(false);
         Sailing::CoastalVisibility::SetDetailRange(*Mesh);
-        Mesh->NumCustomDataFloats=2;
+        Mesh->NumCustomDataFloats=4;
+        Mesh->SetHasPerInstancePrevTransforms(true);
         Mesh->SetVisibility(false);
         Mesh->RegisterComponent();
         for (int32 J=0; J<Side*Side; ++J)
-            Mesh->AddInstance(FTransform(FQuat::Identity,FVector::ZeroVector,FVector::ZeroVector));
+            InstanceIds[I][J]=Mesh->AddInstanceById(FTransform(FQuat::Identity,FVector::ZeroVector,FVector::ZeroVector));
     }
 }
 
@@ -61,8 +64,13 @@ void USailingCrabs::Place(FCrab& C,FIntPoint Cell)
     if (!Land && !Habitat(1,C.Home.Z)) return;
     C.Species=Land ? 0 : 1;
     C.Position=C.Home;
-    C.Heading=R.FRandRange(-UE_PI,UE_PI);
+    C.Course=C.Heading=R.FRandRange(-UE_PI,UE_PI);
     C.Width=Land ? R.FRandRange(.16,.26) : R.FRandRange(.28,.53);
+    if (!Land && HabitatBed && HabitatBed->OverlapsReef(C.Home,55.*C.Width))
+    {
+        C.Species=INDEX_NONE;
+        return;
+    }
     C.Speed=Land ? R.FRandRange(12,23) : R.FRandRange(7,16);
     C.Phase=R.FRandRange(0,2*UE_PI);
     C.Gait=R.FRandRange(0,2*UE_PI);
@@ -70,16 +78,65 @@ void USailingCrabs::Place(FCrab& C,FIntPoint Cell)
     C.bMoving=R.FRand()>.36;
 }
 
+void USailingCrabs::Scuttle(FCrab& C,FVector Eye,float Step)
+{
+    const FVector2D Away(C.Position-Eye);
+    const FVector2D Home(C.Home-C.Position);
+    C.Blocked=FMath::Max(0.f,C.Blocked-Step);
+    C.Decision-=Step;
+    if (C.Decision<=0)
+    {
+        C.bMoving=!C.bMoving;
+        C.Decision=1.4f+1.05f*(1+FMath::Sin(C.Phase+Elapsed*.63f));
+        C.Course=Home.SizeSquared()>135.*135. ? FMath::Atan2(Home.Y,Home.X) :
+            C.Course+.64f*FMath::Sin(C.Phase+Elapsed);
+    }
+    const bool Flee=C.Blocked<=0 && Away.SizeSquared()<170.*170. && FMath::Abs(Eye.Z-C.Position.Z)<220.;
+    if (Flee) C.Course=FMath::Atan2(Away.Y,Away.X);
+
+    // The same sideways stance can lead with either set of legs. Reverse the stride
+    // instead of spinning the shell through a half turn when the observer crosses it.
+    float Turn=FMath::UnwindRadians(C.Course-C.Heading);
+    const float Lead=FMath::Abs(Turn)>UE_HALF_PI ? -1.f : 1.f;
+    if (Lead<0) Turn-=FMath::Sign(Turn)*UE_PI;
+    const float Rate=C.Species==0 ? 4.6f : 2.8f;
+    C.Heading=FMath::UnwindRadians(C.Heading+FMath::Clamp(Turn,-Rate*Step,Rate*Step));
+    const float Target=Flee ? 2.7f : C.bMoving ? 1.f : 0.f;
+    const float Demand=Lead*Target*C.Speed*FMath::Max(0.f,FMath::Cos(Turn));
+    C.StrideSpeed=FMath::FInterpConstantTo(C.StrideSpeed,Demand,Step,C.Speed*(Flee ? 13.f : 7.f));
+    const float Travel=C.StrideSpeed*Step;
+    if (!FMath::IsNearlyZero(Travel))
+    {
+        const FVector2D Heading(FMath::Cos(C.Heading),FMath::Sin(C.Heading));
+        const FVector2D NextXY=FVector2D(C.Position)+Heading*Travel;
+        FVector Next,Up;
+        if (FVector2D::DistSquared(NextXY,FVector2D(C.Home))<=FMath::Square(HomeRangeCm) &&
+            SailingCoastalGround(*GetOwner(),NextXY,Next,Up,C.Position.Z+30.) &&
+            Habitat(C.Species,Next.Z) && FMath::Abs(Next.Z-C.Position.Z)<FMath::Max(1.,1.5*FMath::Abs(Travel)) &&
+            (C.Species==0 || !HabitatBed || !HabitatBed->OverlapsReef(Next,55.*C.Width)))
+        {
+            C.Position=Next;
+            C.Normal=FMath::Lerp(C.Normal,Up,1.-FMath::Exp(-18.*Step)).GetSafeNormal();
+            C.Gait=FMath::UnwindRadians(C.Gait+UE_TWO_PI*Travel/(C.Width*36.f));
+        }
+        else
+        {
+            C.Course=Home.SizeSquared()>100. ? FMath::Atan2(Home.Y,Home.X) : C.Course+UE_PI*.73f;
+            C.bMoving=false;
+            C.StrideSpeed=0;
+            C.Decision=.24f;
+            C.Blocked=1.2f;
+        }
+    }
+    C.Effort=FMath::FInterpConstantTo(C.Effort,FMath::Min(1.f,FMath::Abs(C.StrideSpeed)/C.Speed),Step,7.f);
+}
+
 void USailingCrabs::Advance(const ASailingYachtPawn& Yacht,float Dt)
 {
     if (!Meshes[0]) return;
     const FVector Eye=Yacht.CoastalViewLocation();
     Elapsed+=Dt;
-    ScanIn-=Dt;
-    if (ScanIn>0 && FVector::DistSquared(Eye,PreviousEye)<600.*600.) return;
-    PreviousEye=Eye;
-    const float Step=FMath::Min(.14f,.055f-ScanIn);
-    ScanIn=.055f;
+    const float Step=FMath::Min(.08f,Dt);
     const int32 X=FMath::FloorToInt(Eye.X/PatchCm), Y=FMath::FloorToInt(Eye.Y/PatchCm);
     bool InView[2]{};
     for (int32 Dy=-Side/2; Dy<=Side/2; ++Dy)
@@ -99,45 +156,25 @@ void USailingCrabs::Advance(const ASailingYachtPawn& Yacht,float Dt)
         const bool Visible=RangeSq<FMath::Square(Sailing::CoastalVisibility::RetireCm);
         InView[C.Species]|=Visible;
         const bool Animate=RangeSq<FMath::Square(AnimationRadiusCm);
-        if (!Animate && Visible==C.bVisible) continue;
-        C.bVisible=Visible;
+        if (!Animate && !C.bAnimated && Visible==C.bVisible) continue;
         auto* Mesh=Meshes[C.Species].Get();
-        if (Animate)
-        {
-            const FVector2D ToEye(Eye-C.Position);
-            C.Decision-=Step;
-            if (C.Decision<=0)
-            {
-                C.bMoving=!C.bMoving;
-                C.Decision=1.4f+1.05f*(1+FMath::Sin(C.Phase+Elapsed*.63f));
-                const FVector2D Home(C.Home-C.Position);
-                if (Home.SizeSquared()>135.*135.) C.Heading=FMath::Atan2(Home.Y,Home.X);
-                else C.Heading+=.64*FMath::Sin(C.Phase+Elapsed);
-            }
-            const bool Flee=ToEye.SizeSquared()<170.*170. && FMath::Abs(Eye.Z-C.Position.Z)<220.;
-            if (Flee) C.Heading=FMath::Atan2(-ToEye.Y,-ToEye.X);
-            if (C.bMoving || Flee)
-            {
-                const FVector2D Heading(FMath::Cos(C.Heading),FMath::Sin(C.Heading));
-                const float Travel=C.Speed*Step*(Flee ? 2.7f : 1.f);
-                FVector Next,Up;
-                const FVector2D NextXY=FVector2D(C.Position)+Heading*Travel;
-                if (FVector2D::DistSquared(NextXY,FVector2D(C.Home))<=FMath::Square(HomeRangeCm) &&
-                    SailingCoastalGround(*GetOwner(),NextXY,Next,Up,C.Position.Z+30.) &&
-                    Habitat(C.Species,Next.Z) && FMath::Abs(Next.Z-C.Position.Z)<10.)
-                {
-                    C.Position=Next; C.Normal=Up;
-                    C.Gait+=Travel/(C.Width*12.f);
-                }
-                else { C.Heading+=UE_PI*.73f; C.bMoving=false; C.Decision=.6f; }
-            }
-            float Animation[] = {C.Gait, C.bMoving || Flee ? 1.f : 0.f};
-            Mesh->SetCustomData(I, Animation, false);
-        }
+        FTransform Previous;
+        const bool History=C.bVisible && Visible && Mesh->GetInstanceTransform(I,Previous);
+        const float OldGait=C.Gait, OldEffort=C.Effort;
+        if (Animate) Scuttle(C,Eye,Step);
+        else C.Effort=C.StrideSpeed=0;
         const FVector BodyForward(FMath::Sin(C.Heading),-FMath::Cos(C.Heading),0);
         const auto Rotation=FRotationMatrix::MakeFromZX(C.Normal,BodyForward).ToQuat();
-        Mesh->UpdateInstanceTransform(I,FTransform(Rotation,C.Position+C.Normal*.45,
-            FVector(Visible ? C.Width : 0.f)),false,false,true);
+        const FTransform Pose(Rotation,C.Position+C.Normal*.14,FVector(Visible ? C.Width : 0.f));
+        // Velocity must describe both rigid travel and leg deformation. New slots and
+        // the last frozen frame outside the animation radius have zero motion.
+        const bool Moving=History && Animate;
+        const float Animation[]={C.Gait,C.Effort,Moving ? OldGait : C.Gait,Moving ? OldEffort : C.Effort};
+        Mesh->SetCustomData(I,Animation,false);
+        Mesh->SetPreviousTransformById(InstanceIds[C.Species][I],Moving ? Previous : Pose);
+        Mesh->UpdateInstanceTransform(I,Pose,false,false,!History);
+        C.bVisible=Visible;
+        C.bAnimated=Animate;
     }
     for (int32 K=0; K<2; ++K) Meshes[K]->SetVisibility(InView[K]);
 }

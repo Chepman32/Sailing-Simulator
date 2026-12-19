@@ -65,9 +65,9 @@ void ASailingWake::Tick(float DeltaSeconds)
             return float(FVector::DotProduct(Hull->GetPhysicsLinearVelocityAtPoint(Point),Heading)*.01);
         };
         const auto& Helm = Yacht->ReadHelm();
-        Reset = Field.Record({FVector2D(Yacht->GetActorLocation())*.01,Bow,Surge(-1),Surge(1),
-            float(Helm.bEngineOn ? Helm.Throttle : 0)},Now);
         const auto Contacts = Yacht->BowContacts();
+        Reset = Field.Record({FVector2D(Yacht->GetActorLocation())*.01,Bow,Surge(-1),Surge(1),
+            float(Helm.bEngineOn ? Helm.Throttle : 0),false,Contacts[0].Sheet,Contacts[1].Sheet},Now);
         for (int32 Side=0; Side<Contacts.Num(); ++Side)
         {
             const auto& Contact = Contacts[Side];

@@ -990,7 +990,9 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
         // use the yacht's own headway, including when she makes sternway in a tack.
         const bool bPowered = FMath::Abs(Drive) > .02;
         const double Speed = FMath::Abs(GroundSurge);
-        const double Direction = bPowered ? FMath::Sign(Drive) : (GroundSurge < 0. ? -1. : 1.);
+        // Rebound off a fender is not a reverse command. Still honour an intentional
+        // astern gear, and retain the normal sternway response under sail offshore.
+        const double Direction = bPowered ? FMath::Sign(Drive) : (!Helm.bByPier && GroundSurge < 0. ? -1. : 1.);
         const double Steer = FMath::Clamp(Helm.Rudder, -1., 1.);
         const double Way = FMath::SmoothStep(.05, 1.1, Speed);
         const double Authority = FMath::Max(Way*HullWet, PropWet*FMath::SmoothStep(0., .08, FMath::Abs(Drive)));

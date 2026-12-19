@@ -15,6 +15,7 @@
 #include "SailingCoastalVisibility.h"
 #include "SailingCrabs.h"
 #include "SailingFinds.h"
+#include "SailingSeabed.h"
 #include "SailingTrial.h"
 #include "UnrealClient.h"
 #if WITH_EDITOR
@@ -113,6 +114,11 @@ bool FSailingCoastalVisibility::RunTest(const FString&)
             { Slot = I; break; }
         }
         if (!TestTrue(TEXT("The actual instanced mesh is present close to the camera"), Slot != INDEX_NONE)) continue;
+        Crabs.Advance(*Yacht,1.f/60.f);
+        FTransform Prior;
+        TestTrue(TEXT("Motion vectors use the actual preceding pose at render cadence"),
+            (*Batch)->GetInstancePrevTransform(Slot,Prior,true) && Prior.Equals(NearPose,.001));
+        TestEqual(TEXT("Both gait phases and weights reach the material"),(*Batch)->NumCustomDataFloats,4);
         for (const FVector Offset : {FVector(0,0,1330), FVector(0,0,1370), FVector(0,0,1490),
                  FVector(0,0,2200), FVector(2250,0,100), FVector(-1900,1200,300), FVector(0,0,3200), FVector(0,0,600)})
         {
@@ -161,14 +167,18 @@ bool FSailingCoastalVisibility::RunTest(const FString&)
             Middle > Near * .25 && Middle < Near * .75 && CoveredPixels(Centre, 4100., Width) == 0);
         Capture->RemoveShowOnlyComponent(*Find);
     }
-    // Exercise the actual painted reef batch, including its Nanite material and the
-    // renderer's view-distance scaling, which are independent of the crab mesh path.
+    // The painted rows are deliberately hidden. Capture the live streamed reef
+    // and use its own draw range, including the renderer's view-distance scaling.
+    auto* Bed=Yacht->FindComponentByClass<USailingSeabed>();
+    if (Bed) Bed->Advance(FVector(-15470.,53050.,-2160.));
     UInstancedStaticMeshComponent* Reef = nullptr;
-    for (TActorIterator<ASailingGrove> It(World); It && !Reef; ++It)
+    for (TActorIterator<AActor> It(World); It && !Reef; ++It)
     {
-        auto* Mesh = It->FindComponentByClass<UInstancedStaticMeshComponent>();
-        if (Mesh && Mesh->GetStaticMesh() && Mesh->GetStaticMesh()->GetFName() == TEXT("SM_ReefCoral") &&
-            Mesh->GetInstanceCount() > 0) Reef = Mesh;
+        TInlineComponentArray<UInstancedStaticMeshComponent*> Components(*It);
+        for (auto* Mesh : Components)
+            if (Mesh->ComponentHasTag(TEXT("SailingSeabedGrowth")) && Mesh->GetStaticMesh() &&
+                Mesh->GetStaticMesh()->GetFName()==TEXT("SM_ReefCoral") && Mesh->GetInstanceCount()>0)
+                Reef=Mesh;
     }
     if (TestNotNull(TEXT("The map has a coral colony"), Reef))
     {
@@ -188,6 +198,7 @@ bool FSailingCoastalVisibility::RunTest(const FString&)
     }
     Player->SetViewTarget(PreviousView);
     Player->PlayerCameraManager->UpdateCamera(0.f);
+    if (Bed) Bed->Advance(Yacht->CoastalViewLocation());
     Crabs.Advance(*Yacht, .06f);
     Yacht->Finds().Update(*Yacht);
     Camera->Destroy();

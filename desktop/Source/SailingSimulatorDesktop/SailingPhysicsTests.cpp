@@ -40,6 +40,14 @@ bool FSailingBowSprayFlight::RunTest(const FString& Parameters)
     TestTrue(TEXT("The initial throw clears the hull across the wind"),NewTravel.Y>2.3*OldTravel.Y);
     TestTrue(TEXT("Detached droplets continue downwind"),NewTravel.X>2.*OldTravel.X && Mist.PositionM(2.).X>Mist.PositionM(1.).X);
     TestTrue(TEXT("Heavy water returns under gravity"),Sheet.PositionM(2.).Z<Sheet.OriginM.Z);
+    FRandomStream Random(6502);
+    Sailing::FSprayDrop Drop;
+    Drop.Launch(Sheet,Random);
+    FVector Velocity;
+    TestTrue(TEXT("A resolved drop leaves the crest without a position or speed jump"),
+        Drop.Evaluate(0,Velocity).Equals(Sheet.OriginM,.001) && Velocity.Equals(Drop.InitialMps,.001));
+    TestTrue(TEXT("The drop rises, then falls back through the launch height under drag"),
+        Drop.Evaluate(.1f,Velocity).Z>Sheet.OriginM.Z && Drop.Evaluate(2.f,Velocity).Z<Sheet.OriginM.Z && Velocity.Z<0.);
     TestTrue(TEXT("Visibility ramps up and expires"),Mist.Opacity(0.f)==0.f && Mist.Opacity(1.f)==0.f);
     return true;
 }
@@ -419,6 +427,18 @@ bool FSailingFoamTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("There is clear water between the transoms under sail"),At(57,0).R<12 && At(57,0).B==0);
     TestTrue(TEXT("Dispersing hull bubbles meet farther down the wake under sail"),At(42,0).R>20 && At(42,0).B==0);
     TestFalse(TEXT("Steady sailing does not paint foam along the divergent crests"),
+        Pixels.ContainsByPredicate([](const FColor& C){return C.G>0;}));
+    Sailing::FFoamField Cutting;
+    Cutting.Record({{0,0},{1,0},4,4,0,false,1,0},0.f);
+    Cutting.Record({{1,0},{1,0},4,4,0,false,1,0},.25f);
+    Cutting.Rasterize(Pixels);
+    TestTrue(TEXT("Only the immersed port bow sheds a ribbon"),At(5.45,-2.28).G>100 && At(5.45,2.28).G==0);
+    Cutting.Record({{5,0},{1,0},4,4,0},1.25f);
+    Cutting.Record({{9,0},{1,0},4,4,0},2.25f);
+    Cutting.Record({{13,0},{1,0},4,4,0},3.25f);
+    Cutting.Record({{17,0},{1,0},4,4,0},4.25f);
+    Cutting.Rasterize(Pixels);
+    TestFalse(TEXT("The bow ribbon drains after contact ends"),
         Pixels.ContainsByPredicate([](const FColor& C){return C.G>0;}));
     Sail(30,1).Rasterize(Pixels);
     TestTrue(TEXT("Prop wash occupies its own channel only under power"),At(57,0).B>80);

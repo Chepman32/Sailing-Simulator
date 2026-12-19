@@ -114,6 +114,7 @@ struct FHelm
     bool bHoveTo = false;
     FVector2D AnchorM = FVector2D::ZeroVector;
     FMooring Mooring;
+    bool bByPier = false; // Fixed-step proximity to the hull-only pier fenders.
 };
 
 struct FSail
