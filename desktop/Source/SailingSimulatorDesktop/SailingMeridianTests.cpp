@@ -217,6 +217,19 @@ bool FMeridianPierImpact::RunTest(const FString&)
     const FVector Contact=(Edge-FVector(0.,Length,0.))*.01;
     TestTrue(TEXT("The bow overlaps the pier steering zone"), PierMap.ByPier(FVector2D(Contact)));
     TestFalse(TEXT("The approach still uses normal sailing controls"), PierMap.ByPier(FVector2D(Contact)-FVector2D(0.,30.)));
+    for (const double Gear : {-1.,1.})
+    {
+        const FVector Alongside=Edge*.01-FVector(0.,Sailing::HullHalfBeamM+.02,0.);
+        Sailing::FRigidState State{Alongside,Alongside,FQuat::Identity,FVector::ZeroVector,FVector::ZeroVector};
+        Sailing::FHelm Helm;
+        Helm.bByPier=Helm.bEngineOn=true;
+        Helm.Throttle=Gear;
+        auto Loads=Sailing::CalculateLoads(State,Helm,0.,0.);
+        Sailing::FShoreGuard Guard;
+        Guard.Constrain(PierMap,State,Helm,1./60.,Loads);
+        TestTrue(TEXT("Power clears the fender and retains thrust in the selected gear"),
+            Loads.ForceN.Y< -1000. && Gear*Loads.ForceN.X>4000.);
+    }
     for (const double Throttle : {0.,.5,-.5})
     {
         Sailing::FHelm Helm;
@@ -805,6 +818,52 @@ bool FMeridianSurveyTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianPierWater,"Sailing.Meridian.PierWater",
+    EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMeridianPierWater::RunTest(const FString&)
+{
+    double Highest=-DBL_MAX, Lowest=DBL_MAX;
+    const auto Check=[&](FVector2D P) {
+        for (float Scale : {1.f,Sailing::HurricaneSeaScale})
+            for (int32 I=0; I<80; ++I)
+            {
+                const double Z=Sailing::SeaHeight(P,{I*.375f,Scale},true);
+                Highest=FMath::Max(Highest,Z);
+                Lowest=FMath::Min(Lowest,Z);
+            }
+    };
+    for (const auto& Cay : Cays())
+    {
+        if (!Cay.HasPier()) continue;
+        const FVector2D Head=OriginM+Cay.Pier();
+        for (double Side : {-1.,1.})
+        {
+            for (double X : {-PierHalfLength,0.,PierHalfLength}) Check(Head+FVector2D(X,Side*PierHalfWidth));
+            for (double Y : {6.,18.,24.}) Check(Head+FVector2D(Side*1.6,Y));
+            if (&Cay==&FirstStop(EMeridianService::Yard))
+                for (double X : {-YardPierReach,-33.,-10.}) Check(Head+FVector2D(X,Side*2.4));
+        }
+    }
+    AddInfo(FString::Printf(TEXT("Pier water range %.3f to %.3f m"),Lowest,Highest));
+    TestTrue(TEXT("Crests clear the underside of the timber deck"),Highest<VisitorDeckM-PierThickness);
+    TestTrue(TEXT("Sheltered water still moves"),Highest-Lowest>.20);
+    const FVector2D Head=OriginM+FirstStop(EMeridianService::Port).Pier();
+    TestTrue(TEXT("A coincident wake cannot push water through the deck"),
+        Sailing::SeaHeight(Head,{8.f,Sailing::HurricaneSeaScale},true,1.5)<VisitorDeckM-PierThickness);
+    TestEqual(TEXT("Open water retains the original wave field"),SampleCoast(Head-FVector2D(0.,30.)).Transmission,1.);
+    const FVector2D P=Head-FVector2D(.37,14.53);
+    constexpr double Dt=.0001, Time=6.1;
+    const auto Gauge=[](FVector2D At,double T) { return Sailing::SampleSea(At,T,0.,3.9,true); };
+    const auto Water=Gauge(P,Time);
+    const FVector2D Dy(0.,Dt);
+    TestEqual(TEXT("The normal follows the transition out of shelter"),Water.Gradient.Y,
+        (Gauge(P+Dy,Time).HeightM-Gauge(P-Dy,Time).HeightM)/(2*Dt),1.e-5);
+    TestEqual(TEXT("Sheltered velocity follows the changing surface"),Water.SurfaceRiseMps,
+        (Gauge(P,Time+Dt).HeightM-Gauge(P,Time-Dt).HeightM)/(2*Dt),1.e-5);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianTripTest,"Sailing.Meridian.Transactions",
     EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -1080,8 +1139,30 @@ bool FMeridianAutoMooringTest::RunTest(const FString&)
                 Phase=3;
                 return false;
             }
+            if (Phase==4)
+            {
+                TestTrue(TEXT("The yacht pushes off, turns and secures the lines"),
+                    Yacht->ReadHelm().Mooring.Strength>=.99 && !Yacht->MooringInterrupted());
+                Tap(EKeys::T);
+                Phase=5;
+                return false;
+            }
             if (Yacht->ReadHelm().Mooring.Active()) return false;
             TestFalse(TEXT("Cast-off returns control to the helm"), Yacht->Explorer().Away());
+            if (Phase==3)
+            {
+                // Stop with a rounded bow touching the deck at an angle. The
+                // rectangular sweep envelope already intersects the timber.
+                Place(Berth+FVector2D(-5.,-2.42),57.,0.);
+                Previous=Yacht->GetActorLocation();
+                TestTrue(TEXT("The helm offers E with a bow against the fender"),Yacht->CanOfferMooring(0));
+                Tap(EKeys::E);
+                if (!TestTrue(TEXT("E puts the skipper ashore without teleporting the hull"),
+                    Yacht->Explorer().Mode()==ESkipperMode::Shore && Yacht->MooringInProgress() &&
+                    Previous.Equals(Yacht->GetActorLocation(),.01))) { Restore(); return true; }
+                Phase=4;
+                return false;
+            }
             Restore();
             return true;
         }));
@@ -1100,6 +1181,21 @@ bool FMeridianPlayableTest::RunTest(const FString&)
         !TestNotNull(TEXT("It owns the live city"),Yacht->Meridian())) return false;
     const auto* Guard=Yacht->ShoreGeometry();
     if (!TestNotNull(TEXT("The coastal barriers are ready before play"),Guard)) return false;
+    TInlineComponentArray<UStaticMeshComponent*> IslandMeshes(Yacht->Meridian());
+    TSet<FName> Casters;
+    for (const auto* Mesh : IslandMeshes)
+    {
+        if (!Mesh->GetStaticMesh()) continue;
+        const auto Name=Mesh->GetStaticMesh()->GetFName();
+        if (Name!=TEXT("SM_M15_ShellShadow") && Name!=TEXT("SM_M15_InteriorShadow")) continue;
+        const auto* Surface=Cast<UStaticMeshComponent>(Mesh->GetAttachParent());
+        TestTrue(TEXT("The detailed house renders once and its opaque shadow does not block movement"),
+            Surface && !Surface->CastShadow && Surface->IsVisible() &&
+            Mesh->CastShadow && Mesh->bCastHiddenShadow && Mesh->bHiddenInGame &&
+            !Mesh->IsCollisionEnabled() && Mesh->GetStaticMesh()->GetNumSections(0)==1);
+        Casters.Add(Name);
+    }
+    TestEqual(TEXT("Both Modern 15 shadow meshes are present"),Casters.Num(),2);
     FSailingChart Chart;
     Chart.Open(*World,*Yacht);
     TestEqual(TEXT("The live chart contains all forty islands"),Chart.IslandCount(),40);
@@ -1117,6 +1213,10 @@ bool FMeridianPlayableTest::RunTest(const FString&)
         FHitResult Deck;
         TestTrue(Cay.Name,World->LineTraceSingleByChannel(Deck,At(Pier,VisitorDeckM+.3),At(Pier,VisitorDeckM-.4),ECC_Visibility,Query) &&
             Deck.GetComponent()->ComponentHasTag(TEXT("ClimbablePierDeck")));
+        const FVector Walk=At(Cay.Pier(),VisitorDeckM+.95);
+        TestFalse(FString::Printf(TEXT("%s has an open walk between its rails"),Cay.Name),
+            World->SweepTestByChannel(Walk+FVector(0.,200.,0.),Walk+FVector(0.,2350.,0.),
+                FQuat::Identity,ECC_Pawn,FCollisionShape::MakeCapsule(38.f,84.f),Query));
     }
     auto* City=Yacht->Meridian();
     TInlineComponentArray<UProceduralMeshComponent*> Sections(City);
@@ -1223,12 +1323,8 @@ bool FMeridianVisitTest::RunTest(const FString&)
         Place(BerthCenter(Berth),Berth%2==0 ? 0. : 180.,0.,true);
         City.Advance(*Yacht,.02f);
         Tap(EKeys::E);
-        if (!Explorer.Away())
-        {
-            // Some visitor berths are already occupied by the local fleet.
-            TestFalse(TEXT("A refused berth acquires no lines"), Yacht->ReadHelm().Mooring.Active());
-            continue;
-        }
+        if (!TestTrue(FString::Printf(TEXT("Visitor berth available at %s"),Cays()[Berth].Name),
+            Explorer.Away())) return false;
         if (!TestTrue(TEXT("E disembarks onto the wooden pier"), Explorer.Mode()==ESkipperMode::Shore)) return false;
         for (int32 I=0; I<12; ++I) Yacht->Tick(.1f);
         if (!TestEqual(TEXT("The yacht secures the selected wooden pier"), Yacht->ReadHelm().Mooring.Berth, Berth)) return false;

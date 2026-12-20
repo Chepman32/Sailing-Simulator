@@ -23,6 +23,8 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Sailing|Editor")
     static bool BuildSkylineMesh(UStaticMesh* Mesh, const TArray<UMaterialInterface*>& Finishes, float DistanceFieldScale=1.5f);
     UFUNCTION(BlueprintCallable, Category = "Sailing|Editor")
+    static bool BuildHouseShadow(UStaticMesh* Source, UStaticMesh* Shadow);
+    UFUNCTION(BlueprintCallable, Category = "Sailing|Editor")
     static void SetCoatFinish(UMaterial* Material, UMaterialExpression* Finish);
     UFUNCTION(BlueprintCallable, Category = "Sailing|Editor")
     static void SetDisplacementHeight(UMaterial* Material, UMaterialExpression* Height);

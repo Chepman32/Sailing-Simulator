@@ -86,9 +86,7 @@ FString ASailingMegaIsland::HelmPrompt(const ASailingYachtPawn& Yacht) const
         Moor.RemoveFromStart(TEXT("E   "));
         return Loc::String(TEXT("E   Step ashore")) + TEXT(" · ") + Moor;
     }
-    for (const auto& Ladder : PierLadders)
-        if (FVector::DistSquared2D(Ladder->GetComponentLocation(), Yacht.GetActorLocation()) < FMath::Square(2450.))
-            return TEXT("T   Enter the water   ·   E at a pier ladder");
+    if (Berth!=INDEX_NONE) return TEXT("Ease alongside the marked berth at walking speed");
     return {};
 }
 
@@ -115,7 +113,7 @@ bool ASailingMegaIsland::HelmAction(ASailingYachtPawn& Yacht, USailingWallet& Wa
     }
     const int32 Berth = ClosestBerth(Yacht);
     if (Berth == INDEX_NONE) return false;
-    if (!Yacht.BeginMooring(Berth)) Notice = TEXT("No safe arrival nearby");
+    if (!Yacht.BeginMooring(Berth)) Notice = TEXT("Ease alongside the marked berth at walking speed");
     return true;
 }
 

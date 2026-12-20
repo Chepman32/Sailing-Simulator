@@ -526,6 +526,7 @@ bool FSailingLocalFlights::RunTest(const FString&)
     TArray<int32> Begins;
     Weather->FlightNumber=INDEX_NONE;
     bool bActive=false,bSmokeOnly=true,bTowing=true;
+    double LowestTowM=DBL_MAX;
     for (int32 Tick=0;Tick<=360*10;++Tick)
     {
         Weather->UpdateAircraft(Tick*.1f,Eye);
@@ -534,6 +535,8 @@ bool FSailingLocalFlights::RunTest(const FString&)
         if (!Active) ++Quiet;
         bActive=Active;
         bTowing &= Weather->Floatplane->IsVisible()==Weather->TowBanner->IsVisible();
+        if (Weather->Floatplane->IsVisible())
+            LowestTowM=FMath::Min(LowestTowM,Weather->Floatplane->GetComponentLocation().Z*.01);
         if (Tick==120 || Tick==2535)
         {
             const auto* Cloth=Weather->TowBanner->GetProcMeshSection(0);
@@ -565,6 +568,7 @@ bool FSailingLocalFlights::RunTest(const FString&)
     TestTrue(TEXT("There are 120 seconds between scheduled light-aircraft passes"),
         Begins.Num()==4 && Begins[1]-Begins[0]==1200 && Begins[2]-Begins[1]==1200 && Begins[3]-Begins[2]==1200);
     TestTrue(TEXT("Every floatplane pass tows the banner"),bTowing);
+    TestTrue(TEXT("The tow stays above 63 metres including the vertical oscillation"),LowestTowM>=63. && LowestTowM<DBL_MAX);
     TestTrue(TEXT("Every cycle leaves 95 seconds of clear sky"),Quiet==2850);
     TestTrue(TEXT("The red plane completes a vertical loop"),Inverted>=10);
     TestTrue(TEXT("Aerobatic smoke and aircraft share the pass"),bSmokeOnly);

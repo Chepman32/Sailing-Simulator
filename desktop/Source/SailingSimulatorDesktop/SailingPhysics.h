@@ -142,7 +142,7 @@ struct FLoads
 };
 
 FSeaSample SampleSea(FVector2D XYm, double TimeS, double DepthM = 0.0, double Scale = 1.0, bool bCoralPass = false);
-double SeaHeight(FVector2D XYm, FSeaFrame Frame, bool bCoralPass);
+double SeaHeight(FVector2D XYm, FSeaFrame Frame, bool bCoralPass, double DisturbanceM=0.);
 // Two rows per surveyed beach, holding phase, shoaling and depth, then their spatial derivatives.
 inline constexpr int32 SurfProfileWidth = 97;
 TConstArrayView<FLinearColor> SurfProfileTexels();

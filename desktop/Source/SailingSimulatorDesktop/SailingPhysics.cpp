@@ -317,7 +317,7 @@ double SeaWaveAmplitude(int32 Index, double Scale)
 
 template<bool Motion,bool Hull = false>
 static FSeaSample EvaluateSea(FVector2D XYm, double TimeS, double DepthM, double Scale, bool bCoralPass,
-                              FVector2D TravelMps = FVector2D::ZeroVector)
+                              FVector2D TravelMps = FVector2D::ZeroVector, double DisturbanceM=0.)
 {
     FSeaSample Result, Storm;
     Meridian::FCoastSample City;
@@ -439,18 +439,15 @@ static FSeaSample EvaluateSea(FVector2D XYm, double TimeS, double DepthM, double
             Result.HeightM = Result.HeightM*Swell + Surf.x + Gain*Wash.Height;
         }
     }
-    Result.HeightM += Storm.HeightM;
+    Result.HeightM += Storm.HeightM+DisturbanceM;
+    const Real4 Transfer=SailingWaterMath().PierTransfer(Result.HeightM,City.Transmission);
     if constexpr (Motion)
     {
         Result.Gradient += Storm.Gradient;
         Result.Compression += Storm.Compression;
         Result.VelocityMps += Storm.VelocityMps;
         Result.SurfaceRiseMps += Storm.SurfaceRiseMps;
-        // At the free surface the particle must move up the face as it travels
-        // horizontally: w = eta_t + u*eta_x + v*eta_y. Extend that term below
-        // the surface using the orbital attenuation of each participating mode.
-        Result.VelocityMps.Z += FVector2D::DotProduct(FVector2D(Result.VelocityMps),
-            DepthSlope + StormDepthSlope);
+        DepthSlope+=StormDepthSlope;
         if constexpr (Hull)
         {
             Result.SwellRiseMps += Storm.SwellRiseMps;
@@ -458,19 +455,26 @@ static FSeaSample EvaluateSea(FVector2D XYm, double TimeS, double DepthM, double
         }
         if (City.Transmission < 1.)
         {
-            Result.Gradient=Result.Gradient*City.Transmission+City.TransmissionSlope*Result.HeightM;
-            Result.VelocityMps*=City.Transmission;
-            Result.SurfaceRiseMps*=City.Transmission;
+            Result.Gradient=Result.Gradient*Transfer.y+City.TransmissionSlope*Transfer.z;
+            DepthSlope=DepthSlope*Transfer.y+City.TransmissionSlope*Transfer.z;
+            Result.VelocityMps.X*=City.Transmission;
+            Result.VelocityMps.Y*=City.Transmission;
+            Result.VelocityMps.Z*=Transfer.y;
+            Result.SurfaceRiseMps*=Transfer.y;
             Result.Compression*=City.Transmission;
             if constexpr (Hull)
             {
-                Result.SwellRiseMps=Result.SwellRiseMps*City.Transmission+
-                    Result.HeightM*FVector2D::DotProduct(TravelMps,City.TransmissionSlope);
-                Result.SwellAccelerationMps2*=City.Transmission;
+                Result.SwellAccelerationMps2=Transfer.y*Result.SwellAccelerationMps2+
+                    Transfer.w*FMath::Square(Result.SwellRiseMps);
+                Result.SwellRiseMps=Result.SwellRiseMps*Transfer.y+
+                    Transfer.z*FVector2D::DotProduct(TravelMps,City.TransmissionSlope);
             }
         }
+        // A particle also moves up the face as it travels horizontally.
+        // Evaluate w = eta_t + u*eta_x + v*eta_y after applying shelter.
+        Result.VelocityMps.Z+=FVector2D::DotProduct(FVector2D(Result.VelocityMps),DepthSlope);
     }
-    Result.HeightM *= City.Transmission;
+    Result.HeightM=Transfer.x;
     return Result;
 }
 
@@ -479,9 +483,9 @@ FSeaSample SampleSea(FVector2D XYm, double TimeS, double DepthM, double Scale, b
     return EvaluateSea<true>(XYm, TimeS, DepthM, Scale, bCoralPass);
 }
 
-double SeaHeight(FVector2D XYm, FSeaFrame Frame, bool bCoralPass)
+double SeaHeight(FVector2D XYm, FSeaFrame Frame, bool bCoralPass, double DisturbanceM)
 {
-    return EvaluateSea<false>(XYm, Frame.TimeS, 0, Frame.Scale, bCoralPass).HeightM;
+    return EvaluateSea<false>(XYm, Frame.TimeS, 0, Frame.Scale, bCoralPass, FVector2D::ZeroVector, DisturbanceM).HeightM;
 }
 
 FBoatWake FBoatWake::FromMotion(FVector2D CenterM, FVector2D Bow, FVector2D VelocityMps, double YawRadPerSec)
@@ -787,18 +791,12 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
         {
             const FVector Station = Point({ X, Y, -StaticDraftM });
             const FVector2D XY(Station);
-            FSeaSample Sea = EvaluateSea<true,true>(XY,TimeS,StaticDraftM,SeaScale,bCoralPass,FVector2D(State.VelocityMps));
-            if (Impacts)
-            {
-                const FSeaSample Ripple = Impacts->At(XY, TimeS);
-                Sea.HeightM += Ripple.HeightM;
-            }
-            if (Wake)
-            {
-                const FSeaSample Trail = Wake->At(XY,TimeS);
-                Sea.HeightM += Trail.HeightM;
-            }
-            if (Traffic) Sea.HeightM += Traffic->At(XY,TimeS).HeightM;
+            double DisturbanceM=0.;
+            if (Impacts) DisturbanceM+=Impacts->At(XY,TimeS).HeightM;
+            if (Wake) DisturbanceM+=Wake->At(XY,TimeS).HeightM;
+            if (Traffic) DisturbanceM+=Traffic->At(XY,TimeS).HeightM;
+            const FSeaSample Sea=EvaluateSea<true,true>(XY,TimeS,StaticDraftM,SeaScale,bCoralPass,
+                FVector2D(State.VelocityMps),DisturbanceM);
             const double Depth = Sea.HeightM-Station.Z;
             const double Wet = FMath::SmoothStep(0.,StaticDraftM*.55,Depth);
             WetStations += Wet;

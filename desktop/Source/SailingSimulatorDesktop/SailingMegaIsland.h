@@ -231,6 +231,8 @@ private:
     void AddRoomLight(FVector LocalM, double RadiusCm, int32 WallBeam=0);
     int32 IslandDrawLimitCm=0;
     void BuildIsland(const Sailing::Islands::FCay& Cay, int32 Index);
+    void PlantIsland(const Sailing::Islands::FCay& Cay, int32 Index, TConstArrayView<FVector> Trail,
+        TFunctionRef<bool(FVector2D)> ClearHouseApproach);
     void BuildGlassLift(const Sailing::Islands::FCay& Cay,double PlinthZ);
     void AdvanceGlassLift(USailingExplorer& Explorer,float Dt);
     void PositionGlassLiftDoors();

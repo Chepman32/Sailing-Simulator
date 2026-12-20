@@ -356,6 +356,12 @@ void USailingViewportClient::FinalizeViews(FSceneViewFamily* Family, const TMap<
                 UpperBound = FMath::Min(1.f,ShadingBudget.AllocationFraction()/Temporal);
             }
             Family->SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(*Family, FixedShadingFraction, UpperBound));
+            if (CapturedFrames==1 && !WaterFrames.IsEmpty())
+            {
+                const FIntPoint Resolve=ScaledSize(Size,Family->SecondaryViewFraction);
+                UE_LOG(LogTemp,Display,TEXT("Replay output %s, reconstruction %s, shading %s"),
+                    *Size.ToString(),*Resolve.ToString(),*ScaledSize(Resolve,FixedShadingFraction).ToString());
+            }
         }
         return;
     }
@@ -369,7 +375,7 @@ void USailingViewportClient::FinalizeViews(FSceneViewFamily* Family, const TMap<
     // Bound the reconstruction output separately from the primary shading size.
     static const auto* Budget=IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.DynamicRes.FrameTimeBudget"));
     const double TargetMs=Budget ? FMath::Max(8.f,Budget->GetValueOnGameThread()) : 33.33;
-    const double ReferencePixels=bUltra || TargetMs<15. ? 1088.*680. : 1280.*800.;
+    const double ReferencePixels=bUltra ? 1920.*1080. : TargetMs<15. ? 1088.*680. : 1280.*800.;
     const double Pixels = double(Size.X) * Size.Y;
     if (Pixels <= ReferencePixels) return;
 
@@ -428,7 +434,8 @@ void USailingViewportClient::UpdateWaterView()
     const bool Overview=WaterView==TEXT("island-overview") || WaterView==TEXT("meridian-horizon");
     const bool Landmark=WaterView==TEXT("island-landmark") || WaterView==TEXT("meridian-facade");
     const bool Houses=WaterView==TEXT("island-houses");
-    const bool IslandView=Overview || Landmark || Houses || WaterView==TEXT("island-pier") || WaterView==TEXT("meridian-marina");
+    const bool PierWaterline=WaterView==TEXT("pier-waterline");
+    const bool IslandView=Overview || Landmark || Houses || PierWaterline || WaterView==TEXT("island-pier") || WaterView==TEXT("meridian-marina");
     const auto& Port=Sailing::Islands::FirstStop(EMeridianService::Port);
     const auto& Market=Sailing::Islands::FirstStop(EMeridianService::Market);
     const auto& Tower=Sailing::Islands::FirstStop(EMeridianService::Gallery);
@@ -542,7 +549,7 @@ void USailingViewportClient::UpdateWaterView()
         {
             WaterCamera=GetWorld()->SpawnActor<ACameraActor>();
             WaterCamera->GetCameraComponent()->bConstrainAspectRatio=false;
-            WaterCamera->GetCameraComponent()->SetFieldOfView(63);
+            WaterCamera->GetCameraComponent()->SetFieldOfView(WaterView==TEXT("bow-spray") ? 55.f : 63.f);
             FVector Start=CoastView && !RockWash ? FVector(31000,4000,35) : FVector(0,0,35);
             FRotator Heading=FRotator::ZeroRotator;
             double SurgeCmS=(CoastView || AircraftView || Shark || Dolphin || Whale) ? 0 : 450;
@@ -553,8 +560,9 @@ void USailingViewportClient::UpdateWaterView()
                 Start=FVector((BedView->Eye+(BedView->bMeridian ? Sailing::Meridian::OriginM : FVector2D::ZeroVector))*100.,25.);
             if (IslandView)
             {
-                Start=Sailing::Meridian::At((Landmark ? Tower : Port).Pier()-FVector2D(34.,29.),.15);
-                Heading=FRotator(0.,60.,0.);
+                Start=Sailing::Meridian::At((Landmark ? Tower : Port).Pier()-
+                    (PierWaterline ? FVector2D(0.,5.65) : FVector2D(34.,29.)),.15);
+                Heading=FRotator(0.,PierWaterline ? 0. : 60.,0.);
                 SurgeCmS=Throttle=0.;
             }
             if (ShoreApproach)
@@ -860,7 +868,14 @@ void USailingViewportClient::UpdateWaterView()
             using namespace Sailing::Meridian;
             const auto& Cay=Landmark ? Tower : Port;
             const auto Head=Cay.Pier();
-            if (Overview)
+            if (PierWaterline)
+            {
+                // Swimmer's eye between the catamaran and the wooden tee, facing the ladder.
+                Eye=At(Head+FVector2D(-4.,-2.35))*.01;
+                Eye.Z=Yacht->RenderedSurfaceHeightM(FVector2D(Eye))+.16;
+                Aim=Eye+FVector(8.,.15,-.38);
+            }
+            else if (Overview)
             {
                 Eye=At(Port.Centre+FVector2D(-680.,-405.),415.)*.01;
                 Aim=At(FVector2D(40.,260.),0.)*.01;
@@ -941,7 +956,7 @@ void USailingViewportClient::RecordBenchmark(FIntPoint Size, double Now)
     const double Primary = Dynamic.Status==EDynamicResolutionStatus::Enabled || Dynamic.Status==EDynamicResolutionStatus::DebugForceEnabled
         ? Dynamic.ResolutionFractionApproximations[GDynamicPrimaryResolutionFraction] : FixedShadingFraction;
     const float Output=RequestedResolution.GetMin()>0 ? Sailing::RenderResolutionFraction(RequestedResolution,Size) : ReconstructionScale;
-    const float Temporal=PLATFORM_MAC && bUltra && ShadingMode==Sailing::EShadingMode::Target60 ? ShadingBudget.TemporalFraction() : 1.f;
+    const float Temporal=BudgetOutput.GetMin()>0 ? ShadingBudget.TemporalFraction() : 1.f;
     ShadingFractionSum+=Primary*Output*Temporal;
     OutputFractionSum+=Output*Temporal;
     if (ThreadTimesMs.Max() > 0)

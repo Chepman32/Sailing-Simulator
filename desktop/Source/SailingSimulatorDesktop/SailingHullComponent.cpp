@@ -7,7 +7,7 @@
 
 namespace
 {
-constexpr double RadiusCm=70.;
+constexpr double RadiusCm=Sailing::PontoonRadiusM*100.;
 constexpr double HalfLengthCm=Sailing::HullHalfLengthM*100.;
 constexpr double HalfBeamCm=Sailing::HullHalfBeamM*100.;
 constexpr double DeckTopCm=76.;

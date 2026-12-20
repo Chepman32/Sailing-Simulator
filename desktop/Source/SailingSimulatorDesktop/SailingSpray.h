@@ -4,6 +4,17 @@
 
 namespace Sailing
 {
+inline float BowSheet(double SurgeMps, double ClosingMps, double ClearanceM)
+{
+    // Even on level water, the flare behind the stem redirects part of the
+    // forward flow outboard. As the hull lifts clear, that supply cuts off.
+    const double Deflection=.18*SurgeMps+.60*ClosingMps;
+    const double Cut=.68*FMath::SmoothStep(.14,1.48,Deflection);
+    const double Plunge=FMath::SmoothStep(.17,1.85,ClosingMps);
+    const double Wet=FMath::SmoothStep(-1.05,-.40,ClearanceM)*(1.-FMath::SmoothStep(.08,.39,ClearanceM));
+    return FMath::SmoothStep(1.1,4.5,SurgeMps)*FMath::Max(Cut,Plunge)*Wet;
+}
+
 struct FSprayPuff
 {
     FVector OriginM = FVector::ZeroVector, VelocityMps = FVector::ZeroVector, WindMps = FVector::ZeroVector;
@@ -12,8 +23,26 @@ struct FSprayPuff
 
     void LaunchFromBow(const FVector& WaterlineM, const FVector& Outboard, const FVector& Bow,
                        const FVector& BoatMps, const FVector& Wind, float Time, float Energy,
-                       float Gale, float Fan, bool FineMist, FRandomStream& Random)
+                       float Gale, float Fan, bool FineMist, FRandomStream& Random, bool bStrike=true)
     {
+        if (!bStrike)
+        {
+            // Low attached spray at cruising speed has a much shorter flight
+            // than a re-entry plume. The outer edge is shed farther aft.
+            Seed=Random.FRand();
+            Born=Time;
+            Sheet=.66f+.26f*Seed;
+            StormThrow=Suspension=0;
+            OriginM=WaterlineM+Outboard*(.37+.28*Fan)-Bow*(.54*Fan);
+            VelocityMps=BoatMps*.43+Outboard*(.78+1.75*Fan+.82*Energy);
+            VelocityMps.Z=(.85+2.04*Energy)*(.88+.26*Seed);
+            WindMps=Wind*.12;
+            Life=.23f+.43f*Energy;
+            WidthM=.23f+.25f*Energy;
+            HeightM=.075f+.17f*Energy;
+            Strength=.32f+.47f*Energy;
+            return;
+        }
         Sheet = FineMist ? .16f : Random.FRandRange(.58f,.94f);
         StormThrow = Gale*FMath::Lerp(.42f,1.f,Energy);
         Suspension = FineMist ? StormThrow : 0;

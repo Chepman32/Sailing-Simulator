@@ -3,6 +3,7 @@
 #if WITH_EDITOR
 #include "Engine/VolumeTexture.h"
 #include "Engine/StaticMesh.h"
+#include "StaticMeshAttributes.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Misc/FileHelper.h"
 #include "Materials/Material.h"
@@ -62,6 +63,54 @@ bool UCoralMaterialAuthoring::BuildSkylineMesh(UStaticMesh* Mesh, const TArray<U
     Mesh->GetBodySetup()->CollisionTraceFlag=CTF_UseComplexAsSimple;
     Mesh->PostEditChange();
     Mesh->MarkPackageDirty();
+    return true;
+}
+
+bool UCoralMaterialAuthoring::BuildHouseShadow(UStaticMesh* Source, UStaticMesh* Shadow)
+{
+    FMeshDescription Geometry;
+    if (!Source || !Shadow || Source==Shadow || !Source->CloneMeshDescription(0,Geometry)) return false;
+    // A point light inside the building covers all six shadow faces. Give it
+    // one opaque section per part, leaving the actual openings in the mesh.
+    auto Names=FStaticMeshAttributes(Geometry).GetPolygonGroupMaterialSlotNames();
+    TArray<FPolygonID> Panes;
+    TMap<FPolygonGroupID,FPolygonGroupID> Opaque;
+    const FPolygonGroupID Solid(0);
+    for (const FPolygonGroupID Group : Geometry.PolygonGroups().GetElementIDs())
+    {
+        const int32 Slot=Source->GetMaterialIndexFromImportedMaterialSlotName(Names[Group]);
+        const auto* Material=Source->GetMaterial(Slot);
+        if (!Material) return false;
+        if (Material->GetFName()==TEXT("Glass") || IsTranslucentBlendMode(Material->GetBlendMode()))
+            Panes.Append(Geometry.GetPolygonGroupPolygonIDs(Group));
+        else if (Material->GetBlendMode()==BLEND_Opaque) Opaque.Add(Group,Solid);
+        else return false; // A cutout would need its own opacity mask.
+    }
+    if (Opaque.IsEmpty()) return false;
+    Geometry.DeletePolygons(Panes);
+    Geometry.RemapPolygonGroups(Opaque);
+    if (Geometry.PolygonGroups().Num()!=1) return false;
+    const FName SlotName(TEXT("Solid"));
+    Names[Solid]=SlotName;
+    FElementIDRemappings Mapping;
+    Geometry.Compact(Mapping);
+
+    Shadow->Modify();
+    Shadow->SetNumSourceModels(1);
+    Shadow->GetSectionInfoMap().Clear();
+    Shadow->GetOriginalSectionInfoMap().Clear();
+    Shadow->GetStaticMaterials().Reset();
+    Shadow->GetStaticMaterials().Emplace(UMaterial::GetDefaultMaterial(MD_Surface),SlotName,SlotName);
+    auto& Settings=Shadow->GetSourceModel(0).BuildSettings;
+    Settings=Source->GetSourceModel(0).BuildSettings;
+    Settings.bGenerateLightmapUVs=false;
+    Settings.DistanceFieldResolutionScale=0.f;
+    Settings.MaxLumenMeshCards=0;
+    Shadow->GetNaniteSettings().bEnabled=true;
+    Shadow->CreateMeshDescription(0,MoveTemp(Geometry));
+    Shadow->CommitMeshDescription(0);
+    Shadow->PostEditChange();
+    Shadow->MarkPackageDirty();
     return true;
 }
 

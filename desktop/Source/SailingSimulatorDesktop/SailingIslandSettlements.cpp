@@ -19,6 +19,17 @@ constexpr double CoastalPalmHeightCm=800.;
 const FVector CoastalPalmScale(1.17,1.17,1.35);
 const FName SinglePalm(TEXT("Coastal_CoconutPalm1"));
 
+// Soil, scrub and trees share one irregular boundary across the radial mesh seam.
+double GroveNoise(FVector2D P)
+{
+    return FMath::PerlinNoise2D(P*.036)+.43*FMath::PerlinNoise2D(P*.094);
+}
+
+double GroveCover(double Height,double Inland,double Patch)
+{
+    return FMath::SmoothStep(.62,1.12,Height)*FMath::SmoothStep(4.,13.,Inland+8.*Patch);
+}
+
 enum class EHouseDesign : uint8 { Pilot, Modern15, Haus };
 
 struct FHousePlacement
@@ -195,7 +206,8 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
     TArray<FLinearColor> Colours;
     TArray<int32> Faces;
     const auto Vertex=[&](FVector2D Local) {
-        const double Z=Ground(Local);
+        const double Inland=-Cay.Distance(Local);
+        const double Z=Cay.Height(Local,-Inland);
         const FVector2D Relative=Local-Cay.Centre;
         Vertices.Add(FVector(Relative,Z)*100.);
         UV.Add(Relative*.25);
@@ -203,7 +215,7 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
         const double Dy=Ground(Local+FVector2D(0.,.5))-Ground(Local-FVector2D(0.,.5));
         const FVector N=FVector(-Dx,-Dy,1.).GetSafeNormal();
         Normals.Add(N);
-        Colours.Add(FLinearColor(FMath::SmoothStep(.10,.49,1.-N.Z),FMath::SmoothStep(1.0,4.5,Z),0,1));
+        Colours.Add(FLinearColor(FMath::SmoothStep(.10,.49,1.-N.Z),GroveCover(Z,Inland,GroveNoise(Local)),0,1));
     };
     constexpr int32 Sectors=96, InlandRings=24, ShelfRings=20;
     Vertex(Cay.Centre);
@@ -436,9 +448,30 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
         };
         auto* Shell=Part(ShellMesh,FVector::ZeroVector,Facing);
         if (bPilot) Shell->ComponentTags.Add(TEXT("PilotHouseShell"));
-        Part(InteriorMesh,FVector::ZeroVector,Facing);
+        auto* Interior=Part(InteriorMesh,FVector::ZeroVector,Facing);
         if (bModern)
         {
+            // Keep the supplied mixed materials and collision on the visible
+            // mesh. The shadow pass uses the same opaque triangles once.
+            const auto CastSolid=[&](UStaticMeshComponent* Visible,const TCHAR* Name)
+            {
+                UStaticMesh* Proxy=LoadPart(Name);
+                if (!Proxy) return;
+                auto* Caster=NewObject<UStaticMeshComponent>(this);
+                Caster->SetupAttachment(Visible);
+                Caster->SetMobility(EComponentMobility::Static);
+                Caster->SetStaticMesh(Proxy);
+                Caster->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Caster->SetCanEverAffectNavigation(false);
+                Caster->SetGenerateOverlapEvents(false);
+                Caster->SetHiddenInGame(true);
+                Caster->SetCastHiddenShadow(true);
+                Caster->SetCastShadow(true);
+                Caster->RegisterComponent();
+                Visible->SetCastShadow(false);
+            };
+            CastSolid(Shell,TEXT("SM_M15_ShellShadow"));
+            CastSolid(Interior,TEXT("SM_M15_InteriorShadow"));
             // In SM_M15_Interior the ceiling bulbs are at 2.63–2.79 m.
             // Mount the emitters just below them, clear of the housings.
             AddRoomLight(Position({.33,-.58,Floor+2.58}),455.);
@@ -562,6 +595,110 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
         });
     };
 
+    // Keep walking routes on the dry shoulder east of the landing. FPath
+    // adds its own 20 cm road offset; a beach has no raised kerb.
+    TArray<FVector> Trail;
+    for (int32 I=0; I<=20; ++I)
+    {
+        const FVector2D P=Cay.Rim(-1.38+.062*I,-8.);
+        Trail.Add(FVector(P,Ground(P)-.20));
+    }
+    PlantIsland(Cay,Index,Trail,ClearHouseApproach);
+    PopulateBeach(Trail,Cay.HasPier() ? 6 : 3);
+    if (!Cay.HasPier()) return;
+    auto& Clerk=Walkers.AddDefaulted_GetRef();
+    Clerk.Path=INDEX_NONE;
+    Clerk.Position=Cay.Counter();
+    Clerk.Direction=FVector(0.,-1.,0.);
+    Clerk.Job=Cay.Service==EMeridianService::Yard || Cay.Service==EMeridianService::Garage ?
+        EPerformance::Workshop : EPerformance::Counter;
+    Points.Add({At(Clerk.Position+FVector(0.,0.,1.44)),{},EUse::Service,Cay.Service});
+    const FVector2D Head=Cay.Pier(), Beach=Cay.Rim(-UE_HALF_PI);
+    const FVector2D End=Beach+FVector2D(0.,9.);
+    const double Deck=VisitorDeckM;
+    const int32 Type=Index%4;
+    const FName Timber(TEXT("Timber")), Tag(TEXT("ClimbablePierDeck"));
+    const double MidDeck=Deck-.5*PierThickness;
+    Bar(Timber,FVector(Head,MidDeck),FVector(Beach,MidDeck),3.2,PierThickness,true,Tag);
+    Bar(Timber,FVector(Beach,MidDeck),FVector(End,Ground(End)-.10),3.2,PierThickness,true,Tag);
+    Bar(Timber,FVector(Head-FVector2D(PierHalfLength,0.),MidDeck),FVector(Head+FVector2D(PierHalfLength,0.),MidDeck),
+        2.*PierHalfWidth,PierThickness,true,Tag);
+    for (double Y : {0.,9.,18.})
+        for (double X : {-1.28,1.28})
+        {
+            const FVector2D P=Head+FVector2D(X,Y);
+            const double Bottom=Ground(P)-.5;
+            Box(Timber,FVector(P,(Bottom+Deck)*.5),{.34,.34,Deck-Bottom},true);
+        }
+    // Short guarded runs on the narrow walk. Leave the tee, the boat slips
+    // and the gaps between runs open for boarding or climbing out of the sea.
+    for (double X : {-1.48,1.48})
+    {
+        for (double Y : {5.,18.5})
+        {
+            if (Type==1 && X>0. && Y<10.) continue; // Cruiser boarding side.
+            const FVector A(Head+FVector2D(X,Y),Deck);
+            const FVector B=A+FVector(0.,4.5,0.);
+            for (const FVector& Foot : {A,(A+B)*.5,B})
+                Box(Timber,Foot+FVector(0.,0.,.47),{.18,.18,.94},true);
+            for (double H : {.49,.89})
+            {
+                const FVector Offset(FMath::Sign(X)*.108,0.,H);
+                Bar(Timber,A+Offset,B+Offset,.055,.115,true);
+            }
+        }
+    }
+    for (double X : {-9.5,9.5})
+    {
+        const FVector2D P=Head+FVector2D(X,.35);
+        const double Bottom=Ground(P)-.5;
+        Box(Timber,FVector(P,(Bottom+Deck)*.5),{.41,.41,Deck-Bottom},true);
+        Model(TEXT("Bollard"),FVector(P,Deck),{.32,.32,.43},0.,false,21000);
+    }
+    if (&Cay==&FirstStop(EMeridianService::Yard))
+    {
+        Bar(Timber,FVector(Head-FVector2D(10.,0.),MidDeck),FVector(Head-FVector2D(YardPierReach,0.),MidDeck),4.8,PierThickness,true,Tag);
+        for (double X : {16.,28.,40.,52.})
+            for (double Y : {-1.8,1.8})
+            {
+                const FVector2D P=Head+FVector2D(-X,Y);
+                const double Bottom=Ground(P)-.5;
+                Box(Timber,FVector(P,(Bottom+Deck)*.5),{.43,.43,Deck-Bottom},true);
+            }
+    }
+    AddPierLadder(FVector(Head+FVector2D(PierHalfLength,0.),Deck),{-1.,0.});
+
+    const TCHAR* Boats[]={TEXT("MarinaMotorboat"),TEXT("MarinaCruiser"),TEXT("Workboat"),TEXT("MarinaYacht")};
+    const FVector Sizes[]={{6.01,2.35,1.79},{10.24,3.14,4.01},{5.4,1.94,1.40},{11.40,3.51,3.64}};
+    if (Type==3)
+    {
+        // Keep the visitor face free. The stern clears the walkway and the bow
+        // points past the right-hand end, away from the yard's launch slip.
+        const FVector2D Boat=Head+FVector2D(8.2,PierHalfWidth+Sizes[Type].Y*.5+.60);
+        MoorBoat(Boats[Type],{Boat,Head+FVector2D(3.,1.45),Head+FVector2D(10.,1.45),
+            {1.,0.},Sizes[Type],0.,.78});
+        return;
+    }
+    if (Type==0 || Type==2)
+    {
+        // Leave the seaward face free for the player's yacht and point out of the berth.
+        const FVector2D Boat=Head+FVector2D(-7.,PierHalfWidth+Sizes[Type].Y*.5+.55);
+        MoorBoat(Boats[Type],{Boat,Head+FVector2D(-10.,1.45),Head+FVector2D(-4.,1.45),
+            {0.,-1.},Sizes[Type],180.,.39});
+        return;
+    }
+    const double Side=Index%2 ? 1. : -1.;
+    const FVector2D Boat=Head+FVector2D(Side*(1.6+Sizes[Type].Y*.5+.6),10.);
+    MoorBoat(Boats[Type],{Boat,Head+FVector2D(1.45*Side,6.),Head+FVector2D(1.45*Side,14.),{0.,-1.},
+        Sizes[Type],-90.,.39});
+
+
+}
+
+void ASailingMegaIsland::PlantIsland(const FCay& Cay,int32 Index,TConstArrayView<FVector> Trail,
+    TFunctionRef<bool(FVector2D)> ClearHouseApproach)
+{
+    const auto Ground=[&](FVector2D Local){return Cay.Height(Local,Cay.Distance(Local));};
     FRandomStream Plants(83291+Index*157);
     TArray<FVector2D> PlantedPalms;
     const FName Canopy[]={TEXT("Coastal_CoconutPalm"),TEXT("Coastal_IslandTree02"),TEXT("Coastal_JacarandaTree")};
@@ -593,82 +730,84 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
         }
     }
 
-    // Keep walking routes on the dry shoulder east of the landing. FPath
-    // adds its own 20 cm road offset; a beach has no raised kerb.
-    TArray<FVector> Trail;
-    for (int32 I=0; I<=20; ++I)
+    // Leave the approach from the pier, the service counter and the beach walk open.
+    const auto OnPath=[&](FVector2D P)
     {
-        const FVector2D P=Cay.Rim(-1.38+.062*I,-8.);
-        Trail.Add(FVector(P,Ground(P)-.20));
-    }
-    PopulateBeach(Trail,Cay.HasPier() ? 6 : 3);
-    if (!Cay.HasPier()) return;
-    auto& Clerk=Walkers.AddDefaulted_GetRef();
-    Clerk.Path=INDEX_NONE;
-    Clerk.Position=Cay.Counter();
-    Clerk.Direction=FVector(0.,-1.,0.);
-    Clerk.Job=Cay.Service==EMeridianService::Yard || Cay.Service==EMeridianService::Garage ?
-        EPerformance::Workshop : EPerformance::Counter;
-    Points.Add({At(Clerk.Position+FVector(0.,0.,1.44)),{},EUse::Service,Cay.Service});
-    const FVector2D Head=Cay.Pier(), Beach=Cay.Rim(-UE_HALF_PI);
-    const FVector2D End=Beach+FVector2D(0.,9.);
-    const double Deck=VisitorDeckM;
-    const FName Timber(TEXT("Timber")), Tag(TEXT("ClimbablePierDeck"));
-    Bar(Timber,FVector(Head,Deck-.13),FVector(Beach,Deck-.13),3.2,.26,true,Tag);
-    Bar(Timber,FVector(Beach,Deck-.13),FVector(End,Ground(End)-.10),3.2,.26,true,Tag);
-    Bar(Timber,FVector(Head-FVector2D(11.,0.),Deck-.13),FVector(Head+FVector2D(11.,0.),Deck-.13),
-        2.*PierHalfWidth,.26,true,Tag);
-    for (double Y : {0.,9.,18.})
-        for (double X : {-1.28,1.28})
+        const FVector2D Offset=P-Cay.Centre;
+        if (Cay.HasPier() && Offset.Y<0. && FMath::Abs(Offset.X)<6.) return true;
+        if (Cay.TowerMesh && FMath::Abs(Offset.X)<Cay.TowerSize.X*.5+5. &&
+            FMath::Abs(Offset.Y)<Cay.TowerSize.Y*.5+5.) return true;
+        if (ClearHouseApproach(P)) return true;
+        for (int32 I=1; I<Trail.Num(); ++I)
+            if (FMath::PointDistToSegment(FVector(P,0.),FVector(FVector2D(Trail[I-1]),0.),
+                FVector(FVector2D(Trail[I]),0.))<2.4) return true;
+        return false;
+    };
+    // Independent seed keeps the older palm and boulder locations stable. Large
+    // crowns carry the island silhouette while low growth fades out much closer.
+    FRandomStream Woods(51671+Index*1031);
+    auto* Broadleaf=Batch(Canopy[1],NAME_None,false,145000);
+    auto* Tall=Batch(Canopy[2],NAME_None,false,145000);
+    auto* Scrub=Batch(Canopy[1],NAME_None,false,42000);
+    auto* Palms=Batch(SinglePalm,NAME_None,false,105000);
+    const double Shelter=FMath::Lerp(.42,.88,FMath::SmoothStep(2.,12.,Cay.Rise));
+    const FVector2D Extent=Cay.Radii*1.36;
+    for (double X=-Extent.X; X<Extent.X; X+=5.8)
+        for (double Y=-Extent.Y; Y<Extent.Y; Y+=5.8)
         {
-            const FVector2D P=Head+FVector2D(X,Y);
-            const double Bottom=Ground(P)-.5;
-            Box(Timber,FVector(P,(Bottom+Deck)*.5),{.34,.34,Deck-Bottom},true);
-        }
-    for (double X : {-9.5,9.5})
-    {
-        const FVector2D P=Head+FVector2D(X,.35);
-        const double Bottom=Ground(P)-.5;
-        Box(Timber,FVector(P,(Bottom+Deck)*.5),{.41,.41,Deck-Bottom},true);
-        Model(TEXT("Bollard"),FVector(P,Deck),{.32,.32,.43},0.,false,21000);
-    }
-    if (&Cay==&FirstStop(EMeridianService::Yard))
-    {
-        Bar(Timber,FVector(Head-FVector2D(10.,0.),Deck-.13),FVector(Head-FVector2D(54.,0.),Deck-.13),4.8,.26,true,Tag);
-        for (double X : {16.,28.,40.,52.})
-            for (double Y : {-1.8,1.8})
+            const FVector2D P=Cay.Centre+FVector2D(X+Woods.FRandRange(0.,5.8),Y+Woods.FRandRange(0.,5.8));
+            const double Inland=-Cay.Distance(P);
+            const double Z=Cay.Height(P,-Inland);
+            if (Z<.76) continue;
+            const double Patch=GroveNoise(P);
+            const double Edge=GroveCover(Z,Inland,Patch);
+            const double DensityAtPoint=FMath::Clamp(Shelter+.92*Patch,0.,1.);
+            if (Edge<.12 || Woods.FRand()>DensityAtPoint*FMath::Min(1.,3.*Edge) || OnPath(P)) continue;
+            // Wind-exposed crowns rise above an uneven, much lower fringe.
+            // A few inland clearings interrupt the canopy even on lush cays.
+            const double Fringe=1.-FMath::SmoothStep(9.,24.,Inland);
+            if (Palms && Z*100.<CoastalPalmHeightCm && Woods.FRand()<.08+.61*Fringe &&
+                ReservePalmPosition(PlantedPalms,P))
             {
-                const FVector2D P=Head+FVector2D(-X,Y);
-                const double Bottom=Ground(P)-.5;
-                Box(Timber,FVector(P,(Bottom+Deck)*.5),{.43,.43,Deck-Bottom},true);
+                const FRotator Lean(Woods.FRandRange(-8.,8.),Woods.FRandRange(0.,360.),Woods.FRandRange(-6.,6.));
+                Palms->AddInstance(FTransform(Lean,FVector(P,Z-.22)*100.,CoastalPalmScale*Woods.FRandRange(.78,1.24)));
+                continue;
             }
-    }
-    AddPierLadder(FVector(Head+FVector2D(11.,0.),Deck),{-1.,0.});
-
-    const TCHAR* Boats[]={TEXT("MarinaMotorboat"),TEXT("MarinaCruiser"),TEXT("Workboat"),TEXT("MarinaYacht")};
-    const FVector Sizes[]={{6.01,2.35,1.79},{10.24,3.14,4.01},{5.4,1.94,1.40},{11.40,3.51,3.64}};
-    const int32 Type=Index%4;
-    if (Type==3)
+            const bool bTall=Edge>.8 && Woods.FRand()<.24*DensityAtPoint*(1.-Fringe);
+            auto* Stand=bTall ? Tall : Broadleaf;
+            if (!Stand) continue;
+            const double Height=Woods.FRandRange(.72,1.3)*FMath::Lerp(.43,1.14,Edge)*(1.-.52*Fringe);
+            const double Span=Height*Woods.FRandRange(.96,1.26);
+            Stand->AddInstance(FTransform(FRotator(0.,Woods.FRandRange(0.,360.),0.),
+                FVector(P,Z-.24)*100.,FVector(Span,Span,Height)));
+            if (!Scrub || (Edge>.9 && Woods.FRand()>.42)) continue;
+            const FVector2D Q=P+FVector2D(Woods.FRandRange(-3.,3.),Woods.FRandRange(-3.,3.));
+            const double Base=Ground(Q);
+            if (Base<.72 || OnPath(Q)) continue;
+            const double Size=Woods.FRandRange(.32,.68);
+            Scrub->AddInstance(FTransform(FRotator(0.,Woods.FRandRange(0.,360.),0.),
+                FVector(Q,Base-.18)*100.,FVector(Size,Size,Size*.62)));
+        }
+    // Exposed points carry broken rock ribs above the tide. Keep each one on
+    // land, away from the landing, the swimming channel and the walking route.
+    FRandomStream Rocks(32003+Index*173);
+    for (int32 I=0; I<12; ++I)
     {
-        // Tie the longer driveable boat along the outside of the pier; its bow leads into open water.
-        MoorBoat(Boats[Type],{Head+FVector2D(1.,-4.1),Head+FVector2D(-9.5,.35),Head+FVector2D(9.5,.35),
-            {0.,-1.},Sizes[Type],0.,.78});
-        return;
+        const double Angle=UE_TWO_PI*(I+Rocks.FRandRange(.12,.88))/12.;
+        if (Cay.ShoreScale(Angle)<1.08 || Cay.Rise<4.) continue;
+        const FVector2D Axis=(Cay.Rim(Angle+.015)-Cay.Rim(Angle-.015)).GetSafeNormal();
+        const double Yaw=FMath::RadiansToDegrees(FMath::Atan2(Axis.Y,Axis.X));
+        const double Reach=Rocks.FRandRange(4.8,8.6);
+        for (int32 J=-1; J<=1; ++J)
+        {
+            const FVector2D P=Cay.Rim(Angle,-3.3)+Axis*(J*Reach*.57);
+            const double Width=J==0 ? Reach : Reach*Rocks.FRandRange(.38,.75);
+            const double Height=Width*Rocks.FRandRange(.31,.56);
+            if (Cay.Distance(P)>-2.4 || OnPath(P) || OnPath(P-Axis*Width*.5) || OnPath(P+Axis*Width*.5)) continue;
+            Model(TEXT("Coastal_Boulder"),FVector(P,Ground(P)-Height*.54),{Width,Width*.48,Height},
+                Yaw+Rocks.FRandRange(-13.,13.),false,65000);
+        }
     }
-    if (Type==0 || Type==2)
-    {
-        // Leave the seaward face free for the player's yacht and point out of the berth.
-        const FVector2D Boat=Head+FVector2D(-7.,PierHalfWidth+Sizes[Type].Y*.5+.55);
-        MoorBoat(Boats[Type],{Boat,Head+FVector2D(-10.,1.45),Head+FVector2D(-4.,1.45),
-            {0.,-1.},Sizes[Type],180.,.39});
-        return;
-    }
-    const double Side=Index%2 ? 1. : -1.;
-    const FVector2D Boat=Head+FVector2D(Side*(1.6+Sizes[Type].Y*.5+.6),10.);
-    MoorBoat(Boats[Type],{Boat,Head+FVector2D(1.45*Side,6.),Head+FVector2D(1.45*Side,14.),{0.,-1.},
-        Sizes[Type],-90.,.39});
-
-
 }
 
 void ASailingMegaIsland::BuildGlassLift(const FCay& Cay,double PlinthZ)

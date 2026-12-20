@@ -12,6 +12,7 @@ constexpr double PassInterval = 120., PassDuration=25.;
 constexpr double ClosestApproach = 12.;
 constexpr double LoopBegin=8., LoopDuration=8.8, LoopRadius=43.;
 constexpr double FlightStationM=50.;
+constexpr double BannerLiftM=35.;
 double FlightSpeed(bool Stunt) { return Stunt ? UE_TWO_PI*LoopRadius/LoopDuration : 39.; }
 TArray<int32> StripIndices(int32 Sections)
 {
@@ -136,6 +137,7 @@ void ASailingWeather::UpdateAircraft(float Time, const FVector& Eye)
             if (GetWorld()->SweepSingleByChannel(Ground,FVector(P.X,P.Y,140000),FVector(P.X,P.Y,0),FQuat::Identity,
                 ECC_WorldStatic,FCollisionShape::MakeSphere(3000.),Query))
                 FlightHeights[I]=FMath::Max(FlightHeights[I],Ground.ImpactPoint.Z*.01+(Banner ? 34. : 20.));
+            if (Banner) FlightHeights[I]+=BannerLiftM;
         }
         // Climb for a nearby roof, then descend again once the course is clear.
         for (int32 I=1;I<UE_ARRAY_COUNT(FlightHeights);++I) FlightHeights[I]=FMath::Max(FlightHeights[I],FlightHeights[I-1]-15.);

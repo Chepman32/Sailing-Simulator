@@ -11,6 +11,10 @@ TConstArrayView<FFloat16Color> CoastTexels()
         Field.Init(FFloat16Color(FLinearColor(-36.,1000.,1.,0.)),FieldWidth*FieldWidth);
         for (const auto& Cay : Islands::Cays())
         {
+            const FVector2D Head=Cay.Pier();
+            const double WalkLength=Cay.Rim(-UE_HALF_PI).Y-Head.Y+9.;
+            const double West=&Cay==&Islands::FirstStop(EMeridianService::Yard) ?
+                Islands::YardPierReach : Islands::PierHalfLength;
             // Rasterize only the island and its shoaling band into the shared CPU/GPU survey.
             const FVector2D Reach=Cay.Radii*(1.36*(1.+110./Cay.Radii.GetMin()));
             const FVector2D Low=(Cay.Centre-Reach-FVector2D(FieldFirstM))/FieldCellM;
@@ -23,8 +27,19 @@ TConstArrayView<FFloat16Color> CoastTexels()
                     const FVector2D Local=FVector2D(FieldFirstM)+FVector2D(X,Y)*FieldCellM;
                     const double Distance=Cay.Distance(Local);
                     auto& Texel=Field[Y*FieldWidth+X];
-                    if (Distance<110. && Distance<Texel.G.GetFloat())
-                        Texel=FFloat16Color(FLinearColor(Cay.Height(Local,Distance),Distance,1.,1.));
+                    if (Distance>=110. || Distance>=Texel.G.GetFloat()) continue;
+                    double Transmission=1.;
+                    if (Cay.HasPier())
+                    {
+                        // Distance to the tee and its shore walk. Include the berth, the
+                        // survey's 2 m interpolation margin and the ladder in the calm core.
+                        const FVector2D P=Local-Head;
+                        const FVector2D Tee(FMath::Clamp(P.X,-West,Islands::PierHalfLength),0.);
+                        const FVector2D Walk(0.,FMath::Clamp(P.Y,0.,WalkLength));
+                        const double ReachM=FMath::Min((P-Tee).Size(),(P-Walk).Size());
+                        Transmission=.5+.5*FMath::SmoothStep(8.,24.,ReachM);
+                    }
+                    Texel=FFloat16Color(FLinearColor(Cay.Height(Local,Distance),Distance,Transmission,1.));
                 }
         }
         return Field;

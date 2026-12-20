@@ -32,7 +32,7 @@ private:
         int32 Turn = 1;
         bool bHasRoom = false, bForwardClear = false, bPlaced = false;
     };
-    bool OpenWater(FVector2D Cm, const ASailingYachtPawn& Yacht) const;
+    bool OpenWater(FVector2D Cm, const ASailingYachtPawn& Yacht, double DiveCm=0.) const;
     UPROPERTY(EditAnywhere, Category="Wildlife") TObjectPtr<UStaticMesh> SharkMesh;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Body;
     UPROPERTY() TObjectPtr<USailingPlume> Blood;

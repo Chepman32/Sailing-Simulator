@@ -165,7 +165,8 @@ void USailingCrabs::Advance(const ASailingYachtPawn& Yacht,float Dt)
         else C.Effort=C.StrideSpeed=0;
         const FVector BodyForward(FMath::Sin(C.Heading),-FMath::Cos(C.Heading),0);
         const auto Rotation=FRotationMatrix::MakeFromZX(C.Normal,BodyForward).ToQuat();
-        const FTransform Pose(Rotation,C.Position+C.Normal*.14,FVector(Visible ? C.Width : 0.f));
+        const double Sole=Models[C.Species] ? Models[C.Species]->GetBoundingBox().Min.Z*C.Width : 0.;
+        const FTransform Pose(Rotation,C.Position+C.Normal*(.25-Sole),FVector(Visible ? C.Width : 0.f));
         // Velocity must describe both rigid travel and leg deformation. New slots and
         // the last frozen frame outside the animation radius have zero motion.
         const bool Moving=History && Animate;

@@ -7,6 +7,7 @@
 #include "EngineUtils.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "SailingArchipelago.h"
 #include "SailingCrabs.h"
 #include "SailingExplorer.h"
 #include "SailingIslandCoast.h"
@@ -34,8 +35,15 @@ bool FSeabedLifeTest::RunTest(const FString&)
             if (Component->ComponentHasTag(TEXT("SailingSeabedGrowth"))) Growth.Add(Component);
     }
     if (!TestEqual(TEXT("Each habitat mesh has a live instance batch"),Growth.Num(),5)) return false;
-    const FVector Sites[]={At({BerthU[4]-12.5,QuayV-FloatSetbackM},-3.7),
-        At({-257.,-565.},-12.6), At({22.,-464.},-12.1), FVector(-15470.,53050.,-2160.)};
+    auto* Swimmer=NewObject<UStaticMeshComponent>(Yacht);
+    Swimmer->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")));
+    Swimmer->SetWorldScale3D({2.,.8,.6});
+    // Sample below the current wooden decks. The old yard sample at (22,-464)
+    // lies in the shallows on the opposite side of Shipwright Cay.
+    const auto Port=Sailing::Islands::FirstStop(EMeridianService::Port).Pier();
+    const auto Yard=Sailing::Islands::FirstStop(EMeridianService::Yard).Pier();
+    const FVector Sites[]={At(Port+FVector2D(-5.,0.),-3.7),
+        At(Port+FVector2D(8.,-13.),-12.6), At(Yard+FVector2D(5.,0.),-12.1), FVector(-15470.,53050.,-2160.)};
     auto& Explorer=Yacht->Explorer();
     Yacht->ToggleExplorer();
     ON_SCOPE_EXIT { if (Explorer.Away()) Yacht->ToggleExplorer(); };
@@ -43,8 +51,20 @@ bool FSeabedLifeTest::RunTest(const FString&)
     {
         const FVector Place=Sites[I];
         FVector Sand, Normal;
-        if (!TestTrue(TEXT("The habitat samples actual ground, including beneath the pontoon"),
+        if (!TestTrue(TEXT("The habitat samples actual ground, including beneath the pier"),
             Sailing::Seabed::HabitatGround(*Yacht,FVector2D(Place),Sand,Normal) && Sand.Z< -180.)) continue;
+        if (I==3)
+        {
+            Swimmer->SetWorldLocation(Sand+FVector(0.,0.,180.));
+            TestTrue(TEXT("A swimmer fits in open water over the reef"),
+                Sailing::Seabed::ClearSwimVolume(*Yacht,*Swimmer,{5.,5.,40.}));
+            for (double Z : {50.,-180.})
+            {
+                Swimmer->SetWorldLocation(Sand+FVector(0.,0.,Z));
+                TestFalse(TEXT("Neither a submerged tail stroke nor a spawn below the bed is allowed"),
+                    Sailing::Seabed::ClearSwimVolume(*Yacht,*Swimmer,{5.,5.,40.}));
+            }
+        }
         Bottom->Advance(Sand+FVector(0,0,120.));
         int32 Plants=0, Urchins=0, Reefs=0;
         for (const auto* Mesh : Growth)
@@ -74,8 +94,9 @@ bool FSeabedLifeTest::RunTest(const FString&)
         Explorer.Arrive(*Yacht,Sand+FVector(0,0,120.),false);
         Yacht->Crabs().Advance(*Yacht,.145f);
         FVector Crab;
-        TestTrue(TEXT("Live crabs use the same bed as the diver at all four sites"),
-            Yacht->Crabs().Nearest(true,Sand,Crab) && FVector::Dist(Sand,Crab)<1200.);
+        if (TestTrue(TEXT("Live crabs use the same bed as the diver at all four sites"),
+            Yacht->Crabs().Nearest(true,Sand,Crab) && FVector::Dist(Sand,Crab)<1200.))
+            TestFalse(TEXT("The shell clears the nearest reef"),Bottom->OverlapsReef(Crab,15.));
     }
     return true;
 }

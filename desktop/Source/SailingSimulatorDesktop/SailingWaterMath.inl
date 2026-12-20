@@ -39,6 +39,16 @@ struct SailingWaterMath
         return near;
     }
 
+    // Shared by the water vertices and Chaos. At the sheltered core (t=.5)
+    // even overlapping crests stay below .28 m, 8 cm clear of the timber.
+    // Return elevation, d/dh, d/dt (transmission), and d2/dh2.
+    Real4 PierTransfer(Real h, Real t)
+    {
+        Real k=(1-t)/.28, q=k*h;
+        Real g=1/sqrt(1+q*q), gain=t*g*g*g;
+        return Real4(t*h*g,gain,h*g+gain*h*h*q/.28,-3*gain*q*k*g*g);
+    }
+
     // The swell loses energy to shorter shoreward breakers. Each train steepens,
     // runs up the beach and drains back during the longer trough.
     Real Swell(Real d) { return .27*smoothstep(-8,-.5,d)+.73*smoothstep(-.5,28,d); }

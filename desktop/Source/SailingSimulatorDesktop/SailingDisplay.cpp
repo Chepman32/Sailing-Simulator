@@ -56,12 +56,18 @@ void FShadingBudget::Reset(FIntPoint Output, EShadingMode Mode)
     bTarget60 = Mode == EShadingMode::Target60;
     TargetMs = bTarget60 ? 13.2f : 22.f;
     const double Pixels = FMath::Max(1., double(Output.X) * Output.Y);
-    ResolveLevels[1]=FMath::Min(1.,FMath::Sqrt(2560.*1440./Pixels));
-    ResolveLevels[2]=FMath::Min(1.,FMath::Sqrt(1920.*1080./Pixels));
+    const auto FractionFor=[Pixels](double Minimum, double ReferencePixels) {
+        return float(FMath::Clamp(FMath::Sqrt(ReferencePixels/Pixels),Minimum,1.));
+    };
+    // Cap the spatial enlargement after temporal AA. A full 4K TSR pass
+    // alone can exhaust the frame budget on an integrated GPU.
+    ResolveLevels[1]=bTarget60 ? FractionFor(0.,2560.*1440.) : FractionFor(5./6.,3200.*1800.);
+    ResolveLevels[2]=bTarget60 ? FractionFor(0.,1920.*1080.) : FractionFor(2./3.,2560.*1440.);
     ResolveLevel=ResolvePressure=ResolveHeadroom=0;
-    NormalFloor = FMath::Min(1., FMath::Sqrt(960. * 540. / Pixels));
-    EmergencyFloor = FMath::Min(1., FMath::Sqrt(832. * 468. / Pixels));
-    InitialFraction = FMath::Min(1., FMath::Sqrt(1280. * 720. / Pixels));
+    // Target 30 keeps at least one shading sample per 2x2 TSR pixels.
+    NormalFloor = bTarget60 ? FractionFor(.375,960.*540.) : FractionFor(.5625,1440.*810.);
+    EmergencyFloor = bTarget60 ? FractionFor(1./3.,832.*468.) : FractionFor(.5,1280.*720.);
+    InitialFraction = bTarget60 ? FractionFor(.4375,1280.*720.) : FractionFor(2./3.,1920.*1080.);
     Fraction = InitialFraction;
     Samples = FastWindows = SlowWindows = 0;
     PeakMs = 0.f;
@@ -76,10 +82,12 @@ float FShadingBudget::Update(float GpuMs)
     if (++Samples < 6) return Fraction;
     // Only reduce the post-processing grid when primary shading has already
     // bottomed out. The display pass and Slate keep the chosen output size.
-    if (bTarget60)
+    if (ResolveLevels[2]<1.f)
     {
-        ResolvePressure = Fraction<=NormalFloor+.001f && PeakMs>15.5f ? ResolvePressure+1 : 0;
-        ResolveHeadroom = PeakMs<11.f && Fraction>.72f*TemporalFraction() ? ResolveHeadroom+1 : 0;
+        const float OverloadMs=bTarget60 ? 15.5f : 36.f;
+        const float Floor=NormalFloor*(bTarget60 ? 1.f : TemporalFraction());
+        ResolvePressure = Fraction<=Floor+.001f && PeakMs>OverloadMs ? ResolvePressure+1 : 0;
+        ResolveHeadroom = PeakMs<TargetMs*.84f && Fraction>.72f*TemporalFraction() ? ResolveHeadroom+1 : 0;
         if (ResolvePressure>=5 && ResolveLevel<2) { ++ResolveLevel; ResolvePressure=0; }
         if (ResolveHeadroom>=24 && ResolveLevel>0) { --ResolveLevel; ResolveHeadroom=0; }
     }
@@ -88,7 +96,8 @@ float FShadingBudget::Update(float GpuMs)
     SlowWindows = PeakMs > TargetMs * 1.18f ? FMath::Min(SlowWindows + 1, 2) : 0;
     if (PeakMs > TargetMs * 1.12f)
     {
-        const float Floor = SlowWindows == 2 ? EmergencyFloor : FMath::Min(Fraction, NormalFloor);
+        const float Scale=bTarget60 ? 1.f : TemporalFraction();
+        const float Floor = SlowWindows == 2 ? EmergencyFloor*Scale : FMath::Min(Fraction,NormalFloor*Scale);
         Fraction = FMath::Max(Floor, FMath::FloorToFloat(64.f * Fraction *
             FMath::Clamp(FMath::Sqrt(TargetMs / PeakMs), .72f, .98f)) / 64.f);
         FastWindows = 0;

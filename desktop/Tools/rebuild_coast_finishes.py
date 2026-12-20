@@ -21,6 +21,9 @@ def main():
         coast.storm_spindrift(source)
         coast.water(source)
         return
+    if os.environ.get("SAILING_REBUILD_MATERIALS"):
+        coast.create_materials(source)
+        return
     if os.environ.get("SAILING_DENOISE_ONLY") == "1":
         coast.scene_denoise()
         return

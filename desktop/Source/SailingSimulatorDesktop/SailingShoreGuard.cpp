@@ -157,6 +157,35 @@ bool FShoreMap::ByPier(FVector2D CenterM) const
     return false;
 }
 
+FShoreContact FShoreMap::AtPier(FVector2D CenterM, FVector2D Bow) const
+{
+    // The closest pair is a pontoon end against a face or a pier corner
+    // against a pontoon axis. Match the rounded Chaos floats at oblique angles.
+    FShoreContact Contact;
+    constexpr double HalfAxis=HullHalfLengthM-PontoonRadiusM;
+    for (const auto& Pier : PierFenders)
+    {
+        if (Pier.ComputeSquaredDistanceToPoint(CenterM)>FMath::Square(8.2)) continue;
+        for (double Side : {-1.,1.})
+        {
+            const FVector2D Axis=CenterM+Perpendicular(Bow)*(Side*(HullHalfBeamM-PontoonRadiusM));
+            const auto Probe=[&](double Along)
+            {
+                const FVector2D Point=Axis+Bow*Along;
+                const FVector2D Delta=Point-Pier.GetClosestPointTo(Point);
+                const double Gap=Delta.Size()-PontoonRadiusM;
+                if (Gap<Contact.ClearanceM) Contact={Gap,Delta.GetSafeNormal(),Point-CenterM,true};
+            };
+            Probe(-HalfAxis);
+            Probe(HalfAxis);
+            for (double X : {Pier.Min.X,Pier.Max.X})
+                for (double Y : {Pier.Min.Y,Pier.Max.Y})
+                    Probe(FMath::Clamp(FVector2D::DotProduct(FVector2D(X,Y)-Axis,Bow),-HalfAxis,HalfAxis));
+        }
+    }
+    return Contact;
+}
+
 FShoreContact FShoreMap::AtHull(FVector2D CenterM, FVector2D Bow) const
 {
     FShoreContact Contact;
@@ -257,6 +286,20 @@ bool FShoreMap::CorridorClear(FVector2D StartM, FVector2D EndM, double MarginM) 
 bool FShoreGuard::Constrain(const FShoreMap& Map, const FRigidState& Boat, const FHelm& Helm, double Dt, FLoads& Loads)
 {
     const FVector2D Bow(Boat.Rotation.GetForwardVector().GetSafeNormal2D());
+    if (Helm.bByPier && Helm.bEngineOn && !Helm.bHoveTo && !Helm.Mooring.Active() && FMath::Abs(Helm.Throttle)>.05)
+    {
+        const auto Pier=Map.AtPier(FVector2D(Boat.OriginM),Bow);
+        const double Outward=FVector2D::DotProduct(Bow,Pier.Seaward)*FMath::Sign(Helm.Throttle);
+        if (Pier.ClearanceM<.65 && Outward>-.35)
+        {
+            // Unload the fender while driving along it or away. Counter the
+            // rudder's lateral grip only until the floats have separated.
+            const double Speed=FVector2D::DotProduct(FVector2D(Boat.VelocityMps),Pier.Seaward);
+            const double Push=FMath::SmoothStep(.05,.5,FMath::Abs(Helm.Throttle))*
+                (1.-FMath::SmoothStep(.10,.65,Pier.ClearanceM))*FMath::Clamp((.45-Speed)*2.,0.,.85);
+            Loads.ForceN+=FVector(Pier.Seaward,0.)*(MassKg*Push);
+        }
+    }
     const FShoreContact Contact=Map.AtHull(FVector2D(Boat.OriginM),Bow);
     const double D=Contact.ClearanceM;
     if (D>LookAheadM)

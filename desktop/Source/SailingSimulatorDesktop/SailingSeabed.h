@@ -5,6 +5,7 @@
 #include "SailingSeabed.generated.h"
 
 class UStaticMesh;
+class UStaticMeshComponent;
 class UInstancedStaticMeshComponent;
 
 bool SailingCoastalGround(const AActor& Owner, FVector2D XY, FVector& Point, FVector& Normal,
@@ -24,6 +25,7 @@ FIntPoint TileAt(FVector WorldPosition);
 FName MeshName(EKind Kind);
 bool IsTerrain(FName Name);
 bool HabitatGround(const AActor& Owner, FVector2D XY, FVector& Point, FVector& Normal);
+bool ClearSwimVolume(const AActor& Yacht, const UStaticMeshComponent& Body, FVector StrokeRoomCm);
 
 struct FDeposit
 {

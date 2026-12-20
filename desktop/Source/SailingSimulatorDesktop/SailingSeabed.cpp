@@ -39,6 +39,19 @@ bool SailingCoastalGround(const AActor& Owner, FVector2D XY, FVector& Point, FVe
     return true;
 }
 
+bool Sailing::Seabed::ClearSwimVolume(const AActor& Yacht,const UStaticMeshComponent& Body,FVector StrokeRoomCm)
+{
+    // Sweep down from above the coast. An overlap at the final depth alone
+    // misses a body already underneath a single-sided sand mesh.
+    if (!Body.GetStaticMesh()) return false;
+    const auto Bounds=Body.GetStaticMesh()->GetBounds();
+    const auto& Pose=Body.GetComponentTransform();
+    const FVector Centre=Pose.TransformPosition(Bounds.Origin);
+    const FVector HalfSize=Bounds.BoxExtent*Pose.GetScale3D().GetAbs()+StrokeRoomCm;
+    return !Yacht.GetWorld()->SweepTestByChannel(FVector(Centre.X,Centre.Y,8000.),Centre,Pose.GetRotation(),
+        ECC_Visibility,FCollisionShape::MakeBox(HalfSize),FCollisionQueryParams(SCENE_QUERY_STAT(SwimVolume),true,&Yacht));
+}
+
 bool Sailing::Seabed::HabitatGround(const AActor& Owner,FVector2D XY,FVector& Point,FVector& Normal)
 {
     // Object traces return every intersected component in distance order. A dock
@@ -279,7 +292,13 @@ USailingSeabed::FPatch USailingSeabed::Plant(FIntPoint Cell) const
         const FVector2D Offset=FVector2D(62.,0.).GetRotated(Draw.FRandRange(0.,360.));
         FVector Rock,Normal;
         if (Sailing::Seabed::HabitatGround(*GetOwner(),XY+Offset,Rock,Normal) && Rock.Z< -46.)
-            Patch.Add(EGrowth::Urchin,Pose(Rock-Normal*1.4,Draw.FRandRange(.66,1.20),1.));
+        {
+            const double Size=Draw.FRandRange(.66,1.20);
+            // The urchin is sampled away from the plant and has its own slope.
+            FTransform Urchin=Pose(Rock+Normal*(.8*Size),Size,1.);
+            Urchin.SetRotation(FRotationMatrix::MakeFromZX(Normal,Urchin.GetUnitAxis(EAxis::X)).ToQuat());
+            Patch.Add(EGrowth::Urchin,Urchin);
+        }
     }
     return Patch;
 }

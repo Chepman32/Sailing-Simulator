@@ -8,6 +8,7 @@
 #include "SailingIslandCoast.h"
 #include "SailingExplorer.h"
 #include "SailingPlume.h"
+#include "SailingSeabed.h"
 
 namespace
 {
@@ -34,11 +35,11 @@ void ASailingSharks::BeginPlay()
     Body->SetStaticMesh(SharkMesh);
 }
 
-bool ASailingSharks::OpenWater(FVector2D Cm, const ASailingYachtPawn& Yacht) const
+bool ASailingSharks::OpenWater(FVector2D Cm, const ASailingYachtPawn& Yacht, double DiveCm) const
 {
     if (Yacht.HasCoralCoast() && Sailing::InPortWater(Cm*.01,14.)) return false;
     // A deck overhead, a reef crown or a beach all interrupt the same water column.
-    return !GetWorld()->LineTraceTestByChannel(FVector(Cm, 8000), FVector(Cm, -235), ECC_Visibility,
+    return !GetWorld()->LineTraceTestByChannel(FVector(Cm, 8000), FVector(Cm, -235.-DiveCm), ECC_Visibility,
         FCollisionQueryParams(SCENE_QUERY_STAT(SharkWaterColumn), true, &Yacht));
 }
 
@@ -59,6 +60,8 @@ void ASailingSharks::Tick(float Dt)
     const bool Relocated = FVector2D::DistSquared(Center,PreviousYacht)>FMath::Square(PlausibleTravel);
     PreviousYacht = Center;
     const double Dive = Sailing::SharkDive(Time);
+    constexpr double DiveDepthCm = 1550.;
+    const double DepthCm = DiveDepthCm*Dive;
     const double Cycle = FMath::Fmod(Time,100.);
     // Complete the offshore leg and return to patrol range while still at depth.
     const double Offshore = FMath::SmoothStep(30.,44.,Cycle) * (1.-FMath::SmoothStep(77.,90.,Cycle));
@@ -86,7 +89,7 @@ void ASailingSharks::Tick(float Dt)
             const FVector2D Place = Center + Radius*Ray;
             const FVector2D Entry = Travel + Tangent(Ray)*Cruise;
             const FVector2D Heading = Entry.IsNearlyZero() ? Tangent(Ray) : Entry.GetSafeNormal();
-            if (!OpenWater(Place, *Yacht) || !OpenWater(Place + Heading*450, *Yacht)) continue;
+            if (!OpenWater(Place,*Yacht,DepthCm) || !OpenWater(Place+Heading*450,*Yacht,DepthCm)) continue;
             // Deep water on the other side of a moored ship is reachable only
             // by swimming around its ends. Start on the yacht's side instead.
             if (GetWorld()->LineTraceTestByChannel(FVector(Center,-80.),FVector(Place,-80.),ECC_Visibility,
@@ -115,11 +118,11 @@ void ASailingSharks::Tick(float Dt)
     {
         S.NextLook = Time + .23;
         const double BrakingRoom = .23*Swim.Speed + FMath::Square(Swim.Speed)/(2.*Sailing::SharkBraking);
-        S.bForwardClear = OpenWater(Swim.Position+Swim.Direction*FMath::Max(140.,BrakingRoom),*Yacht);
+        S.bForwardClear = OpenWater(Swim.Position+Swim.Direction*FMath::Max(140.,BrakingRoom),*Yacht,DepthCm);
         auto ClearAhead = [&](FVector2D V)
         {
             const FVector2D Ahead = Swim.Position + V*.9 + V.GetSafeNormal()*310.;
-            return OpenWater(Ahead,*Yacht) && OpenWater((Swim.Position+Ahead)*.5,*Yacht);
+            return OpenWater(Ahead,*Yacht,DepthCm) && OpenWater((Swim.Position+Ahead)*.5,*Yacht,DepthCm);
         };
         // Stick to a safe detour long enough to swim it, even when the yacht changes course.
         if (S.Avoidance.IsNearlyZero() || Time>=S.HoldCourseUntil || !ClearAhead(S.Avoidance))
@@ -172,7 +175,6 @@ void ASailingSharks::Tick(float Dt)
     else if (bRetreating)
         Desired=(Swim.Direction+Radial*.37).GetSafeNormal()*510.;
     S.AttackBlend=FMath::Lerp(S.AttackBlend,bCharging ? 1. : 0.,1.-FMath::Exp(-2.4*Step));
-    constexpr double DiveDepthCm = 1550.;
     const double CruiseClimb = DiveDepthCm*(Sailing::SharkDive(FMath::Max(0.,Time-.05))-Sailing::SharkDive(Time+.05))/.1;
     const double Climb=FMath::Lerp(CruiseClimb,FMath::Clamp((Target.Z+54.-Body->GetComponentLocation().Z)*2.2,-420.,450.),S.AttackBlend);
     const double SurfaceWeight = (1.-FMath::SmoothStep(.02,.20,Dive))*(1.-.79*S.AttackBlend);
@@ -194,11 +196,19 @@ void ASailingSharks::Tick(float Dt)
     S.FilteredSurfaceCm = FMath::Lerp(S.FilteredSurfaceCm,Surface,1.-FMath::Exp(-3.4*Step));
     const double Lag = S.FilteredSurfaceCm-Surface;
     const double NearSurface = Surface + Lag/FMath::Sqrt(1.+FMath::Square(Lag/11.));
-    const double CruiseZ=FMath::Lerp(S.FilteredSurfaceCm,NearSurface,SurfaceWeight)+25.+2.*FMath::Sin(Time*.83)-DiveDepthCm*Dive;
+    const double CruiseZ=FMath::Lerp(S.FilteredSurfaceCm,NearSurface,SurfaceWeight)+25.+2.*FMath::Sin(Time*.83)-DepthCm;
     const double StrikeZ=FMath::Min(Surface+23.,Target.Z+54.);
     const double Fin=FMath::Lerp(CruiseZ,StrikeZ,S.AttackBlend);
     const FRotator Rot(Swim.Pitch,FMath::RadiansToDegrees(FMath::Atan2(Swim.Direction.Y,Swim.Direction.X)),Swim.Bank);
     Body->SetWorldLocationAndRotation(FVector(Swim.Position,Fin),Rot);
+    if (!Sailing::Seabed::ClearSwimVolume(*Yacht,*Body,{5.,115.,35.}))
+    {
+        Body->SetVisibility(false);
+        S.bPlaced=false;
+        S.AttackStart=-1.;
+        S.AttackBlend=0.;
+        return;
+    }
     const FVector4f Shape = Swim.SwimDeformation();
     const float Frames[] = {Shape.X,Shape.Y,Shape.Z,Shape.W,PreviousShape.X,PreviousShape.Y,PreviousShape.Z,PreviousShape.W};
     Body->SetCustomPrimitiveDataFloatArray(0,MakeConstArrayView(Frames));

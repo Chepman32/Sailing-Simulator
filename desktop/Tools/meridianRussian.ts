@@ -195,7 +195,7 @@ export const meridianRussian: Record<string, string> = {
   "E / T / Space / W / S   Cast off": "E / T / Пробел / W / S   Отдать швартовы",
   "E   Moor at {0}": "E   Пришвартоваться к {0}",
   "Mooring approach   ·   Parallel to quay, below 1.3 kn": "Швартовка   ·   Параллельно причалу, скорость до 1,3 узла",
-  "Ease alongside the marked berth at walking speed": "Подойдите к отмеченному месту малым ходом",
+  "Ease alongside the marked berth at walking speed": "Подойдите к пирсу со стороны моря малым ходом",
   "Lines secured. T steps onto the deck.": "Швартовы закреплены. T — выйти на палубу.",
   "E   Step ashore": "E   Сойти на причал",
   "E   Step aboard": "E   Подняться на борт",

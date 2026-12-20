@@ -52,25 +52,32 @@ bool FSailingShadingBudgetTest::RunTest(const FString&)
     Sailing::FShadingBudget Budget;
     Budget.Reset(UHD);
     const float Initial = Budget.Update(0);
-    TestEqual(TEXT("A 4K view starts with a 720p shading grid"), Initial, 1.f/3.f, .001f);
+    TestEqual(TEXT("A 4K view starts with a 1440p shading grid"), Initial, 2.f/3.f, .001f);
     const float StartingAllocation = Budget.AllocationFraction();
     for (int32 I=0; I<5; ++I) TestEqual(TEXT("Wait for outstanding GPU measurements"), Budget.Update(55), Initial);
     TestTrue(TEXT("An expensive window reduces the grid"), Budget.Update(55) < Initial);
-    for (int32 I=0; I<60; ++I) Budget.Update(90);
+    for (int32 I=0; I<60; ++I) Budget.Update(32);
+    TestEqual(TEXT("Moderate load retains full 4K reconstruction"),Budget.TemporalFraction(),1.f);
+    TestEqual(TEXT("Full 4K reconstruction keeps at least a 1080p input"),Budget.Update(0),.5f);
+    for (int32 I=0; I<72; ++I) Budget.Update(90);
     const float Floor = Budget.Update(0);
-    TestEqual(TEXT("Sustained overload can use the emergency grid"), Floor, 832.f/3840.f, .001f);
+    TestEqual(TEXT("Severe load still reconstructs at least 1440p"),Budget.TemporalFraction(),2.f/3.f,.001f);
+    TestEqual(TEXT("The primary grid stays within 2x of reconstruction"),Floor,.5f*Budget.TemporalFraction(),.001f);
     TestEqual(TEXT("Dropping the shading grid reuses the existing allocation"), Budget.AllocationFraction(), StartingAllocation);
     for (int32 I=0; I<24; ++I) TestEqual(TEXT("Short headroom does not cause oscillation"), Budget.Update(8), Floor);
     for (int32 I=0; I<2400; ++I) Budget.Update(8);
+    TestEqual(TEXT("Full 4K reconstruction returns with sustained headroom"),Budget.TemporalFraction(),1.f);
     TestEqual(TEXT("A fast GPU can return to one sample per output pixel"), Budget.Update(0), 1.f);
     Budget.Reset({2560,1440});
-    TestEqual(TEXT("Moving the window resets timing history and pixel budget"), Budget.Update(0), .5f);
+    TestEqual(TEXT("1440p starts from a 1080p grid after a display change"), Budget.Update(0), .75f);
     Budget.Reset(UHD,Sailing::EShadingMode::Target60);
+    const float FastInitial=Budget.Update(0);
     TestEqual(TEXT("The 60 Hz controller starts with full display reconstruction"),Budget.TemporalFraction(),1.f);
     for (int32 I=0; I<48; ++I) Budget.Update(19.f);
-    TestTrue(TEXT("The 60 Hz controller responds before a 30 Hz frame is late"),Budget.Update(0)<Initial);
+    TestTrue(TEXT("The 60 Hz controller responds before a 30 Hz frame is late"),Budget.Update(0)<FastInitial);
     for (int32 I=0; I<72; ++I) Budget.Update(26.f);
     TestEqual(TEXT("Sustained load bounds post-processing independently"),Budget.TemporalFraction(),.5f);
+    TestEqual(TEXT("Target 60 retains at least a 720p input at 4K"),Budget.Update(0),1.f/3.f,.001f);
     for (int32 I=0; I<3600; ++I) Budget.Update(7.f);
     TestEqual(TEXT("Cheaper scenes recover full display reconstruction"),Budget.TemporalFraction(),1.f);
     return true;
@@ -208,13 +215,17 @@ bool FSailingWorldTest::RunTest(const FString&)
             TestEqual(TEXT("The shading budget follows the frame target"),
                 ReadCVar(TEXT("r.DynamicRes.FrameTimeBudget")),Mode==2 ? 12 : 22);
             TestEqual(TEXT("Only native oversamples the TSR history"),
-                ReadCVar(TEXT("r.TSR.History.ScreenPercentage")),Mode==1 ? 125 : 100);
+                ReadCVar(TEXT("r.TSR.History.ScreenPercentage")),Mode==1 ? 150 : 100);
+            TestEqual(TEXT("Target 30 retains extra subpixel samples in motion"),
+                ReadCVar(TEXT("r.TSR.Velocity.WeightClampingSampleCount")),Mode==0 ? 6 : 4);
             TestEqual(TEXT("No profile applies a sharpening pass"),ReadCVar(TEXT("r.Tonemapper.Sharpen")),0);
             TestEqual(TEXT("Film grain stays disabled across profile changes"),ReadCVar(TEXT("r.FilmGrain")),0);
             TestEqual(TEXT("Fine dither stays below one 8-bit level"),
                 ReadCVar(TEXT("r.BackbufferQuantizationDitheringOverride")),10);
             TestEqual(TEXT("Reflection filtering follows the shading budget"),
-                ReadCVar(TEXT("r.Lumen.Reflections.BilateralFilter.NumSamples")),Mode==1 ? 8 : Mode==0 ? 6 : 4);
+                ReadCVar(TEXT("r.Lumen.Reflections.BilateralFilter.NumSamples")),Mode==1 ? 12 : Mode==0 ? 8 : 4);
+            TestEqual(TEXT("Detailed water integrates neighbouring rays"),
+                ReadCVar(TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.NumSamples")),Mode==2 ? 3 : 12);
             TestEqual(TEXT("Scaled textures stay within half a mip of the pixel footprint"),
                 CVars.FindConsoleVariable(TEXT("r.ViewTextureMipBias.Min"))->GetFloat(),-.5f);
             TestEqual(TEXT("Only screen-space water uses the SSR history"),

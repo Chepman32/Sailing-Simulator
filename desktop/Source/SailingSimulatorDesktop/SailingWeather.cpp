@@ -548,6 +548,7 @@ void ASailingWeather::Tick(float DeltaSeconds)
             // and cool separation to the emitters, not a second strong grade.
             // Start adapting as soon as the sky dims, before the disc softens.
             Settings.AutoExposureBias = .09f - 1.82f*Strengths[3] - .24f*Strengths[4] - .26f*Noon
+                + (.36f*Noon+.13f*Strengths[1])*(1.f-Overcast)
                 - .12f*Strengths[1] - (.20f+.26f*Daylight)*(.35f*StormSky+.65f*Overcast);
             Settings.bOverride_WhiteTemp = true;
             Settings.WhiteTemp = 6500.f - 135.f*Overcast*Daylight - 210.f*Strengths[1];
@@ -577,9 +578,9 @@ void ASailingWeather::Tick(float DeltaSeconds)
     }
     if (Sky && (bAtmosphereDirty || Flash != PreviousFlash))
     {
-        // Reduce fill against low-angle sun; restore diffuse sky under the
-        // storm so details in wet wood and under the canopy do not disappear.
-        const float SkyFill = 1.f - .09f*Strengths[1]*(1.-Overcast)
+        // Open the shaded side of the boat and the woods in clear daylight.
+        // The overcast sky has its own diffuse response.
+        const float SkyFill = 1.f + (.28f*Strengths[0]+.06f*Strengths[1])*(1.f-Overcast)
             + .12f*Overcast*(1.f-.68f*Strengths[3]);
         Sky->GetLightComponent()->SetIntensity(Value(&FWeather::SkyIntensity)*ClimateValue(&FClimate::Sky)*(SkyFill + Flash * 2.45f));
     }
@@ -625,7 +626,10 @@ void ASailingWeather::Tick(float DeltaSeconds)
         {
             const float Light = .034f*SunLux + .075f*MoonLux + .015f;
             const FLinearColor WaterScatter = FLinearColor(.013f, .112f, .159f) * Light;
-            HeightFog->SetFogDensity(FMath::Lerp(Value(&FWeather::Fog)+ClimateValue(&FClimate::Fog),
+            // Humidity across the channel separates receding headlands even
+            // above the low sea mist. Rain takes over as the weather closes.
+            const float MarineHaze=(.0036f*Strengths[0]+.002f*Strengths[1])*(1.f-Overcast);
+            HeightFog->SetFogDensity(FMath::Lerp(Value(&FWeather::Fog)+ClimateValue(&FClimate::Fog)+MarineHaze,
                 UnderwaterOptics ? 0.f : .64f, Immersion));
             // Rain obscures distant land while light still reaches the nearby
             // windward faces. Keep the wet boundary layer low over the sea.
@@ -1149,7 +1153,7 @@ void ASailingWeather::UpdateSpindrift(const ASailingYachtPawn& Yacht,float Air,c
         const bool bStrike = Contact.LastStrikeS>LastThrown[Side] && Now-Contact.LastStrikeS<.24f;
         if (!bStrike && (Contact.Sheet<.13f || Now<NextSheet[Side])) continue;
         LastThrown[Side]=Contact.LastStrikeS;
-        NextSheet[Side]=Now+FMath::Lerp(.16f,.085f,Contact.Sheet);
+        NextSheet[Side]=Now+FMath::Lerp(.115f,.060f,Contact.Sheet);
         const FVector Origin = bStrike ? Contact.StrikeM : Contact.WaterlineM;
         if (FVector::DistSquared(Origin,Eye*.01)>100.*100.) continue;
         // Throw a fan out from the hull that actually entered the wave. The
@@ -1169,7 +1173,9 @@ void ASailingWeather::UpdateSpindrift(const ASailingYachtPawn& Yacht,float Air,c
             const float Delay=bStrike ? (.085f+.185f*Gale)*Energy*(1.f-Fan) : 0.f;
             const FVector Source=Origin+FVector(BoatMps.X,BoatMps.Y,0)*Delay;
             Puff->LaunchFromBow(Source,Beam,Bow,BoatMps,Wind,bStrike ? Contact.LastStrikeS+Delay : Now,
-                                Energy,Gale,Fan,J%3==0,SprayRandom);
+                                Energy,Gale,Fan,J%3==0,SprayRandom,bStrike);
+            if (!bStrike)
+                Puff->OriginM.Z=Yacht.RenderedSurfaceHeightM(FVector2D(Puff->OriginM))+.025;
             if (FVector::DistSquared(Origin,Eye*.01)<32.*32.)
                 ShedDrops(*Puff,bStrike ? 12 : 4);
         }

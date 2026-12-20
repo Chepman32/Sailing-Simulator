@@ -11,6 +11,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingBowSprayFlight, "Sailing.Sea.BowSprayFl
 
 bool FSailingBowSprayFlight::RunTest(const FString& Parameters)
 {
+    const float Cruise=Sailing::BowSheet(6.,0.,0.);
+    TestTrue(TEXT("Flat water still feeds low spray at cruising speed"),
+        Cruise>.2f && Cruise<Sailing::BowSheet(6.,2.,0.));
+    TestTrue(TEXT("No bow spray at rest, astern, or clear of the water"),
+        Sailing::BowSheet(0.,2.,0.)==0.f && Sailing::BowSheet(-6.,2.,0.)==0.f &&
+        Sailing::BowSheet(6.,2.,.45)==0.f);
     const auto Launch = [](float Gale, bool bMist)
     {
         FRandomStream Random(4387);

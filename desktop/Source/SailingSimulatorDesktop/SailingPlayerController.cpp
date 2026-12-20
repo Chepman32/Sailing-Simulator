@@ -242,9 +242,10 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
     Set(TEXT("r.ViewTextureMipBias.Min"),-.5f);
     // Bilinear reconstruction keeps scaled views free of bright rims around spray.
     Set(TEXT("r.Upscale.Quality"),1);
-    Set(TEXT("r.TSR.History.ScreenPercentage"),bNative ? (PLATFORM_MAC ? 125 : 150) : 100);
-    // Accumulate stable highlights for longer. Keep the shorter default
-    // velocity clamp for moving sails and the existing rejection on cuts.
+    // Supersample the native history. During camera motion retain enough
+    // subpixel samples to reconstruct diagonals on the coarser shading grid.
+    Set(TEXT("r.TSR.History.ScreenPercentage"),bNative ? 150 : 100);
+    Set(TEXT("r.TSR.Velocity.WeightClampingSampleCount"),bBalanced ? 6.f : 4.f);
     Set(TEXT("r.TSR.History.SampleCount"),bDetailedWater ? 20 : 12);
     Set(TEXT("r.TSR.ShadingRejection.SampleCount"),3.f);
     Set(TEXT("r.TSR.History.UpdateQuality"),bUltra ? 3 : P.ScalabilityLevel);
@@ -280,8 +281,8 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
     Set(TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.DownsampleFactor"),bNative ? 1 : 2);
     Set(TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.Temporal"),1);
     Set(TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.Temporal.NeighborhoodClampScale"),1.25f);
-    Set(TEXT("r.Lumen.Reflections.BilateralFilter.NumSamples"),bNative ? 8 : bBalanced ? 6 : 4);
-    Set(TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.NumSamples"),bUltra && !bFast ? 8 : 3);
+    Set(TEXT("r.Lumen.Reflections.BilateralFilter.NumSamples"),bNative ? 12 : bBalanced ? 8 : 4);
+    Set(TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.NumSamples"),bUltra && !bFast ? 12 : 3);
     Set(TEXT("r.Lumen.Reflections.DenoiserTonemapRange"),5.f);
     Set(TEXT("r.Lumen.ScreenProbeGather.Temporal.MaxFramesAccumulated"),bDetailedWater ? 14.f : 10.f);
     Set(TEXT("r.Lumen.Reflections.DownsampleFactor"),bUltra && !bFast ? 1 : 2);
@@ -851,6 +852,11 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
     if (Panel==ESailingPanel::None && Params.Event==IE_Axis && (Key==EKeys::MouseX || Key==EKeys::MouseY))
     {
         if (bRearLook) return true;
+        // Ignore cursor re-centering while the loading screen owns the view.
+        // Offscreen replays must never orbit with the desktop cursor.
+        static const bool bOffscreen=FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen"));
+        const auto* Viewport=Cast<USailingViewportClient>(GetWorld()->GetGameViewport());
+        if (!Params.IsSimulatedInput() && (bOffscreen || (Viewport && Viewport->IsStartupLoading()))) return true;
         const float Delta=Params.AmountDepressed*MouseScale;
         const FVector2D Motion(Key==EKeys::MouseX ? Delta : 0.f,Key==EKeys::MouseY ? Delta : 0.f);
         if (Explorer.Away()) Explorer.Look(Motion.X,Motion.Y);

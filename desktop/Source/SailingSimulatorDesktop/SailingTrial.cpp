@@ -1,4 +1,5 @@
 #include "SailingTrial.h"
+#include "SailingSpray.h"
 #include "SailingBodyCollision.h"
 #include "SailingIslandCoast.h"
 #include "SailingMegaIsland.h"
@@ -21,6 +22,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/OverlapResult.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -584,8 +586,27 @@ bool ASailingYachtPawn::MooringLegClear(Sailing::FMooringPose From, Sailing::FMo
     const FVector BoxExtent(Extent.X + TiltRoom + TurnRoom, Extent.Y + TiltRoom + TurnRoom, (High - Low) * .5);
     const FCollisionShape Shape = FCollisionShape::MakeBox(BoxExtent);
     const double CentreZ = (High + Low) * .5;
-    const FCollisionQueryParams Query(SCENE_QUERY_STAT(SailingMooringRoute), false, this);
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(SailingMooringRoute), false, this);
     FVector Start(From.PositionM * CmPerM, CentreZ);
+    // At rest the padded box can overlap timber even though the rounded
+    // pontoons are outside it. Permit braking in place and a straight push
+    // off that face. Keep the full sweep for piles, other boats and turns.
+    if (ShoreMap && Distance<=5. && FMath::Abs(Turn)<FMath::DegreesToRadians(4.))
+    {
+        const auto Pier=ShoreMap->AtPier(From.PositionM,From.Bow());
+        const double Away=FVector2D::DotProduct(To.PositionM-From.PositionM,Pier.Seaward);
+        if (Pier.ClearanceM>=-.12 && Pier.ClearanceM<1.25 &&
+            (Distance<.10 || Away>.9*Distance))
+        {
+            TArray<FOverlapResult> Touching;
+            GetWorld()->OverlapMultiByChannel(Touching,Start,FQuat(FVector::UpVector,From.HeadingRad),
+                ECC_PhysicsBody,Shape,Query);
+            for (const auto& Hit : Touching)
+                if (const auto* Part=Hit.GetComponent(); Part &&
+                    (Part->ComponentHasTag(TEXT("PierFender")) || Part->ComponentHasTag(TEXT("ClimbablePierDeck"))))
+                    Query.AddIgnoredComponent(Part);
+        }
+    }
     for (int32 I = 1; I <= Segments; ++I)
     {
         const double Fraction = double(I) / Segments;
@@ -618,6 +639,21 @@ bool ASailingYachtPawn::FindMooringRoute(Sailing::FMooringPose From, Sailing::FM
     }
 
     const FVector2D Outer = To.PositionM - FVector2D(0., MooringStagingDistanceM);
+    if (ShoreMap)
+    {
+        const auto Pier=ShoreMap->AtPier(From.PositionM,From.Bow());
+        if (Pier.ClearanceM<4. && Pier.ClearanceM>=-.12)
+        {
+            const Sailing::FMooringPose Clear{From.PositionM+Pier.Seaward*(4.6-Pier.ClearanceM),From.HeadingRad};
+            const Sailing::FMooringPose Aligned{Clear.PositionM,To.HeadingRad}, Approach{Outer,To.HeadingRad};
+            if (MooringLegClear(From,Clear) && MooringLegClear(Clear,Aligned) &&
+                MooringLegClear(Aligned,Approach) && MooringLegClear(Approach,To))
+            {
+                Result={Clear,Aligned,Approach,To};
+                return true;
+            }
+        }
+    }
     const FVector2D Offset = Outer - From.PositionM;
     const double Course = Offset.SizeSquared() > FMath::Square(.25) ?
         NearerBow(FMath::Atan2(Offset.Y, Offset.X), From.HeadingRad) : From.HeadingRad;
@@ -1099,15 +1135,16 @@ Sailing::FBoatWake ASailingYachtPawn::BoatWake() const
 double ASailingYachtPawn::SurfaceHeightM(FVector2D XYm) const
 {
     const auto Frame = SeaFrame();
-    return Sailing::SeaHeight(XYm, Frame, bCoralPass) + BoatWake().HeightAt(XYm)
-        + Impacts.At(XYm,Frame.TimeS).HeightM + WakeTrail.At(XYm,Frame.TimeS).HeightM + MarineTraffic->Field().At(XYm,Frame.TimeS).HeightM;
+    return Sailing::SeaHeight(XYm,Frame,bCoralPass,BoatWake().HeightAt(XYm)+Impacts.At(XYm,Frame.TimeS).HeightM
+        +WakeTrail.At(XYm,Frame.TimeS).HeightM+MarineTraffic->Field().At(XYm,Frame.TimeS).HeightM);
 }
 
 double ASailingYachtPawn::RenderedSurfaceHeightM(FVector2D XYm,Sailing::FSeaFrame Frame) const
 {
     const auto Wake=BoatWake();
     const auto Height=[&](FVector2D P) {
-        return Sailing::SeaHeight(P,Frame,bCoralPass)+Wake.HeightAt(P)+Impacts.At(P,Frame.TimeS).HeightM+WakeTrail.At(P,Frame.TimeS).HeightM + MarineTraffic->Field().At(P,Frame.TimeS).HeightM;
+        return Sailing::SeaHeight(P,Frame,bCoralPass,Wake.HeightAt(P)+Impacts.At(P,Frame.TimeS).HeightM
+            +WakeTrail.At(P,Frame.TimeS).HeightM+MarineTraffic->Field().At(P,Frame.TimeS).HeightM);
     };
     // Barycentric interpolation on the same cell and diagonal as BuildSurface.
     // The diver can sit within a centimetre of the water/air boundary.
@@ -1157,8 +1194,7 @@ void ASailingYachtPawn::UpdateBowContact()
         const double Surge = FVector::DotProduct(Velocity-Sea.VelocityMps,GetActorForwardVector().GetSafeNormal2D());
         auto& Contact = BowWater[Side];
         Contact.WaterlineM = FVector(Bow.X*.01,Bow.Y*.01,Sea.HeightM);
-        Contact.Sheet = FMath::SmoothStep(1.1,4.5,Surge)*FMath::SmoothStep(.17,1.85,Closing)
-            * FMath::SmoothStep(-1.05,-.4,Clearance)*(1-FMath::SmoothStep(.08,.39,Clearance));
+        Contact.Sheet = Sailing::BowSheet(Surge,Closing,Clearance);
         if (LastBowClearance[Side] > 0 && Clearance <= 0 && Frame.TimeS-Contact.LastStrikeS > 1.15)
         {
             if (Closing > .48)
@@ -1579,6 +1615,7 @@ ASailingDolphinPod::ASailingDolphinPod()
         UStaticMeshComponent* Dolphin = CreateDefaultSubobject<UStaticMeshComponent>(
             FName(*FString::Printf(TEXT("Dolphin%d"), I + 1)));
         Dolphin->SetupAttachment(GetRootComponent());
+        Dolphin->SetVisibility(false);
         Dolphin->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Dolphin->SetCastShadow(false);
         Dolphins.Add(Dolphin);
@@ -1628,6 +1665,8 @@ void ASailingDolphinPod::Tick(float DeltaSeconds)
         const double Water = Yacht->SurfaceHeightM(FVector2D(Position) / CmPerM);
         Position.Z = Water * CmPerM - 900*(1-Visit) - (41.0 + 32.0 * FMath::Sin(Phase));
         Dolphin->SetWorldLocationAndRotation(Position, FRotator(-6.8 * FMath::Cos(Phase), Yaw, 4 * FMath::Sin(Phase * 1.9)));
+        // The material moves the flukes up to 36 cm beyond the rest mesh.
+        Dolphin->SetVisibility(Sailing::Seabed::ClearSwimVolume(*Yacht,*Dolphin,{5.,5.,40.}));
     }
     bSwimming = true;
 }

@@ -8,6 +8,7 @@ namespace Sailing
 {
 inline constexpr double HullHalfLengthM = 5.5;
 inline constexpr double HullHalfBeamM = 2.7;
+inline constexpr double PontoonRadiusM = .70;
 
 struct FShoreContact
 {
@@ -24,6 +25,7 @@ class FShoreMap
 public:
     explicit FShoreMap(UWorld& World);
     bool ByPier(FVector2D CenterM) const;
+    FShoreContact AtPier(FVector2D CenterM, FVector2D Bow) const;
     FShoreContact AtHull(FVector2D CenterM, FVector2D Bow) const;
     bool CorridorClear(FVector2D StartM, FVector2D EndM, double MarginM) const;
     // Zero on land and inside the marina. Distances above LimitM are clamped.
