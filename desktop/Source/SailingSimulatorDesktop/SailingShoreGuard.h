@@ -24,6 +24,8 @@ class FShoreMap
 {
 public:
     explicit FShoreMap(UWorld& World);
+    static constexpr double BeachWidthM = 15.;
+    bool CanPlant(FVector2D RootM) const;
     bool ByPier(FVector2D CenterM) const;
     FShoreContact AtPier(FVector2D CenterM, FVector2D Bow) const;
     FShoreContact AtHull(FVector2D CenterM, FVector2D Bow) const;

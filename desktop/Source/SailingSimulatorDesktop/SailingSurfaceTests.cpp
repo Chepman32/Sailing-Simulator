@@ -9,6 +9,7 @@
 #include "PhysicsEngine/BodySetup.h"
 #include "SailingGroundCover.h"
 #include "SailingHullComponent.h"
+#include "SailingMegaIsland.h"
 #include "SailingPhysics.h"
 #include "SailingTrial.h"
 #include "SailingWeather.h"
@@ -73,6 +74,68 @@ bool FSailingSurfaceBindings::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingBeachTrees,"Sailing.Coast.BeachTrees",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FSailingBeachTrees::RunTest(const FString&)
+{
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    if (!TestNotNull(TEXT("Playable world"),World)) return false;
+    TActorIterator<ASailingYachtPawn> Yacht(World);
+    if (!Yacht || !Yacht->Meridian() || !Yacht->ShoreGeometry()) return false;
+    const auto& Map=*Yacht->ShoreGeometry();
+    const auto& Cay=Sailing::Islands::Cays()[0];
+    const FVector2D Centre=Sailing::Meridian::OriginM+Cay.Centre;
+    TestTrue(TEXT("The island interior can grow trees"),Map.CanPlant(Centre));
+    for (int32 I=0; I<96; ++I)
+    {
+        const FVector2D Rim=Sailing::Meridian::OriginM+Cay.Rim(I*UE_TWO_PI/96.);
+        if (!TestFalse(TEXT("The first 15 metres of beach stay bare"),
+            Map.CanPlant(Rim+(Centre-Rim).GetSafeNormal()*14.99))) return false;
+    }
+
+    TInlineComponentArray<UInstancedStaticMeshComponent*> Layers(Yacht->Meridian());
+    for (TActorIterator<ASailingGrove> Grove(World); Grove; ++Grove)
+        Layers.Add(Grove->FindComponentByClass<UInstancedStaticMeshComponent>());
+    int32 Trees=0, Hits=0, Stems=0;
+    for (const auto* Layer : Layers)
+    {
+        if (!Layer || !Layer->GetStaticMesh()) continue;
+        if (Layer->ComponentHasTag(TEXT("TreeTrunks")))
+        {
+            Stems+=Layer->GetInstanceCount();
+            TestTrue(TEXT("Trunks do not intercept interactions or boats"),
+                Layer->GetCollisionResponseToChannel(ECC_Visibility)==ECR_Ignore &&
+                Layer->GetCollisionResponseToChannel(ECC_PhysicsBody)==ECR_Ignore);
+            continue;
+        }
+        const FString Name=Layer->GetStaticMesh()->GetName();
+        const bool Tree=Name.StartsWith(TEXT("SM_CoconutPalm")) || Name==TEXT("SM_IslandTree02") || Name==TEXT("SM_JacarandaTree");
+        if (!Tree && Name!=TEXT("SM_DuneGrass") && Name!=TEXT("SM_Fern02") && Name!=TEXT("SM_Anthurium")) continue;
+        for (int32 I=0; I<Layer->GetInstanceCount(); ++I)
+        {
+            FTransform Root;
+            Layer->GetInstanceTransform(I,Root,true);
+            if (!Map.CanPlant(FVector2D(Root.GetLocation())*.01))
+            {
+                AddError(FString::Printf(TEXT("Beach plant %s at %s"),*Name,*Root.GetLocation().ToString()));
+                return false;
+            }
+            if (!Tree) continue;
+            ++Trees;
+            if (Hits>=20 || Root.GetScale3D().Z<.7) continue;
+            const FVector Chest=Root.GetLocation()+FVector(0,0,110);
+            FHitResult Hit;
+            if (World->SweepSingleByChannel(Hit,Chest+FVector(120,0,0),Chest,FQuat::Identity,ECC_Pawn,
+                FCollisionShape::MakeCapsule(28.,60.),FCollisionQueryParams(NAME_None,true)) &&
+                Hit.GetComponent() && Hit.GetComponent()->ComponentHasTag(TEXT("TreeTrunks"))) ++Hits;
+        }
+    }
+    AddInfo(FString::Printf(TEXT("%d trees, %d trunks, %d walking contacts"),Trees,Stems,Hits));
+    TestTrue(TEXT("Every surviving tree has a stem"),Trees>0 && Stems>=Trees);
+    TestEqual(TEXT("The walking capsule stops at trunks"),Hits,20);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingUnderstory,"Sailing.Coast.GroundCover",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 bool FSailingUnderstory::RunTest(const FString&)
@@ -82,6 +145,8 @@ bool FSailingUnderstory::RunTest(const FString&)
     TActorIterator<ASailingWeather> Weather(World);
     auto* Cover=Weather ? Weather->FindComponentByClass<USailingGroundCover>() : nullptr;
     if (!TestNotNull(TEXT("Weather owns the terrain detail"),Cover)) return false;
+    TActorIterator<ASailingYachtPawn> Yacht(World);
+    if (!Yacht || !Yacht->ShoreGeometry()) return false;
     const FVector Eye(34850.,10950.,560.);
     const auto Fill=[&](FVector Camera)
     {
@@ -98,6 +163,11 @@ bool FSailingUnderstory::RunTest(const FString&)
         TestFalse(TEXT("Ground cover never blocks the player"),Layer->IsCollisionEnabled());
         AddInfo(FString::Printf(TEXT("%s instances %d"),*Layer->GetStaticMesh()->GetName(),Layer->GetInstanceCount()));
         FTransform Root;
+        const FName Mesh=Layer->GetStaticMesh()->GetFName();
+        if (Mesh!=TEXT("SM_Boulder") && Mesh!=TEXT("SM_FindDriftwood"))
+            for (int32 I=0; I<Layer->GetInstanceCount(); ++I)
+                if (!TestTrue(TEXT("Streamed plants stay clear of the beach"),Layer->GetInstanceTransform(I,Root,true) &&
+                    Yacht->ShoreGeometry()->CanPlant(FVector2D(Root.GetLocation())*.01))) return false;
         if (TestTrue(TEXT("Long Cay has this layer"),Layer->GetInstanceTransform(0,Root,true))) First.Add(Layer,Root);
     }
     Fill(Eye+FVector(1350.,900.,0.));

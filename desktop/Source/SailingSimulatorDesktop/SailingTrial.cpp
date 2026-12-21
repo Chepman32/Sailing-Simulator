@@ -224,19 +224,19 @@ ASailingYachtPawn::ASailingYachtPawn()
     ChaseArm->TargetArmLength = CloseChaseCm;
     ChaseArm->ProbeSize = 28.f;
     ChaseArm->bEnableCameraLag = true;
-    ChaseArm->CameraLagSpeed = 2.7f;
-    ChaseArm->bEnableCameraRotationLag = true;
-    ChaseArm->CameraRotationLagSpeed = 2.25f;
+    ChaseArm->CameraLagSpeed = 5.f;
+    ChaseArm->CameraLagMaxDistance = 165.f;
+    ChaseArm->bEnableCameraRotationLag = false;
     ChaseCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("ChaseCamera"));
     ChaseCamera->SetupAttachment(ChaseArm, USpringArmComponent::SocketName);
     ChaseCamera->SetFieldOfView(61.0f);
 
     HelmCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("HelmCamera"));
     HelmCamera->SetupAttachment(Hull);
-    HelmCamera->SetRelativeLocation(bDetailed ? FVector(-416, 145, 294) : FVector(-273, 155, 226));
+    HelmCamera->SetRelativeLocation(bDetailed ? FVector(-442, 193, 323) : FVector(-273, 155, 226));
     HelmCamera->SetRelativeRotation(FRotator(-3.0, 0.0, 0.0));
     HelmCamera->SetAutoActivate(false);
-    HelmCamera->SetFieldOfView(81.0f);
+    HelmCamera->SetFieldOfView(88.0f);
 
     const auto Lamp = [this](FName Name, FVector Position, FLinearColor Color, float Radius)
     {
@@ -267,6 +267,7 @@ void ASailingYachtPawn::BeginPlay()
     }
     if (TActorIterator<ASailingSea> Sea{GetWorld()}; Sea) SurfaceForSampling=*Sea;
     auto Coast=MakeShared<Sailing::FShoreMap,ESPMode::ThreadSafe>(*GetWorld());
+    if (City) City->FinishVegetation(*Coast);
     {
         FScopeLock Lock(&HelmMutex);
         ShoreMap=MoveTemp(Coast);
@@ -405,13 +406,15 @@ const TCHAR* ASailingYachtPawn::ViewName() const
 
 void ASailingYachtPawn::ActivateView()
 {
+    const bool bAtHelm = View == EYachtView::Helm && !bCinematic;
+    SkipperModel->SetOwnerNoSee(bAtHelm);
+    SkipperModel->SetCastHiddenShadow(bAtHelm && !SkipperView->Away());
     if (SkipperView->Away())
     {
         ChaseCamera->SetActive(false);
         HelmCamera->SetActive(false);
         return;
     }
-    const bool bAtHelm = View == EYachtView::Helm && !bCinematic;
     ChaseCamera->SetActive(!bAtHelm);
     HelmCamera->SetActive(bAtHelm);
 }
@@ -530,7 +533,6 @@ void ASailingYachtPawn::ToggleExplorer()
     {
         Berthing = EBerthing::Idle;
         MooringDrive = {};
-        ProbeMooringAgainAt = 0.;
     }
     if (SkipperView->Away())
     {
@@ -541,7 +543,7 @@ void ASailingYachtPawn::ToggleExplorer()
     {
         PrepareToLeaveHelm();
         if (Helm.Mooring.Active() && !Helm.Mooring.bReleasing) SkipperView->BoardAtHelm(*this);
-        else SkipperView->Leave(*this);
+        else SkipperView->Leave(*this,*HelmCamera);
     }
     UpdateExplorerView();
 }
@@ -667,6 +669,7 @@ bool ASailingYachtPawn::FindMooringRoute(Sailing::FMooringPose From, Sailing::FM
 TOptional<FVector> ASailingYachtPawn::PlanMooring(int32 Berth, Sailing::FMooringPose& Target) const
 {
     using namespace Sailing;
+    if (Berthing != EBerthing::Idle || Helm.Mooring.Active() || SkipperView->Away() || SkipperView->Incapacitated()) return {};
     const auto Cays = Islands::Cays();
     if (!Cays.IsValidIndex(Berth) || !Cays[Berth].HasPier()) return {};
     const FVector2D Centre = Meridian::BerthCenter(Berth);
@@ -694,20 +697,13 @@ TOptional<FVector> ASailingYachtPawn::PlanMooring(int32 Berth, Sailing::FMooring
 
 bool ASailingYachtPawn::CanOfferMooring(int32 Berth) const
 {
-    const double Now = GetWorld()->GetTimeSeconds();
-    if (Berth != ProbedBerth || Now >= ProbeMooringAgainAt)
-    {
-        Sailing::FMooringPose Target;
-        bProbedMooringOffer = PlanMooring(Berth, Target).IsSet();
-        ProbedBerth = Berth;
-        ProbeMooringAgainAt = Now + .25;
-    }
-    return bProbedMooringOffer;
+    // Even a stationary yacht can lose its route when another vessel moves.
+    Sailing::FMooringPose Target;
+    return PlanMooring(Berth, Target).IsSet();
 }
 
 bool ASailingYachtPawn::BeginMooring(int32 Berth)
 {
-    if (Berthing != EBerthing::Idle || Helm.Mooring.Active() || SkipperView->Away() || SkipperView->Incapacitated()) return false;
     Sailing::FMooringPose Target;
     const auto Landing = PlanMooring(Berth, Target);
     if (!Landing) return false;
@@ -724,6 +720,7 @@ bool ASailingYachtPawn::BeginMooring(int32 Berth)
     Hull->WakeRigidBody();
 
     SkipperView->StepOffAtPier(*this, *Landing);
+    ReturnHintUntil = GetWorld()->GetTimeSeconds() + 10.;
     UpdateExplorerView();
     if (auto* Player = GetController<APlayerController>())
     {
@@ -918,9 +915,11 @@ void ASailingYachtPawn::OrbitView(FVector2D Pixels)
     const bool bAtHelm = View == EYachtView::Helm && !bCinematic;
     float& Yaw = bCinematic ? CinematicYaw : ViewYaw;
     float& Pitch = bCinematic ? CinematicPitch : ViewPitch;
-    const float NewYaw = Yaw + FMath::RadiansToDegrees(Pixels.X * 0.0047);
-    Yaw = bAtHelm ? FMath::Clamp(NewYaw, -83.f, 83.f) : FRotator::NormalizeAxis(NewYaw);
-    Pitch = FMath::Clamp<float>(Pitch - FMath::RadiansToDegrees(Pixels.Y * 0.0038), -62.f, MaxLookPitch);
+    const float NewYaw = Yaw + Pixels.X * (bAtHelm ? USailingExplorer::LookDegreesPerCount : FMath::RadiansToDegrees(.0047));
+    Yaw = bAtHelm ? FMath::Clamp(NewYaw, -125.f, 125.f) : FRotator::NormalizeAxis(NewYaw);
+    const float Scale = bAtHelm ? USailingExplorer::LookDegreesPerCount : FMath::RadiansToDegrees(.0038f);
+    Pitch = FMath::Clamp<float>(Pitch - Pixels.Y * Scale, bAtHelm ? -80.f : -62.f, MaxLookPitch);
+    if (bAtHelm) UpdateView(0.f);
 }
 
 void ASailingYachtPawn::ZoomView(double WheelDelta)
@@ -954,15 +953,29 @@ void ASailingYachtPawn::UpdateView(float DeltaSeconds)
 {
     if (View == EYachtView::Helm && !bCinematic)
     {
-        HelmCamera->SetRelativeRotation(FRotator(ViewPitch,bRearLook ? 180.f : ViewYaw,0));
+        // Keep the eye fixed at the wheel. Stabilise the moving deck frame
+        // before applying the player's look, so mouse input is never filtered.
+        const FQuat Level = FRotator(0.,GetActorRotation().Yaw,0.).Quaternion();
+        const double Balance = .76*(1.-FMath::SmoothStep(65.f,82.f,FMath::Abs(ViewPitch)));
+        const FQuat Stabilise = FQuat::Slerp(FQuat::Identity,GetActorQuat().Inverse()*Level,Balance);
+        HelmCamera->SetRelativeRotation(Stabilise*FRotator(ViewPitch,bRearLook ? 180.f : ViewYaw,0).Quaternion());
         return;
     }
     if (bCinematic) CinematicYaw = FRotator::NormalizeAxis(CinematicYaw + DeltaSeconds * 3.5f);
     const float Distance = bCinematic ? CinematicDistanceCm : ViewDistanceCm;
-    ChaseArm->TargetArmLength = FMath::FInterpTo(ChaseArm->TargetArmLength, Distance, DeltaSeconds, 3.f);
+    const float Blend = 1.f-FMath::Exp(-5.f*DeltaSeconds);
+    ChaseArm->TargetArmLength = FMath::Lerp(ChaseArm->TargetArmLength,Distance,Blend);
     const float Wide = FMath::Clamp((ChaseArm->TargetArmLength - CloseChaseCm) / (WideChaseCm - CloseChaseCm), 0.f, 1.f);
+    const bool Follow = View==EYachtView::Chase && !bCinematic && !bRearLook;
+    const FVector Heading = GetActorForwardVector().GetSafeNormal2D();
+    const float Speed = FVector::DotProduct(GetVelocity(),Heading)*.01;
+    ChaseSpeed = FMath::Lerp(ChaseSpeed,FMath::SmoothStep(2.f,11.f,Speed),Blend);
+    const float Turn = FMath::Clamp(float(Hull->GetPhysicsAngularVelocityInRadians().Z),-.35f,.35f);
+    ChaseTurn = FMath::Lerp(ChaseTurn,Turn,Blend);
+    const float Lead = Follow ? ChaseSpeed*FMath::SmoothStep(700.f,2200.f,Distance) : 0.f;
+    ChaseArm->TargetOffset = (Heading*175.+FVector(-Heading.Y,Heading.X,0.)*(310.*ChaseTurn))*Lead;
     ChaseArm->TargetOffset.Z = FMath::Lerp(150.f, -28.f, Wide);
-    ChaseCamera->SetFieldOfView(FMath::Lerp(61.f, 68.f, Wide));
+    ChaseCamera->SetFieldOfView(FMath::Lerp(61.f, 68.f, Wide)+3.f*Lead);
     const float Pitch = bCinematic ? FMath::Min(CinematicPitch, MaxArmPitch)
                                   : FMath::Min(ViewPitch, MaxArmPitch) - 1.6f * Wide;
     const float Yaw=GetActorRotation().Yaw+(bRearLook ? 180.f : bCinematic ? CinematicYaw : ViewYaw);
@@ -1087,6 +1100,7 @@ void ASailingYachtPawn::AsyncPhysicsTickActor(float DeltaSeconds, float SimTime)
     Controls.bByPier = Coast && Coast->ByPier(FVector2D(State.OriginM));
     if (DockingDrive.Weight > 0.) Controls.AnchorM = FVector2D(State.OriginM);
     Sailing::FLoads Loads = Sailing::CalculateLoads(State, Controls, SimTime, Scale, bCoralPass, &ContactWaves, &PhysicsWakeTrail, &TrafficWaves);
+    WetProps.store(Loads.PropImmersion,std::memory_order_relaxed);
     DockingDrive.Apply(State, Loads);
     if (Coast && PhysicsShoreGuard.Constrain(*Coast,State,Controls,DeltaSeconds,Loads) && DockingDrive.Weight <= 0.)
         bRefloatRequested.store(true);

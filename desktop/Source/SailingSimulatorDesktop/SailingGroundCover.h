@@ -4,6 +4,8 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "SailingGroundCover.generated.h"
 
+namespace Sailing { class FShoreMap; }
+
 // Near-field detail, shared by the scanned islands and procedural cays.
 // Only the weather actor advances the patch window, using the actual camera.
 UCLASS()
@@ -28,5 +30,5 @@ private:
     TOptional<FIntPoint> Centre;
     int32 Profile = 0;
     void Configure(int32 NewProfile);
-    void Plant(FIntPoint Cell);
+    void Plant(FIntPoint Cell, const Sailing::FShoreMap& Coast);
 };

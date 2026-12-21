@@ -11,6 +11,8 @@ struct FFoamPose
     float PortMps, StarboardMps, Thrust;
     bool bWaterJet = false;
     float PortSheet = 0, StarboardSheet = 0;
+    FVector2f PropImmersion = FVector2f(1.f,1.f);
+    float Rudder = 0;
 };
 
 class FFoamField

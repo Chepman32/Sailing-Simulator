@@ -6,7 +6,7 @@ namespace Sailing
 namespace
 {
 struct FStamp { FVector2D Center = FVector2D::ZeroVector; float Radius = 0, Strength = 0; };
-using FTracks = TStaticArray<FStamp,5>;
+using FTracks = TStaticArray<FStamp,6>;
 
 FTracks Tracks(const FFoamPose& P, float Age, float Birth)
 {
@@ -47,15 +47,16 @@ FTracks Tracks(const FFoamPose& P, float Age, float Birth)
         const float SpreadOut=(.54f+1.08f*Sheet)*(1.f-FMath::Exp(-1.65f*Age));
         Out[2+Side]={Hull+P.Bow*(4.45-.48*SpreadOut)+Outboard*(.35+SpreadOut+.27*Eddy),
             .38f+.35f*Sheet+.28f*Age,Sheet*FMath::Exp(-1.05f*Age)*(1-FMath::SmoothStep(2.f,3.f,Age))};
+        // Each screw feeds its own plume. Only the ahead jet passes the
+        // rudder. A detached plume keeps its original heading and deflection.
+        const float Power = FMath::Abs(P.Thrust)*P.PropImmersion[Side];
+        const float Run = FMath::Min(Age*(1.4f+1.8f*Power),14.f);
+        const float Deflection = P.Thrust>0 ? .38f*P.Rudder*FMath::Min(Run,5.f) : 0.f;
+        const float Roll = FMath::Sin(2.35f*Birth+.57f*Age+Side*2.f+.72f*FMath::Sin(.83f*Birth));
+        const float Mix = FMath::Sqrt(Age);
+        Out[4+Side] = {Hull-P.Bow*(3.8+FMath::Sign(P.Thrust)*Run)+Beam*(Deflection+.21f*Mix*Roll),
+            .52f+Mix*(.47f+.12f*Roll)+.12f*Age,Power*FMath::Exp(-.34f*Age)*Tail};
     }
-    const float Power = FMath::Abs(P.Thrust);
-    const FVector2D Prop = P.CenterM-P.Bow*4.35-P.Bow*FMath::Sign(P.Thrust)*FMath::Min(Age*(1.4+1.8*Power),14.);
-    // The jet broadens and rolls up on its way to the surface. Keep the
-    // turbulence tied to the emission time so it follows a turn downstream.
-    const float Roll=FMath::Sin(2.35f*Birth+.57f*Age+.72f*FMath::Sin(.83f*Birth));
-    const float Spread=FMath::Sqrt(Age);
-    Out[4] = {Prop+Drift+Beam*(.21f*Spread*Roll),.56f+Spread*(.39f+.12f*Roll)+.09f*Age,
-        Power*FMath::Exp(-.34f*Age)*Tail};
     return Out;
 }
 
@@ -80,7 +81,7 @@ void Stroke(TArray<FColor>& Pixels, const FStamp& A, const FStamp& B, int32 Trac
         if (Fall<=0) continue;
         const uint8 Value = uint8(FMath::RoundToInt(255*Fall*FMath::Lerp(A.Strength,B.Strength,U)));
         FColor& Cell = Pixels[FFoamField::Texel(X,Y)];
-        uint8& Channel = Track<2 ? Cell.R : (Track<4 ? Cell.G : (Track==4 ? Cell.B : Cell.A));
+        uint8& Channel = Track<2 ? Cell.R : (Track<4 ? Cell.G : (Track<6 ? Cell.B : Cell.A));
         Channel = FMath::Max(Channel,Value);
     }
 }
@@ -104,7 +105,8 @@ bool FFoamField::Record(const FFoamPose& Pose, float Now)
         History[Next] = {{FMath::Lerp(Old.CenterM,Pose.CenterM,U), FMath::Lerp(Old.Bow,Pose.Bow,U).GetSafeNormal(),
             FMath::Lerp(Old.PortMps,Pose.PortMps,U), FMath::Lerp(Old.StarboardMps,Pose.StarboardMps,U),
             FMath::Lerp(Old.Thrust,Pose.Thrust,U), Pose.bWaterJet,
-            FMath::Lerp(Old.PortSheet,Pose.PortSheet,U),FMath::Lerp(Old.StarboardSheet,Pose.StarboardSheet,U)}, NextTime};
+            FMath::Lerp(Old.PortSheet,Pose.PortSheet,U),FMath::Lerp(Old.StarboardSheet,Pose.StarboardSheet,U),
+            FMath::Lerp(Old.PropImmersion,Pose.PropImmersion,U),FMath::Lerp(Old.Rudder,Pose.Rudder,U)}, NextTime};
         Next = (Next+1)%Capacity;
         Count = FMath::Min(Count+1,Capacity);
         NextTime += Interval;
@@ -159,8 +161,8 @@ void FFoamField::Rasterize(TArray<FColor>& Pixels) const
         const FStamp Root{Center+Beam*(.25*Spread), Rad, .90f*Strength};
         const FStamp Shoulder{Center+Beam*(.82*Spread)-Impact.Bow*(.48*Spread), 1.32f*Rad, Strength};
         const FStamp End{Center+Beam*Spread-Impact.Bow*(1.40*Spread), Rad, .48f*Strength};
-        Stroke(Pixels,Root,Shoulder,5,Corner);
-        Stroke(Pixels,Shoulder,End,5,Corner);
+        Stroke(Pixels,Root,Shoulder,6,Corner);
+        Stroke(Pixels,Shoulder,End,6,Corner);
     }
 }
 }

@@ -806,6 +806,7 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
                 // as the disc breaks the surface in pitch or roll.
                 const double ShaftDepth=Depth-(StaticDraftM-.55)*State.Rotation.GetUpVector().Z;
                 const double Share=.5*FMath::SmoothStep(-.14,.25,ShaftDepth);
+                Loads.PropImmersion[Y>0. ? 1 : 0] = float(2.*Share);
                 PropWet+=Share;
                 PropBalance+=Share*Y;
             }
@@ -996,16 +997,26 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
         const double Authority = FMath::Max(Way*HullWet, PropWet*FMath::SmoothStep(0., .08, FMath::Abs(Drive)));
         const double SailAuthority = HullWet * FMath::SmoothStep(.025, .52, Speed);
         const double SlowTurn = bPowered ? 1. : FMath::Lerp(.48, 1., FMath::SmoothStep(0., 1.4, Speed));
-        const double Command = Direction * Steer * SlowTurn * FMath::Lerp(.54, .39, FMath::SmoothStep(2., 9., Speed));
-        const double YawTorque = FMath::Clamp((Command-State.AngularVelocityRad.Z)*320000., -148000., 148000.);
+        // At passage speed a fixed yaw rate demands ever more lateral force.
+        // Bound the turn by available grip. Keep close-quarters control at low speed.
+        const double Running = FMath::SmoothStep(1., 6., Speed);
+        const double TurnLimit = FMath::Min(FMath::Lerp(.44,.30,Running), 2.35/FMath::Max(1.,Speed));
+        // Small inputs trim the course at speed, full lock remains available.
+        const double FineSteer = Steer * (1.-.58*Running*(1.-FMath::Abs(Steer)));
+        const double Command = Direction * FineSteer * SlowTurn * TurnLimit;
+        const double YawRate = State.AngularVelocityRad.Z;
+        const double YawTorque = FMath::Clamp((Command-YawRate)*320000., -148000., 148000.);
         const double SteeringAuthority = bPowered ? Authority*FMath::Max(PropWet,RudderWet)
             : FMath::Max(SailAuthority,Authority)*RudderWet;
         Loads.TorqueNm.Z = FMath::Lerp(Loads.TorqueNm.Z, YawTorque, SteeringAuthority);
         if (Authority > 0.)
         {
             const double ForceAcross = FVector::DotProduct(Loads.ForceN, Beam);
-            const double Grip = MassKg * FMath::Clamp(-1.55*SwaySpeed, -3.2, 3.2);
-            Loads.ForceN += Beam * ((Grip-ForceAcross)*Authority*.92);
+            // The keels load up as the hull actually turns, not on key-down.
+            // Leave some leeway and apply the reaction below the centre of mass.
+            const double Cornering = Running * FMath::Clamp(GroundSurge*YawRate,-2.35,2.35);
+            const double Grip = MassKg * FMath::Clamp(.72*Cornering-1.55*SwaySpeed, -3.2, 3.2);
+            Apply(Beam * ((Grip-ForceAcross)*Authority*.92), Keel);
         }
         if (Drive != 0. && PropWet>0.)
         {
@@ -1015,7 +1026,9 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
             const double Error = SpeedDemand-GroundSurge;
             const double Brake = Error*GroundSurge<0. ? FMath::Min(1.2,FMath::Abs(Surge)/MassKg) : 0.;
             const double Limit = FMath::Abs(Thrust)/MassKg+Brake;
-            const double Accel = FMath::Clamp(Error*.8,-Limit,Limit);
+            // Turning expends power even while the engine governor holds speed.
+            const double TurnDrag = .24*Running*FMath::Min(2.35,FMath::Abs(GroundSurge*YawRate))*FMath::Abs(Steer);
+            const double Accel = FMath::Clamp(Error*.8,-Limit,Limit) - FMath::Sign(GroundSurge)*TurnDrag;
             const double ForceAlong = FVector::DotProduct(Loads.ForceN,Heading);
             Loads.ForceN += Heading*((MassKg*Accel-ForceAlong)*PropWet*FMath::SmoothStep(0.,.06,FMath::Abs(Drive)));
         }

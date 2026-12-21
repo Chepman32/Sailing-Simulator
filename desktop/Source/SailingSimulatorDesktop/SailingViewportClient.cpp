@@ -237,6 +237,9 @@ void USailingViewportClient::RemoveStartupOverlay()
     if (!StartupOverlay) return;
     RemoveViewportWidgetContent(StartupOverlay.ToSharedRef());
     StartupOverlay.Reset();
+#if PLATFORM_MAC
+    Sailing::HideLoadingMark();
+#endif
 }
 
 void USailingViewportClient::DetachViewportClient()

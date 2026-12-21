@@ -9,6 +9,7 @@
 #include "SailingCargo.h"
 #include "SailingMegaIsland.generated.h"
 
+namespace Sailing { class FShoreMap; }
 class ASailingYachtPawn;
 class ASailingJetSki;
 class UAnimSequence;
@@ -38,6 +39,7 @@ public:
     class USailingMeridianAudio* IslandAudio() const { return Audio; }
     void EndPlay(EEndPlayReason::Type Reason) override;
     void Build();
+    void FinishVegetation(const Sailing::FShoreMap& ShoreMap);
     void Advance(ASailingYachtPawn& Yacht, float Seconds);
     void RegisterMotoryachts(ASailingYachtPawn& Yacht);
     FString HelmPrompt(const ASailingYachtPawn& Yacht) const;

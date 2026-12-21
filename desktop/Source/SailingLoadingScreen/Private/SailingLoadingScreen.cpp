@@ -13,7 +13,8 @@
 #include "MoviePlayer.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/SlateRenderer.h"
-#include "Widgets/Images/SImage.h"
+#include "GenericPlatform/GenericWindow.h"
+#include "Misc/FileHelper.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
@@ -23,7 +24,11 @@
 #include "Widgets/SLeafWidget.h"
 
 #if PLATFORM_MAC
-namespace Sailing { bool PrefersReducedLoadingMotion(); }
+namespace Sailing
+{
+    bool PrefersReducedLoadingMotion();
+    void ShowLoadingMark(void* Handle, FVector2D Centre, FVector2D Size, const TArray<uint8>& Png, double Period);
+}
 #endif
 
 namespace
@@ -91,6 +96,68 @@ private:
     FLinearColor Color;
 };
 
+class SSailingLoadingMark : public SLeafWidget
+{
+public:
+    SLATE_BEGIN_ARGS(SSailingLoadingMark) {}
+    SLATE_END_ARGS()
+
+    void Construct(const FArguments&, const FSlateBrush* Image, const FString& Path)
+    {
+        Brush = Image;
+#if PLATFORM_MAC
+        bAnimate = !Sailing::PrefersReducedLoadingMotion();
+        if (bAnimate && !FSlateApplication::Get().IsRenderingOffScreen())
+            FFileHelper::LoadFileToArray(Png, *Path);
+#endif
+        ForceVolatile(bAnimate);
+    }
+
+private:
+    FVector2D ComputeDesiredSize(float) const override { return {128.,128.}; }
+
+    int32 OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FSlateRect&, FSlateWindowElementList& Elements,
+        int32 Layer, const FWidgetStyle&, bool) const override
+    {
+        constexpr double Period = 1.08;
+#if PLATFORM_MAC
+        // MoviePlayer paints a virtual window into the real game window. Use the
+        // latter for all three loading stages and let Core Animation keep time.
+        SWindow* Window = Elements.GetRenderWindow();
+        if (Window && !Png.IsEmpty())
+        {
+            const auto Native = Window->GetNativeWindow();
+            void* Handle = Native ? Native->GetOSWindowHandle() : nullptr;
+            const FVector2D View = Window->GetClientSizeInScreen();
+            if (Handle && View.X > 0 && View.Y > 0)
+            {
+                const FVector2D Centre = FVector2D(Geometry.GetAbsolutePositionAtCoordinates(FVector2f(.5f,.5f))) / View;
+                const FVector2D Size = FVector2D(Geometry.GetAbsoluteSize()) / View;
+                if (Handle != LastHandle || Centre != LastCentre || Size != LastSize)
+                {
+                    Sailing::ShowLoadingMark(Handle, Centre, Size, Png, Period);
+                    LastHandle = Handle;
+                    LastCentre = Centre;
+                    LastSize = Size;
+                }
+                return Layer;
+            }
+        }
+#endif
+        const double Angle = bAnimate ? UE_DOUBLE_TWO_PI * FMath::Fmod(FPlatformTime::Seconds(), Period) / Period : 0.;
+        FSlateDrawElement::MakeRotatedBox(Elements, Layer, Geometry.ToPaintGeometry(), Brush, ESlateDrawEffect::None, float(Angle));
+        return Layer;
+    }
+
+    const FSlateBrush* Brush = nullptr;
+    bool bAnimate = true;
+#if PLATFORM_MAC
+    TArray<uint8> Png;
+    mutable void* LastHandle = nullptr;
+    mutable FVector2D LastCentre = FVector2D::ZeroVector, LastSize = FVector2D::ZeroVector;
+#endif
+};
+
 class SSailingLoadingScreen : public SCompoundWidget
 {
 public:
@@ -103,16 +170,13 @@ public:
         constexpr float CardPadding = 56.f;
         // MoviePlayer and the game viewport overlap during the handoff. Keep one brush alive for both.
         static TWeakPtr<FSlateDynamicImageBrush> SharedMark;
+        const FString Path = FPaths::ProjectContentDir() / TEXT("Slate/Startup/LoadingMark.png");
         Mark = SharedMark.Pin();
         if (!Mark)
         {
-            const FString Path = FPaths::ProjectContentDir() / TEXT("Slate/Startup/LoadingMark.png");
             Mark = MakeShared<FSlateDynamicImageBrush>(FName(*Path), FVector2f(128, 128));
             SharedMark = Mark;
         }
-#if PLATFORM_MAC
-        bAnimateMark = !Sailing::PrefersReducedLoadingMotion();
-#endif
 
         ChildSlot
         [
@@ -135,11 +199,7 @@ public:
                             SNew(SVerticalBox)
                             + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 32)
                             [
-                                SNew(SImage)
-                                .Image(Mark.Get())
-                                .RenderTransform(this, &SSailingLoadingScreen::MarkRotation)
-                                .RenderTransformPivot(FVector2D(0.5, 0.5))
-                                .ForceVolatile(bAnimateMark)
+                                SNew(SSailingLoadingMark, Mark.Get(), Path)
                             ]
                             + SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 16)
                             [
@@ -159,19 +219,10 @@ public:
     }
 
 private:
-    TOptional<FSlateRenderTransform> MarkRotation() const
-    {
-        if (!bAnimateMark) return {};
-        constexpr double SecondsPerTurn = 1.08;
-        const double Angle = UE_DOUBLE_TWO_PI * FMath::Fmod(FPlatformTime::Seconds(), SecondsPerTurn) / SecondsPerTurn;
-        return FSlateRenderTransform(FQuat2D(static_cast<float>(Angle)));
-    }
-
     FSlateColorBrush Background{FLinearColor::FromSRGBColor(FColor(6, 25, 35))};
     FSlateRoundedBoxBrush Card{FLinearColor::FromSRGBColor(FColor(9, 35, 47)), 44.f,
         FLinearColor::FromSRGBColor(FColor(151, 231, 238, 64)), 2.f};
     TSharedPtr<FSlateDynamicImageBrush> Mark;
-    bool bAnimateMark = true;
 };
 
 class FSailingLoadingScreenModule : public IModuleInterface
@@ -191,6 +242,9 @@ class FSailingLoadingScreenModule : public IModuleInterface
 
     void ShutdownModule() override
     {
+#if PLATFORM_MAC
+        Sailing::HideLoadingMark();
+#endif
         if (FirstWindowTick.IsValid() && FSlateApplication::IsInitialized())
             FSlateApplication::Get().OnPreTick().Remove(FirstWindowTick);
     }

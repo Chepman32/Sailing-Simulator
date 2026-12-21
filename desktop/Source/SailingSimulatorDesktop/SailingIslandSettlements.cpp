@@ -5,6 +5,7 @@
 #include "EngineUtils.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
+#include "SailingBodyCollision.h"
 #include "SailingCollection.h"
 #include "SailingMooringComponent.h"
 #include "SailingTrial.h"
@@ -27,7 +28,8 @@ double GroveNoise(FVector2D P)
 
 double GroveCover(double Height,double Inland,double Patch)
 {
-    return FMath::SmoothStep(.62,1.12,Height)*FMath::SmoothStep(4.,13.,Inland+8.*Patch);
+    constexpr double Beach = Sailing::FShoreMap::BeachWidthM;
+    return FMath::SmoothStep(.62,1.12,Height)*FMath::SmoothStep(Beach,Beach+7.,Inland+FMath::Min(0.,8.*Patch));
 }
 
 enum class EHouseDesign : uint8 { Pilot, Modern15, Haus };
@@ -127,6 +129,70 @@ void ASailingMegaIsland::SpaceOriginalPalms()
         }
         if (!Remove.IsEmpty()) Grove->RemoveInstances(Remove);
     }
+}
+
+void ASailingMegaIsland::FinishVegetation(const Sailing::FShoreMap& ShoreMap)
+{
+    // Filter the cooked groves and the generated batches in the same world
+    // space before building their render trees and the player's obstacles.
+    TArray<FTransform> Trunks;
+    const auto IsTree=[](FName Mesh)
+    {
+        return Mesh==TEXT("SM_IslandTree02") || Mesh==TEXT("SM_JacarandaTree") ||
+            Mesh.ToString().StartsWith(TEXT("SM_CoconutPalm"));
+    };
+    const auto AddTrunk=[&](FName Mesh, const FTransform& Pose)
+    {
+        // Tree pivots are at soil level. Keep the canopy and fronds passable.
+        const double Diameter=Mesh==TEXT("SM_JacarandaTree") ? 62. : Mesh==TEXT("SM_IslandTree02") ? 51. : 44.;
+        const double Height=Mesh==TEXT("SM_IslandTree02") ? 205. : 320.;
+        Trunks.Emplace(Pose.GetRotation(),Pose.TransformPosition(FVector(0,0,Height*.5)),
+            Pose.GetScale3D()*FVector(Diameter,Diameter,Height)*.01);
+    };
+    const auto Filter=[&](UInstancedStaticMeshComponent* Plants)
+    {
+        if (!Plants || !Plants->GetStaticMesh()) return;
+        const FName Mesh=Plants->GetStaticMesh()->GetFName();
+        const bool Tree=IsTree(Mesh);
+        if (!Tree && Mesh!=TEXT("SM_DuneGrass") && Mesh!=TEXT("SM_Fern02") && Mesh!=TEXT("SM_Anthurium")) return;
+        TArray<int32> Remove;
+        for (int32 I=Plants->GetInstanceCount()-1; I>=0; --I)
+        {
+            FTransform Root;
+            if (!Plants->GetInstanceTransform(I,Root,true)) continue;
+            if (!ShoreMap.CanPlant(FVector2D(Root.GetLocation())*.01)) Remove.Add(I);
+            else if (Tree) AddTrunk(Mesh,Root);
+        }
+        if (!Remove.IsEmpty()) Plants->RemoveInstances(Remove,true);
+    };
+    for (TActorIterator<ASailingGrove> It(GetWorld()); It; ++It)
+        Filter(It->FindComponentByClass<UInstancedStaticMeshComponent>());
+    for (const auto& Entry : Batches)
+    {
+        Filter(Entry.Value);
+        Entry.Value->BuildTreeIfOutdated(false,true);
+    }
+    for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+    {
+        auto* Component=It->GetStaticMeshComponent();
+        if (!Component || !Component->GetStaticMesh()) continue;
+        const FName Mesh=Component->GetStaticMesh()->GetFName();
+        if (!IsTree(Mesh)) continue;
+        Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        if (ShoreMap.CanPlant(FVector2D(Component->GetComponentLocation())*.01))
+            AddTrunk(Mesh,Component->GetComponentTransform());
+        else Component->SetVisibility(false);
+    }
+    auto* Stems=NewObject<UInstancedStaticMeshComponent>(this);
+    Stems->SetupAttachment(GetRootComponent());
+    Stems->SetMobility(EComponentMobility::Static);
+    Stems->SetStaticMesh(Asset(TEXT("Cylinder")));
+    Stems->SetVisibility(false);
+    Stems->SetCastShadow(false);
+    Stems->ComponentTags.Add(TEXT("TreeTrunks"));
+    Sailing::SetExplorerObstacle(*Stems);
+    Stems->RegisterComponent();
+    Stems->AddInstances(Trunks,false,true,false);
 }
 
 void ASailingMegaIsland::PopulateBeach(const TArray<FVector>& Trail,int32 Count)

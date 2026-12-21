@@ -568,7 +568,7 @@ bool FSailingLocalFlights::RunTest(const FString&)
     TestTrue(TEXT("There are 120 seconds between scheduled light-aircraft passes"),
         Begins.Num()==4 && Begins[1]-Begins[0]==1200 && Begins[2]-Begins[1]==1200 && Begins[3]-Begins[2]==1200);
     TestTrue(TEXT("Every floatplane pass tows the banner"),bTowing);
-    TestTrue(TEXT("The tow stays above 63 metres including the vertical oscillation"),LowestTowM>=63. && LowestTowM<DBL_MAX);
+    TestTrue(TEXT("The tow stays above 98 metres including the vertical oscillation"),LowestTowM>=98. && LowestTowM<DBL_MAX);
     TestTrue(TEXT("Every cycle leaves 95 seconds of clear sky"),Quiet==2850);
     TestTrue(TEXT("The red plane completes a vertical loop"),Inverted>=10);
     TestTrue(TEXT("Aerobatic smoke and aircraft share the pass"),bSmokeOnly);
@@ -816,9 +816,9 @@ bool FSailingFootstepAudioTest::RunTest(const FString&)
     Advance(18);
     const FVector AtPace = Explorer.GetComponentLocation();
     const double AccelerationTravel = FVector::Dist2D(WalkStart, AtPace);
-    TestTrue(TEXT("The first walking stride accelerates from rest"), AccelerationTravel > 178 && AccelerationTravel < 212);
+    TestTrue(TEXT("A short press covers less than a metre from rest"), AccelerationTravel > 70 && AccelerationTravel < 90);
     Advance(42);
-    TestEqual(TEXT("Walking on dry ground is 50 percent faster than 6.525 m/s"), FVector::Dist2D(AtPace, Explorer.GetComponentLocation()), 685.125, 1.);
+    TestEqual(TEXT("Dry ground pace is 3.6 m/s"), FVector::Dist2D(AtPace, Explorer.GetComponentLocation()), 252., 1.);
     TestEqual(TEXT("Footfalls follow the distance walked"), int32(Explorer.LastFootfall().Sequence - Before), 3);
     for (int32 I = 0; I < 7; ++I)
     {
@@ -830,7 +830,7 @@ bool FSailingFootstepAudioTest::RunTest(const FString&)
     Advance(20);
     const FVector Stopped = Explorer.GetComponentLocation();
     const double BrakeTravel = FVector::Dist2D(BrakeStart, Stopped);
-    TestTrue(TEXT("The skipper settles within the last half step"), BrakeTravel > 45 && BrakeTravel < 100);
+    TestTrue(TEXT("The skipper stops within 25 cm without snapping"), BrakeTravel > 12 && BrakeTravel < 25);
     Advance(10);
     TestTrue(TEXT("The skipper comes to a full stop"), FVector::Dist2D(Stopped, Explorer.GetComponentLocation()) < .1);
     TSet<const USoundWave*> GroundClips;
@@ -863,7 +863,7 @@ bool FSailingFootstepAudioTest::RunTest(const FString&)
     const FVector RunStart = Explorer.GetComponentLocation();
     Advance(15);
     TestEqual(TEXT("Sprint reaches 2.4 times dry walking pace"),
-        FVector::Dist2D(RunStart, Explorer.GetComponentLocation()), 587.25, 1.);
+        FVector::Dist2D(RunStart, Explorer.GetComponentLocation()), 216., 1.);
 
     TapKey(*Player, EKeys::T);
     TapKey(*Player, EKeys::T);

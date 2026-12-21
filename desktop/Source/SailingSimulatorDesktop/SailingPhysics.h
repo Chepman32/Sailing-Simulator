@@ -139,6 +139,7 @@ struct FLoads
 {
     FVector ForceN = FVector::ZeroVector;
     FVector TorqueNm = FVector::ZeroVector;
+    FVector2f PropImmersion = FVector2f::ZeroVector; // port, starboard
 };
 
 FSeaSample SampleSea(FVector2D XYm, double TimeS, double DepthM = 0.0, double Scale = 1.0, bool bCoralPass = false);

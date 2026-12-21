@@ -67,7 +67,8 @@ void ASailingWake::Tick(float DeltaSeconds)
         const auto& Helm = Yacht->ReadHelm();
         const auto Contacts = Yacht->BowContacts();
         Reset = Field.Record({FVector2D(Yacht->GetActorLocation())*.01,Bow,Surge(-1),Surge(1),
-            float(Helm.bEngineOn ? Helm.Throttle : 0),false,Contacts[0].Sheet,Contacts[1].Sheet},Now);
+            float(Helm.bEngineOn ? Helm.Throttle : 0),false,Contacts[0].Sheet,Contacts[1].Sheet,
+            Yacht->PropImmersion(),float(Helm.Rudder)},Now);
         for (int32 Side=0; Side<Contacts.Num(); ++Side)
         {
             const auto& Contact = Contacts[Side];

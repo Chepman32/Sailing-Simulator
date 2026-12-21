@@ -2,6 +2,8 @@
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "SailingSeabed.h"
+#include "SailingTrial.h"
+#include "GameFramework/PlayerController.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -98,7 +100,7 @@ void USailingGroundCover::Configure(int32 NewProfile)
     }
 }
 
-void USailingGroundCover::Plant(FIntPoint Cell)
+void USailingGroundCover::Plant(FIntPoint Cell, const Sailing::FShoreMap& Coast)
 {
     FPatch& Patch=Patches.Add(Cell);
     const FVector2D Origin(Cell.X*CellCm,Cell.Y*CellCm);
@@ -171,7 +173,9 @@ void USailingGroundCover::Plant(FIntPoint Cell)
             const FVector Stem=FMath::Lerp(Normal,FVector::UpVector,Upright).GetSafeNormal();
             const FQuat Root=FQuat::FindBetweenNormals(FVector::UpVector,Stem);
             const FQuat Rotation=Root*FQuat(FVector::UpVector,R.FRand()*UE_TWO_PI);
-            Poses[Kind].Emplace(Rotation,At-Normal*SinkCm,Scale);
+            const FVector RootCm=At-Normal*SinkCm;
+            if (Kind!=Pebble && Kind!=Branch && !Coast.CanPlant(FVector2D(RootCm)*.01)) return;
+            Poses[Kind].Emplace(Rotation,RootCm,Scale);
         };
         if (Kind==Grass)
         {
@@ -239,6 +243,10 @@ void USailingGroundCover::Advance(FVector EyeCm, int32 Quality, bool bTarget60)
     const int32 Wanted=Quality<2 || EyeCm.Z<-120. || EyeCm.Z>6500. ? 0 : bTarget60 ? 1 : Quality;
     if (Profile!=Wanted) Configure(Wanted);
     if (!Profile) return;
+    const auto* Player=GetWorld()->GetFirstPlayerController();
+    const auto* Yacht=Player ? Cast<ASailingYachtPawn>(Player->GetPawn()) : nullptr;
+    const auto* Coast=Yacht ? Yacht->ShoreGeometry() : nullptr;
+    if (!Coast) return;
     const FIntPoint Block(FMath::FloorToInt(EyeCm.X/CellCm),FMath::FloorToInt(EyeCm.Y/CellCm));
     if (!Centre || *Centre!=Block)
     {
@@ -270,7 +278,7 @@ void USailingGroundCover::Advance(FVector EyeCm, int32 Quality, bool bTarget60)
     const double Start=FPlatformTime::Seconds();
     for (int32 Count=0; Count<5 && !Pending.IsEmpty(); ++Count)
     {
-        Plant(Pending.Pop(EAllowShrinking::No));
+        Plant(Pending.Pop(EAllowShrinking::No),*Coast);
         if (FPlatformTime::Seconds()-Start>.0015) break;
     }
     // These maps use metre-scale world projections. Mesh UV density alone

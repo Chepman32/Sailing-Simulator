@@ -12,7 +12,7 @@ constexpr double PassInterval = 120., PassDuration=25.;
 constexpr double ClosestApproach = 12.;
 constexpr double LoopBegin=8., LoopDuration=8.8, LoopRadius=43.;
 constexpr double FlightStationM=50.;
-constexpr double BannerLiftM=35.;
+constexpr double BannerLiftM=70.;
 double FlightSpeed(bool Stunt) { return Stunt ? UE_TWO_PI*LoopRadius/LoopDuration : 39.; }
 TArray<int32> StripIndices(int32 Sections)
 {

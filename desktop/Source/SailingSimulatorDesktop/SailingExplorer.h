@@ -21,8 +21,9 @@ class USailingExplorer : public UCameraComponent
     GENERATED_BODY()
 
 public:
+    static constexpr float LookDegreesPerCount = .13f;
     USailingExplorer();
-    void Leave(ASailingYachtPawn& Yacht);
+    void Leave(ASailingYachtPawn& Yacht, const UCameraComponent& HelmCamera);
     void Return();
     void Advance(ASailingYachtPawn& Yacht, float Dt);
     void SetMovement(FVector2D Axes, bool bFast, bool bRise, bool bSink);
@@ -168,7 +169,11 @@ private:
     void DrawTraversal();
     FVector FloorNormal = FVector::UpVector;
     float Yaw = 0, Pitch = 0, LeapTime = 0, Depth = 0, Air = 1;
+    FVector LeapEyeLocal = FVector::ZeroVector;
+    FRotator LeapLook = FRotator::ZeroRotator;
+    bool bLeapFreeLook = false;
     bool bSprint = false, bUp = false, bDown = false, bGrounded = false;
+    float JumpBuffer = 0.f, EdgeGrace = 0.f;
     bool bDivePressedLast = false;
     bool bLeapContactReported = false;
     bool bCrouched = false, bFloating = true, bSurfaceSwim = false, bPrepared = false;
@@ -176,7 +181,7 @@ private:
     FVector GangwayDeck = FVector::ZeroVector, GangwayPier = FVector::ZeroVector;
     float GangwaySeconds=0.f;
     bool bGangwayAshore=false;
-    double StepTravelCm = 0.;
+    double StepFraction = 0.;
     double EyeHeightCm = 0., StepOffsetCm = 0., LandingOffsetCm = 0., WalkSway = 0.;
     FFootfall Footfall;
     FWaterEntry WaterEntry;

@@ -6,12 +6,12 @@ Launch **Sailing Simulator Pro** from Applications on Apple Silicon, or open `Sa
 | --- | --- |
 | A / D or ← / → | Steer to port / starboard. Release to return the helm amidships. |
 | C | Center the rudder. |
-| W / S or ↑ / ↓ | Raise / lower throttle through neutral into reverse. W or ↑ also starts a stopped engine. |
+| W / S or ↑ / ↓ | Raise / lower throttle through neutral into reverse. With the engine off, start in the requested direction. |
 | Space or the engine switch | Start / stop the engine. The lever keeps its setting. A neutral start gives 12% ahead. |
 | Drag the throttle lever | Set power from full ahead to full astern while the engine is running. |
 | Z / X, Y | Ease / trim the sheet, resume automatic trim with Y. |
 | V or the view button | Cycle through chase, helm, orbit, and drone. |
-| Left-drag the scene, scroll | Look around. Scroll to zoom in exterior views. |
+| Mouse, middle button, scroll | Look around. Hold the middle button to check astern at the wheel. Scroll to zoom in exterior views. |
 | R or double-click the scene | Recenter the current view. |
 | P | Enter / leave a slow cinematic orbit. Drag or scroll to frame the shot. Click, Esc, or Tab to return to sailing. |
 | World button or comma | Open world controls. Click a setting, or use Tab and Space. Escape or comma closes the panel. |
@@ -19,7 +19,7 @@ Launch **Sailing Simulator Pro** from Applications on Apple Silicon, or open `Sa
 | Esc | Pause, go back one settings page, or resume from the voyage overview. |
 | T | Leave or return to the helm. When secured to a pier, T returns you to the helm and casts off. |
 | E at a berth | Start docking and step ashore. Once secured, E at the helm, T, starting the engine, or moving the throttle releases the lines. W / ↑ selects ahead and S / ↓ selects astern. Use the on-screen deck button to walk aboard while staying tied up. |
-| WASD / arrows, mouse, Shift | Walk or swim and look around. Hold Shift for 2.4× forward speed on level ground or 3.5× swimming speed. The mouse is captured while exploring and released for panels. |
+| WASD / arrows, mouse, Shift | Walk or swim and look around. Hold Shift to run (3.6 to 8.64 m/s ashore, 2.8 to 4.9 m/s on deck) or swim at 3.5× speed. Mouse sensitivity is shared between walking, swimming and the helm. Moving the mouse during a jump overboard takes over the view. |
 | Space, C / Ctrl | Jump or swim up. Tap C or Ctrl to dive from the surface or from deeper wading water. Hold it to swim deeper. You can also dive by looking down and swimming forward. Ashore, tap C or Ctrl to crouch. |
 | E, F away from the helm | Climb aboard at a stern step, retake the wheel, or pick up a nearby crab or find. F switches the dive torch on or off. |
 | E beside a jet ski | Mount from the shore or water surface. While riding, hold W for gas, S to brake or reverse, A / D to steer, and press E to dismount at low speed. |
@@ -78,7 +78,7 @@ Use `-SailingWaterView=pier-waterline` to look along the gap between the catamar
 
 For a pier regression check in Coral Pass, run `Sailing.Meridian.PierImpact`, `Sailing.Meridian.DeckJump`, `Sailing.Meridian.SwimPassages`, `Sailing.Meridian.AutoMooring` and `Sailing.JetSki.Motoryacht` with `-SailingMeridianVolatile`. Jump sideways from the stern onto the timber, walk down the pier, then dive between the piles. The lungs and air bar appear when the swimmer's eyes are submerged. Use the `entry` replay with the HUD visible to check the icon.
 
-Check the propeller wash between the twin hull wakes during the `turn` replay, the starboard stem in `bow-spray` and the draining foam at `strand`. For ground cover, approach the slope in `meadow` at a sprint. Grass fades out by 28 m in Ultra Target 60, 34 m in High and Auto, and 40 m in Ultra Target 30 and Native.
+Check the wash behind each propeller during the `turn` replay, the starboard stem in `bow-spray` and the draining foam at `strand`. For ground cover, approach the slope in `meadow` at a sprint. Grass fades out by 28 m in Ultra Target 60, 34 m in High and Auto, and 40 m in Ultra Target 30 and Native.
 
 To regenerate the foam and spray textures, run `desktop/Tools/breaker_foam.py` with Blender's Python. Run `rebuild_coast_finishes.py` in Unreal with `SAILING_FOAM_ONLY=1` and `SAILING_REIMPORT_TEXTURES=T_BreakerFoam,T_BreakerSpray`. Use `SAILING_CRABS_ONLY=1` separately for the two crab materials. Their instance data carries the current and previous stride phase and weight for temporal reconstruction.
 

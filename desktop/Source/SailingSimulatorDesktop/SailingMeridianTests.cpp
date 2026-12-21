@@ -267,6 +267,91 @@ bool FMeridianPierImpact::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianPierApproach,"Sailing.Meridian.PierApproach",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FMeridianPierApproach::RunTest(const FString&)
+{
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Boat=World ? Cast<ASailingYachtPawn>(UGameplayStatics::GetPlayerPawn(World,0)) : nullptr;
+    if (!Boat || !Boat->Meridian() || Boat->Explorer().Away()) return false;
+    auto* Hull=CastChecked<UPrimitiveComponent>(Boat->GetRootComponent());
+    const FTransform Original=Boat->GetActorTransform();
+    const FVector Speed=Boat->GetVelocity(), Spin=Hull->GetPhysicsAngularVelocityInRadians();
+    Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
+    Hull->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
+    int32 Count=0;
+    for (int32 I=0; I<Cays().Num(); ++I)
+    {
+        if (!Cays()[I].HasPier()) continue;
+        for (double Side : {-1.,1.})
+        {
+            const FVector2D BowIn=BerthCenter(I)+FVector2D(5.*Side,-2.42);
+            Boat->SetActorLocationAndRotation(FVector(BowIn,.05)*100.,FRotator(0.,90.+33.*Side,0.),
+                false,nullptr,ETeleportType::TeleportPhysics);
+            TestTrue(FString::Printf(TEXT("Bow-in approach at %s, side %.0f offers E"),Cays()[I].Name,Side),
+                Boat->Meridian()->HelmPrompt(*Boat).StartsWith(TEXT("E ")));
+            ++Count;
+        }
+    }
+    AddInfo(FString::Printf(TEXT("Checked %d angled approaches"),Count));
+    Boat->SetActorTransform(Original,false,nullptr,ETeleportType::TeleportPhysics);
+    Hull->SetPhysicsLinearVelocity(Speed);
+    Hull->SetPhysicsAngularVelocityInRadians(Spin);
+    return Count>0;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianPierDeparture,"Sailing.Meridian.PierDeparture",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FMeridianPierDeparture::RunTest(const FString&)
+{
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Boat=World ? Cast<ASailingYachtPawn>(UGameplayStatics::GetPlayerPawn(World,0)) : nullptr;
+    if (!Boat || !Boat->Meridian() || Boat->Explorer().Away() || Boat->ReadHelm().Mooring.Active()) return false;
+    auto* Hull=CastChecked<UPrimitiveComponent>(Boat->GetRootComponent());
+    const FTransform Original=Boat->GetActorTransform();
+    const FVector Speed=Boat->GetVelocity(), Spin=Hull->GetPhysicsAngularVelocityInRadians();
+    const auto Helm=Boat->ReadHelm();
+    const FVector Edge=At(FirstStop(EMeridianService::Port).Pier()-FVector2D(0.,PierHalfWidth),0.);
+    const FVector Start=Edge-FVector(0.,Sailing::HullHalfBeamM*100.+2.,0.);
+    const auto Depart=[=](double Gear)
+    {
+        Boat->SetActorLocationAndRotation(Start,FRotator::ZeroRotator,false,nullptr,ETeleportType::TeleportPhysics);
+        Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
+        Hull->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
+        Boat->SetRudder(0.);
+        Boat->SetEngineRunning(true);
+        Boat->SetThrottle(Gear);
+        Hull->WakeRigidBody();
+    };
+    Depart(1.);
+    ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=,this,Gear=1.,End=World->GetTimeSeconds()+2.]() mutable
+    {
+        if (World->GetTimeSeconds()<End) return false;
+        const double Travel=Gear*(Boat->GetActorLocation().X-Start.X);
+        const double Gap=Edge.Y-Boat->GetActorLocation().Y-Sailing::HullHalfBeamM*100.;
+        const double Surge=Gear*Boat->GetVelocity().X;
+        AddInfo(FString::Printf(TEXT("Gear %.0f after 2s: %.1f cm, %.1f cm/s, clearance %.1f cm"),Gear,Travel,Surge,Gap));
+        TestTrue(TEXT("Both gears accelerate alongside and clear the fenders"),Travel>50. && Surge>55. && Gap>15.);
+        if (Gear>0.)
+        {
+            Gear=-1.;
+            Depart(Gear);
+            End=World->GetTimeSeconds()+2.;
+            return false;
+        }
+        Boat->SetEngineRunning(Helm.bEngineOn);
+        Boat->SetThrottle(Helm.Throttle);
+        Boat->SetRudder(Helm.Rudder);
+        Boat->SetActorTransform(Original,false,nullptr,ETeleportType::TeleportPhysics);
+        Hull->SetPhysicsLinearVelocity(Speed);
+        Hull->SetPhysicsAngularVelocityInRadians(Spin);
+        return true;
+    }));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianPierArrival,"Sailing.Meridian.PierArrival",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
@@ -517,6 +602,14 @@ bool FMeridianShoreMantle::RunTest(const FString&)
     }
     TestTrue(TEXT("An ordinary Space jump reaches its usual apex and lands normally on flat ground"),
         Apex>80. && Apex<95. && Explorer.Mode()==ESkipperMode::Shore && Explorer.ShoreFooting().Equals(Flat,2.));
+    Jump();
+    for (int32 I=0; I<48; ++I) Step();
+    const double Descending=Explorer.ShoreFooting().Z;
+    Jump();
+    Step();
+    TestTrue(TEXT("An early landing input does not jump in mid-air"),Explorer.ShoreFooting().Z<Descending);
+    for (int32 I=0; I<12; ++I) Step();
+    TestTrue(TEXT("A jump pressed just before landing fires on ground contact"),Explorer.ShoreFooting().Z>Flat.Z+30.);
 
     auto* StepTop=MakeBox({90.,-252.,17.},{90.,65.,17.});
     auto* StepRoof=MakeBox({94.,-252.,196.},{120.,65.,10.});
@@ -591,7 +684,7 @@ bool FMeridianShoreMantle::RunTest(const FString&)
         FMath::IsNearlyEqual(Explorer.ShoreFooting().Z,PlinthZ*100.,3.) && Explorer.ShoreFooting().X<EdgeX-55.))
         return false;
     const FVector OnPlinth=Explorer.ShoreFooting();
-    WalkFor(19);
+    WalkFor(30); // Half a second at the on-foot pace, including acceleration.
     TestTrue(TEXT("W continues along the top without a second grab"),Explorer.Mode()==ESkipperMode::Shore &&
         Explorer.ShoreFooting().X<OnPlinth.X-115. && FMath::IsNearlyEqual(Explorer.ShoreFooting().Z,OnPlinth.Z,3.));
     return true;
@@ -1056,10 +1149,15 @@ bool FMeridianAutoMooringTest::RunTest(const FString&)
 
     const auto Stage = [=]() { Place(Berth + FVector2D(-8.,-13.), 62., 300.); };
     Stage();
+    const FString Offered=Yacht->Meridian()->HelmPrompt(*Yacht);
+    TestTrue(TEXT("A clear approach offers the E action"),Offered.StartsWith(TEXT("E ")));
     Obstruction->SetActorLocation(FVector(Berth, .25)*100.);
     Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+    TestFalse(TEXT("An obstruction immediately removes the E prompt"),
+        Yacht->Meridian()->HelmPrompt(*Yacht).StartsWith(TEXT("E ")));
     if (!Refused(TEXT("An occupied berth cannot disembark or acquire a yacht"))) return false;
     Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    TestEqual(TEXT("Clearing the berth restores the prompt without a timer"),Yacht->Meridian()->HelmPrompt(*Yacht),Offered);
 
     const FVector2D Head = Cays()[0].Pier();
     Box->SetBoxExtent(FVector(690.,40.,90.));
@@ -1075,6 +1173,9 @@ bool FMeridianAutoMooringTest::RunTest(const FString&)
     Tap(EKeys::E);
     const auto& Explorer = Yacht->Explorer();
     const FVector Landing = Explorer.ShoreFooting();
+    const double Disembarked = World->GetTimeSeconds();
+    TestTrue(TEXT("Return hint lasts through the first ten seconds"),Yacht->ShowReturnHint(Disembarked+9.99));
+    TestFalse(TEXT("Return hint expires ten seconds after stepping ashore"),Yacht->ShowReturnHint(Disembarked+10.));
     if (!TestTrue(TEXT("E accepts the pier at 62 degrees and 5.8 knots, moving only the player"),
         Explorer.Mode()==ESkipperMode::Shore && Explorer.IsActive() && Yacht->MooringInProgress() &&
         !Yacht->ReadHelm().Mooring.Active() && Yacht->GetActorTransform().Equals(Start) &&
@@ -1256,6 +1357,17 @@ bool FMeridianLookUpTest::RunTest(const FString&)
     for (EYachtView Mode : {EYachtView::Helm,EYachtView::Chase,EYachtView::Orbit,EYachtView::Drone})
     {
         Yacht->SelectView(Mode);
+        if (Mode==EYachtView::Helm)
+        {
+            FMinimalViewInfo Initial,Turned;
+            Yacht->Tick(.016f);
+            Yacht->CalcCamera(0.f,Initial);
+            Yacht->OrbitView({800.,0.});
+            Yacht->CalcCamera(0.f,Turned);
+            TestEqual(TEXT("The skipper can immediately look past the beam at walking sensitivity"),
+                FMath::FindDeltaAngleDegrees(Initial.Rotation.Yaw,Turned.Rotation.Yaw),104.,1.);
+            Yacht->RecenterView();
+        }
         Yacht->OrbitView({0.,-1400.});
         Yacht->Tick(0.f);
         Arm->TickComponent(0.f,LEVELTICK_All,&Arm->PrimaryComponentTick);

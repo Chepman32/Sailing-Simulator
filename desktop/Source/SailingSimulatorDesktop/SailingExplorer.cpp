@@ -28,15 +28,13 @@ constexpr double WalkableFloorZ = .68;
 constexpr double WadingDepthCm = 105;
 constexpr double DeepBed = -4100;
 constexpr float GravityCmS2 = 981.f;
-constexpr double FloatingEyeCm = 20;
-constexpr double SurfaceClearanceCm = 10;
+constexpr double FloatingEyeCm = 24;
+constexpr double SurfaceClearanceCm = 20;
 constexpr double CameraFootprintM = .20;
 constexpr double EntryDepthCm = 200;
 constexpr double EntryContactCm = 22;
 constexpr double MovementSpeedScale = 1.5;
-constexpr double WalkRunMultiplier = 2.25;
-constexpr double WalkRunSpeedScale = MovementSpeedScale * WalkRunMultiplier;
-constexpr double WalkSpeedCmS = 290. * WalkRunSpeedScale;
+constexpr double WalkSpeedCmS = 360.;
 constexpr double SprintSpeedCmS = WalkSpeedCmS * 2.4;
 constexpr double VerticalSwimSpeedCmS = 135 * MovementSpeedScale;
 constexpr double WadeStepDepthCm = 5;
@@ -161,6 +159,8 @@ void USailingExplorer::PrepareFooting()
 {
     if (bPrepared) return;
     bPrepared = true;
+    const auto* Yacht=Cast<ASailingYachtPawn>(GetOwner());
+    const bool bHasTrunks=Yacht && Yacht->Meridian();
     // Older maps ship some scenery as render-only. Query the authored triangles
     // without adding rigid bodies or changing how nonphysical foliage is picked.
     for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
@@ -169,8 +169,9 @@ void USailingExplorer::PrepareFooting()
         if (!Mesh || !Mesh->GetStaticMesh() || Mesh->GetCollisionEnabled() != ECollisionEnabled::NoCollision) continue;
         const FName Name = Mesh->GetStaticMesh()->GetFName();
         const FString Label=Name.ToString();
-        if (Label.StartsWith(TEXT("SM_CoconutPalm")) || Name==TEXT("SM_IslandTree02") ||
-            Name==TEXT("SM_JacarandaTree") || Name==TEXT("SM_OceanBuoy") || Name==TEXT("SM_GreenBuoy"))
+        const bool bLegacyTree=!bHasTrunks &&
+            (Label.StartsWith(TEXT("SM_CoconutPalm")) || Name==TEXT("SM_IslandTree02") || Name==TEXT("SM_JacarandaTree"));
+        if (bLegacyTree || Name==TEXT("SM_OceanBuoy") || Name==TEXT("SM_GreenBuoy"))
         {
             Sailing::SetExplorerObstacle(*Mesh);
             continue;
@@ -196,7 +197,7 @@ void USailingExplorer::PrepareFooting()
     Torch->RegisterComponent();
 }
 
-void USailingExplorer::Leave(ASailingYachtPawn& Yacht)
+void USailingExplorer::Leave(ASailingYachtPawn& Yacht, const UCameraComponent& HelmCamera)
 {
     PrepareFooting();
     State = ESkipperMode::Leap;
@@ -205,8 +206,14 @@ void USailingExplorer::Leave(ASailingYachtPawn& Yacht)
     LeapTime = 0;
     bLeapContactReported = false;
     PendingImpact = EntryGlide = 0;
-    Yaw = Yacht.GetActorRotation().Yaw;
-    Pitch = -3;
+    const bool bFromWheel=HelmCamera.IsActive();
+    LeapEyeLocal=bFromWheel ? HelmCamera.GetRelativeLocation() : FVector(-416,145,294);
+    LeapLook=bFromWheel ? HelmCamera.GetComponentRotation() : FRotator(-3,Yacht.GetActorRotation().Yaw,0);
+    // Choose the short turn once. Re-evaluating it near 180 degrees while
+    // the hull yaws can flip the camera to the other side halfway through.
+    LeapLook.Yaw=FMath::FindDeltaAngleDegrees(Yacht.GetActorRotation().Yaw+113.,LeapLook.Yaw);
+    bLeapFreeLook=false;
+    SetFieldOfView(bFromWheel ? HelmCamera.FieldOfView : 83.f);
     Depth = 0;
     bCrouched = false;
     Air = 1;
@@ -232,10 +239,11 @@ void USailingExplorer::Return()
 
 void USailingExplorer::ClearInput()
 {
+    JumpBuffer = EdgeGrace = 0.f;
     PackTraversal();
     ShoreJumpStartZ.Reset();
     SetMovement(FVector2D::ZeroVector, false, false, false);
-    StepTravelCm = 0;
+    StepFraction = 0;
     DuckDiveTime = 0;
     bDivePressedLast = false;
 }
@@ -252,16 +260,17 @@ void USailingExplorer::SetMovement(FVector2D Axes, bool bFast, bool bRise, bool 
 void USailingExplorer::Look(float YawDelta, float PitchDelta)
 {
     if (Incapacitated()) return;
-    if (State==ESkipperMode::Leap || State==ESkipperMode::PierLadder || State==ESkipperMode::PierMantle) return;
+    if (State==ESkipperMode::PierLadder || State==ESkipperMode::PierMantle) return;
+    if (State==ESkipperMode::Leap && (YawDelta!=0.f || PitchDelta!=0.f)) bLeapFreeLook=true;
     if (Ride.IsValid() || State==ESkipperMode::SurveyCraft || State==ESkipperMode::RoadCar)
     {
-        Yaw = FMath::Clamp(Yaw + YawDelta * .13f, -122.f, 122.f);
-        Pitch = FMath::Clamp(Pitch + PitchDelta * .13f, -66.f, 44.f);
+        Yaw = FMath::Clamp(Yaw + YawDelta * LookDegreesPerCount, -122.f, 122.f);
+        Pitch = FMath::Clamp(Pitch + PitchDelta * LookDegreesPerCount, -66.f, 44.f);
         // Advance updates the camera after the interpolated hull pose.
         return;
     }
-    Yaw = FRotator::NormalizeAxis(Yaw + YawDelta * .13f);
-    Pitch = FMath::Clamp(Pitch + PitchDelta * .13f, -84.f, 84.f);
+    Yaw = FRotator::NormalizeAxis(Yaw + YawDelta * LookDegreesPerCount);
+    Pitch = FMath::Clamp(Pitch + PitchDelta * LookDegreesPerCount, -84.f, 84.f);
     SetWorldRotation(FRotator(Pitch, Yaw, 0));
 }
 
@@ -297,9 +306,10 @@ void USailingExplorer::StepLeap(const ASailingYachtPawn& Yacht, float Dt)
     const float Turn = FMath::SmoothStep(.15f, 1.45f, LeapTime);
     const float Flight = FMath::Max(0.f, LeapTime - 1.72f);
     const float Crouch = FMath::SmoothStep(1.05f, 1.53f, LeapTime) * (1 - FMath::SmoothStep(1.53f, 1.75f, LeapTime));
+    const FVector Step = FMath::Lerp(LeapEyeLocal,FVector(-445,220,294),Turn);
     const FVector Eye = Yacht.GetActorTransform().TransformPosition(
-        FVector(-416 - 29 * Turn - 100 * Flight, 145 + 75 * Turn + 240 * Flight,
-                294 - 39 * Crouch + 310 * Flight - .5f * GravityCmS2 * FMath::Square(Flight)));
+        Step + FVector(-100*Flight,240*Flight,-39*Crouch+310*Flight-.5f*GravityCmS2*FMath::Square(Flight)));
+    SetFieldOfView(FMath::Lerp(FieldOfView,83.f,1.f-FMath::Exp(-5.f*Dt)));
     if (Dt>0.f)
     {
         const FVector From=GetComponentLocation();
@@ -316,9 +326,12 @@ void USailingExplorer::StepLeap(const ASailingYachtPawn& Yacht, float Dt)
             return;
         }
     }
-    Yaw = Yacht.GetActorRotation().Yaw + 113 * Turn;
-    Pitch = -3 - 19 * Turn;
-    SetWorldLocationAndRotation(Eye, FRotator(Pitch, Yaw, 0));
+    if (!bLeapFreeLook)
+    {
+        Yaw = FRotator::NormalizeAxis(Yacht.GetActorRotation().Yaw+113.+(1.-Turn)*LeapLook.Yaw);
+        Pitch = FMath::Lerp(LeapLook.Pitch,-22.,Turn);
+    }
+    SetWorldLocationAndRotation(Eye, FRotator(Pitch,Yaw,LeapLook.Roll*(1.-Turn)));
     if (Flight <= .32f) return;
     const double Water = WaterAt(Yacht,Eye);
     const FVector Travel = Yacht.GetActorTransform().TransformVectorNoScale({-100,240,0});
@@ -364,7 +377,8 @@ void USailingExplorer::EnterWater(const ASailingYachtPawn& Yacht, FVector Eye, F
     bFloating = true;
     bSurfaceSwim = false;
     bGrounded = bCrouched = false;
-    StepTravelCm = 0;
+    StepFraction = 0;
+    JumpBuffer = EdgeGrace = 0.f;
     SetWorldLocation(Eye);
     EntryGlide = DuckDiveTime = WaterHopTime = 0;
     BreathTime = 0;
@@ -399,7 +413,14 @@ void USailingExplorer::StepSwim(const ASailingYachtPawn& Yacht, float Dt)
     FVector Target = MoveDirection() * Speed;
     if (bDiving) Target.Z = -VerticalSwimSpeedCmS * Boost;
     else if (bRising && !bFloating) Target.Z = VerticalSwimSpeedCmS * Boost;
-    else if (!bFloating) Target.Z = FMath::Sin(FMath::DegreesToRadians(Pitch)) * Movement.X * Speed;
+    else if (!bFloating)
+    {
+        // Looking down redirects the forward stroke. Keep strafe level and
+        // allow an explicit rise/dive to override the view.
+        const FRotator LookDirection(Pitch,Yaw,0.);
+        Target = (LookDirection.Vector()*Movement.X + FRotator(0,Yaw,0).RotateVector(
+            FVector::RightVector)*Movement.Y)*Speed;
+    }
     EntryGlide = bRising ? 0.f : FMath::Max(0.f, EntryGlide - Dt);
     if (EntryGlide > 0 && DepthCm >= EntryDepthCm)
     {
@@ -407,14 +428,14 @@ void USailingExplorer::StepSwim(const ASailingYachtPawn& Yacht, float Dt)
         Velocity.Z = FMath::Max(Velocity.Z, -35.);
     }
     const double VerticalSpeed = Velocity.Z;
-    const double Response = EntryGlide > 0 ? 1.35 : (bSprint ? 11. : 4.);
+    const double Response = EntryGlide > 0 ? 1.35 : (Target.IsNearlyZero() ? 8. : bSprint ? 11. : 5.5);
     Velocity = FMath::Lerp(Velocity, Target, 1. - FMath::Exp(-Response * Dt));
     if (PendingImpact > 0)
         Velocity.Z = VerticalSpeed - GravityCmS2 * Dt;
     else if (bDiving || (bRising && !bFloating))
         Velocity.Z = FMath::Lerp(VerticalSpeed, Target.Z, 1. - FMath::Exp(-7.5 * Dt));
     else if (bFloating && EntryGlide <= 0)
-        Velocity.Z += ((Water + FloatingEyeCm - Old.Z) * 16 - Velocity.Z * 4) * Dt;
+        Velocity.Z = VerticalSpeed + ((Water + FloatingEyeCm - Old.Z) * 25 - VerticalSpeed * 10) * Dt;
     FCollisionQueryParams SwimQuery(SCENE_QUERY_STAT(SailingSwimHull),true);
     // The swimmer contacts the detailed hull triangles, including the tunnel roof.
     SwimQuery.AddIgnoredComponent(Cast<UPrimitiveComponent>(Yacht.GetRootComponent()));
@@ -474,6 +495,7 @@ void USailingExplorer::StepSwim(const ASailingYachtPawn& Yacht, float Dt)
 
 void USailingExplorer::StandAt(FVector Footing, FVector WalkingVelocity)
 {
+    JumpBuffer = EdgeGrace = 0.f;
     bTrafficFall = false;
     GroundSupport.Reset();
     Feet = Footing;
@@ -483,7 +505,7 @@ void USailingExplorer::StandAt(FVector Footing, FVector WalkingVelocity)
     bCrouched = false;
     bStandWhenClear=false;
     EyeHeightCm = EyeHeight;
-    StepTravelCm = StepOffsetCm = LandingOffsetCm = WalkSway = 0.;
+    StepFraction = StepOffsetCm = LandingOffsetCm = WalkSway = 0.;
 }
 
 bool USailingExplorer::HasHeadroom(FVector Footing,double StanceEyeHeight) const
@@ -497,6 +519,9 @@ bool USailingExplorer::HasHeadroom(FVector Footing,double StanceEyeHeight) const
 
 void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
 {
+    if (JumpBuffer>0.f && bGrounded) Jump();
+    JumpBuffer=FMath::Max(0.f,JumpBuffer-Dt);
+    EdgeGrace=FMath::Max(0.f,EdgeGrace-Dt);
     const bool bDeck = State == ESkipperMode::Deck;
     const bool bWasGrounded=bGrounded;
     if (!bDeck && bCrouched && bStandWhenClear && HasHeadroom(Feet,EyeHeight))
@@ -518,7 +543,8 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
     if (bDeck) Direction = FRotator(0, -Yacht.GetActorRotation().Yaw, 0).RotateVector(Direction);
     const double Uphill = bGrounded ? FMath::Clamp(-FVector::DotProduct(Direction, FloorNormal), 0., .75) : 0.;
     const double Run = bSprint && !bCrouched ? FMath::Clamp(Movement.X,0.,1.) : 0.;
-    const double Pace = bCrouched ? 135. * MovementSpeedScale : FMath::Lerp(WalkSpeedCmS,SprintSpeedCmS,Run);
+    const double Walk = bDeck ? 280. : WalkSpeedCmS;
+    const double Pace = bCrouched ? 148. : FMath::Lerp(Walk,bDeck ? 490. : SprintSpeedCmS,Run);
     const double Speed = Pace * (1-.55*Wade) * (1-.54*Uphill);
     FVector Target = Direction*Speed;
     // A planted foot holds in ankle-deep wash. Deeper water pushes against
@@ -532,8 +558,10 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
     }
     FVector Horizontal(Velocity.X, Velocity.Y, 0);
     const bool bInput = !Direction.IsNearlyZero();
-    const double ResponseScale=FMath::Max(1.+Run,Horizontal.Size2D()/WalkSpeedCmS);
-    const double Acceleration = bGrounded ? (bInput ? 1980. : 2650.) * (bCrouched ? 1. : WalkRunMultiplier*ResponseScale) * (1-.32*Wade) : 385.;
+    // Brake firmly on release or reversal. A quick tap should place one foot
+    // on the gangway without sending the player across the deck.
+    const bool bBrake = !bInput || FVector::DotProduct(Horizontal,Target)<0.;
+    const double Acceleration = bGrounded ? (bBrake ? 3200. : 2000.+600.*Run)*(1.-.32*Wade) : 385.;
     if (bGrounded || bInput)
         Horizontal = FMath::VInterpConstantTo(Horizontal, Target, Dt, Acceleration);
     if (!bDeck && Traversal!=ETraversal::Packed) StepTraversal(Yacht,Dt,Horizontal);
@@ -568,6 +596,7 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
             StandAt(Pose.TransformPosition(Next),
                 Pose.TransformVectorNoScale(Horizontal+FVector(0,0,Velocity.Z))+Yacht.GetVelocity());
             bGrounded=false;
+            if (bWasGrounded) EdgeGrace=.09f;
             SetWorldLocation(Feet+FVector(0,0,EyeHeight));
             return;
         }
@@ -632,21 +661,25 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
         Velocity+=Fall-FVector(0,0,VerticalSpeed);
     }
     const bool bLanded=bGrounded && !bWasGrounded && VerticalSpeed< -160.;
+    // Allow a late take-off at a level lip, never a rebound off a descending ramp.
+    if (bWasGrounded && !bGrounded && FVector::DotProduct(Direction,FloorNormal)<.05) EdgeGrace=.09f;
+    if (bGrounded) EdgeGrace=0.f;
     if (bGrounded && Traversal==ETraversal::Gliding) PackTraversal();
     if (bLanded && !bDeck && Yacht.Meridian()) Yacht.Meridian()->IslandAudio()->Event(TEXT("Move_Land"),Next,.36f);
-    const bool bRunning = Run>.5;
-    const double Stride = bCrouched ? 117. : (bDeck ? 150. : 225.)*(bRunning ? 2.2 : 1.);
     const double TravelCm = FVector::Dist2D(Feet, Next);
+    const double Running = FMath::SmoothStep(Walk,bDeck ? 490. : SprintSpeedCmS,TravelCm/Dt);
+    const bool bRunning = Running>.4;
+    const double Stride = bCrouched ? 76. : FMath::Lerp(bDeck ? 90. : 105.,bDeck ? 132. : 196.,Running);
     if (bGrounded)
     {
         GroundSupport=bDeck ? nullptr : GroundContact.GetComponent();
         if (bLanded)
             Injure(FMath::SmoothStep(715.,1650.,-Velocity.Z)*1.15f);
         if (OnLava(GroundContact)) Injure(.55f*Dt);
-        StepTravelCm += TravelCm;
-        if (bLanded || StepTravelCm >= Stride)
+        StepFraction += TravelCm/Stride;
+        if (bLanded || StepFraction >= 1.)
         {
-            StepTravelCm = bLanded ? 0. : StepTravelCm - Stride;
+            StepFraction = bLanded ? 0. : StepFraction - 1.;
             const double WaterDepthCm = bDeck ? 0. : WaterAt(Yacht, Next) - Ground;
             const FVector Contact(Next.X,Next.Y,Ground);
             ++Footfall.Sequence;
@@ -673,11 +706,11 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
     LandingOffsetCm *= FMath::Exp(-8.*Dt);
     const double Gait = bGrounded ? FMath::Clamp(TravelCm / (Dt * WalkSpeedCmS), 0., 1.25) : 0.;
     WalkSway = FMath::Lerp(WalkSway,Gait,Response);
-    const double Phase = UE_PI*(StepTravelCm/Stride + (Footfall.Sequence&1));
-    const double Bob = -1.25*WalkSway*FMath::Cos(2.*Phase);
+    const double Phase = UE_PI*(StepFraction + (Footfall.Sequence&1));
+    const double Bob = -.74*WalkSway*FMath::Cos(2.*Phase);
     const FVector Eye = Feet + FVector::UpVector*(EyeHeightCm + StepOffsetCm + LandingOffsetCm + Bob);
     SetWorldLocation(bDeck ? Pose.TransformPosition(Eye) : Eye);
-    SetWorldRotation(FRotator(Pitch,Yaw,.34*WalkSway*FMath::Sin(Phase)));
+    SetWorldRotation(FRotator(Pitch,Yaw,.14*WalkSway*FMath::Sin(Phase)));
 }
 
 void USailingExplorer::Advance(ASailingYachtPawn& Yacht, float Dt)
@@ -741,7 +774,7 @@ void USailingExplorer::Advance(ASailingYachtPawn& Yacht, float Dt)
     {
         // The near plane has width and height. Clear the wave around the eye
         // as well as directly beneath it, including when looking down.
-        double CrestM = WaterM;
+        double CrestM = FMath::Max(WaterM,Yacht.SurfaceHeightM(XYm));
         for (double X : {-CameraFootprintM, CameraFootprintM})
         for (double Y : {-CameraFootprintM, CameraFootprintM})
             CrestM = FMath::Max(CrestM, Yacht.RenderedSurfaceHeightM(XYm+FVector2D(X,Y)));
@@ -783,8 +816,14 @@ void USailingExplorer::CarryOnStreet(const FTransform& From,const FTransform& To
 
 void USailingExplorer::Jump()
 {
-    if ((State == ESkipperMode::Deck || State == ESkipperMode::Shore) && bGrounded)
+    if (State == ESkipperMode::Deck || State == ESkipperMode::Shore)
     {
+        if (!bGrounded && EdgeGrace<=0.f)
+        {
+            if (Velocity.Z<0. && Traversal==ETraversal::Packed) JumpBuffer=.12f;
+            return;
+        }
+        EdgeGrace=JumpBuffer=0.f;
         if (State==ESkipperMode::Shore && !bCrouched && Traversal==ETraversal::Packed) ShoreJumpStartZ=Feet.Z;
         bGrounded = false;
         Velocity.Z = 426;

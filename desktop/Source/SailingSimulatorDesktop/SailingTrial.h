@@ -66,6 +66,7 @@ public:
     bool BeginMooring(int32 Berth);
     bool MooringInProgress() const;
     bool MooringInterrupted() const;
+    bool ShowReturnHint(double Now) const { return Now < ReturnHintUntil; }
     FVector MooringLanding() const { return BerthLandingCm; }
     void ReleaseMooring();
     const Sailing::FShoreMap* ShoreGeometry() const { return ShoreMap.Get(); }
@@ -81,6 +82,7 @@ public:
     void SetDeckLights(float Strength);
     void SetSurfaceWetness(float Wetness);
     const Sailing::FHelm& ReadHelm() const { return Helm; }
+    FVector2f PropImmersion() const { return WetProps.load(std::memory_order_relaxed); }
     Sailing::FSail ReadSail() const;
     void DriveHelm(float DeltaSeconds, int32 Steering, int32 Throttle, int32 Ease);
     void SetRudder(double Value);
@@ -149,10 +151,8 @@ private:
     FVector BerthLandingCm = FVector::ZeroVector;
     Sailing::FMooringPose BerthTarget;
     FMooringRoute MooringRoute;
+    double ReturnHintUntil = 0.;
     double MooringCheckIn = 0., MooringStalledFor = 0., MooringBestError = DBL_MAX;
-    mutable int32 ProbedBerth = INDEX_NONE;
-    mutable bool bProbedMooringOffer = false;
-    mutable double ProbeMooringAgainAt = 0.;
     void PrepareToLeaveHelm();
     void UpdateExplorerView();
     Sailing::FMooringPose MooringPose() const;
@@ -171,6 +171,7 @@ private:
     void UpdateBowContact();
     std::atomic<Sailing::FSeaFrame> WaterFrame{Sailing::FSeaFrame{}};
     std::atomic<float> SeaScale{1.0f};
+    std::atomic<FVector2f> WetProps{FVector2f::ZeroVector};
     double BoomAngle = 0.0;
     double SailSpan = 1.0;
     double LeewardSide = -1.0;
@@ -179,6 +180,8 @@ private:
     EYachtView View = EYachtView::Chase;
     float ViewPitch = 0;
     float ViewYaw = 0;
+    float ChaseSpeed = 0;
+    float ChaseTurn = 0;
     bool bRearLook = false;
     float ViewDistanceCm = 0;
     float CinematicYaw = 0;

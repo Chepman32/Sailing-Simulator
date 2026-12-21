@@ -1113,11 +1113,19 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
         Yacht->SetEngineRunning(!Yacht->ReadHelm().bEngineOn);
         if (Drag == EDrag::Throttle) Drag = EDrag::None;
     }
-    else if (Key == EKeys::W || Key == EKeys::Up)
-        Yacht->SetEngineRunning(true);
-    else if ((Key == EKeys::S || Key == EKeys::Down) && Yacht->ReadHelm().Mooring.Active() &&
-             !Yacht->ReadHelm().Mooring.bReleasing)
-        Yacht->SetThrottle(-.12);
+    else if (Key == EKeys::W || Key == EKeys::Up || Key == EKeys::S || Key == EKeys::Down)
+    {
+        // A directional start must not briefly engage the last, opposite gear.
+        // Space still restarts with the saved lever position.
+        const auto& Helm=Yacht->ReadHelm();
+        if (!Helm.bEngineOn || (Helm.Mooring.Active() && !Helm.Mooring.bReleasing))
+        {
+            const bool bAhead = Key==EKeys::W || Key==EKeys::Up;
+            const double Direction = bAhead ? 1. : -1.;
+            if (Helm.Throttle*Direction<=.08) Yacht->SetThrottle(Direction*.12);
+            Yacht->SetEngineRunning(true);
+        }
+    }
     else if (Key == EKeys::Y && (bLeftShift || bRightShift))
         Yacht->ResumeAutoTrim();
     else if (Weather && Key == EKeys::L)

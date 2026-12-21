@@ -462,7 +462,6 @@ void ASailingMegaIsland::Build()
     SpaceOriginalPalms();
     PopulateOriginalIslands();
     BuildLife();
-    for (const auto& Entry : Batches) Entry.Value->BuildTreeIfOutdated(false,true);
 }
 
 bool ASailingMegaIsland::UnderRoof(FVector WorldCm) const

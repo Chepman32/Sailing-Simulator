@@ -447,7 +447,16 @@ bool FSailingFoamTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("The bow ribbon drains after contact ends"),
         Pixels.ContainsByPredicate([](const FColor& C){return C.G>0;}));
     Sail(30,1).Rasterize(Pixels);
-    TestTrue(TEXT("Prop wash occupies its own channel only under power"),At(57,0).B>80);
+    TestTrue(TEXT("Powered wash follows both screws with clear water between them"),
+        At(57,-2).B>80 && At(57,2).B>80 && At(57,0).B==0);
+    Sail(60,1).Rasterize(Reference);
+    TestTrue(TEXT("Twin wash is independent of frame rate"),Pixels==Reference);
+    Sailing::FFoamField Single;
+    for (int32 I=0; I<=12; ++I)
+        Single.Record({{0,0},{1,0},0,0,1,false,0,0,{0,1},1},I*.125f);
+    Single.Rasterize(Pixels);
+    TestTrue(TEXT("A lifted port screw leaves no wash and starboard wash bends with the helm"),
+        At(-7,-2).B==0 && At(-7,3.2).B>80 && At(-7,1.5).B==0);
     Field.Record({{64,0},{0,1},0,0,0},16.1f);
     Field.Rasterize(Pixels);
     TestTrue(TEXT("A turn cannot rotate the existing trail"),At(53,2).R>50);
@@ -543,6 +552,22 @@ bool FSailingForcesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The bow supports the boat with the screws out of water"),SternClear.ForceN.Z>0.);
     TestEqual(TEXT("No powered turn with the stern clear"),SternClear.TorqueNm.Z,0.,.01);
     TestEqual(TEXT("No bollard pull with the stern clear"),SternClear.ForceN.X,0.,.01);
+    TestTrue(TEXT("Lifted screws also stop feeding the wake"),SternClear.PropImmersion.IsNearlyZero());
+    {
+        Sailing::FRigidState Run={{0,0,0},{0,0,-.3},FQuat::Identity,{10,0,0},FVector::ZeroVector};
+        auto Wheel=Helm;
+        Wheel.Rudder=1.;
+        const auto Full=Sailing::CalculateLoads(Run,Wheel,0.,0.);
+        Wheel.Rudder=.25;
+        const auto Trim=Sailing::CalculateLoads(Run,Wheel,0.,0.);
+        TestTrue(TEXT("Short helm inputs permit fine course correction at speed"),
+            Trim.TorqueNm.Z>0. && Trim.TorqueNm.Z<.2*Full.TorqueNm.Z);
+        Wheel.Rudder=1.;
+        Run.AngularVelocityRad.Z=.22;
+        const auto Arc=Sailing::CalculateLoads(Run,Wheel,0.,0.);
+        TestTrue(TEXT("The keels load into a turn and hard turns cost headway"),
+            Arc.ForceN.Y>Full.ForceN.Y+10000. && Arc.ForceN.X<Full.ForceN.X-2000.);
+    }
     Hull=Moving;
     for (int32 I=0; I<24; ++I)
     {

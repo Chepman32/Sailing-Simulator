@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "SailingTrial.h"
+#include "SailingExplorer.h"
 
 #include "Components/PrimitiveComponent.h"
 #include "Engine/Engine.h"
@@ -82,6 +83,53 @@ bool FSailingWindowInputTest::RunTest(const FString&)
     Tap(EKeys::Q);
     TestTrue(TEXT("The chart shortcut reaches the helm after closing settings"), Player->GetPanel()==ESailingPanel::Chart);
     Tap(EKeys::Escape);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingFirstPersonTest, "Sailing.Controls.FirstPerson",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FSailingFirstPersonTest::RunTest(const FString&)
+{
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Player=World ? Cast<ASailingPlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Yacht=Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
+    if (!Yacht || Yacht->Explorer().Away() || Yacht->ReadHelm().Mooring.Active()) return false;
+    const auto Previous=Yacht->CurrentView();
+    const auto Original=Yacht->ReadHelm();
+    Yacht->SelectView(EYachtView::Helm);
+    const auto Tap=[&](FKey Key)
+    {
+        Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Pressed,1.f));
+        Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Released,0.f));
+    };
+    for (const double Gear : {-1.,1.})
+    {
+        Yacht->SetEngineRunning(false);
+        Yacht->SetThrottle(-Gear);
+        Tap(Gear>0. ? EKeys::W : EKeys::S);
+        TestTrue(FString::Printf(TEXT("Starting %s from the opposite gear (engine %d, lever %.2f)"),
+            Gear>0. ? TEXT("ahead") : TEXT("astern"),int32(Yacht->ReadHelm().bEngineOn),Yacht->ReadHelm().Throttle),
+            Yacht->ReadHelm().bEngineOn && Yacht->ReadHelm().Throttle*Gear>0.);
+    }
+    Yacht->OrbitView({280.,56.});
+    FMinimalViewInfo Wheel,Departure;
+    Yacht->CalcCamera(0.f,Wheel);
+    Tap(EKeys::T);
+    Yacht->CalcCamera(0.f,Departure);
+    auto& Explorer=Yacht->Explorer();
+    TestTrue(TEXT("Leaving the wheel starts at the player's exact eye pose"),
+        Explorer.Mode()==ESkipperMode::Leap && Wheel.Location.Equals(Departure.Location,.1) &&
+        Wheel.Rotation.Equals(Departure.Rotation,.1) && FMath::IsNearlyEqual(Wheel.FOV,Departure.FOV,.1f));
+    Explorer.Look(-100.f,0.f);
+    for (int32 Frame=0;Frame<30;++Frame) Explorer.Advance(*Yacht,1.f/60.f);
+    TestEqual(TEXT("Manual look during the step overboard takes priority over the automatic turn"),
+        FMath::FindDeltaAngleDegrees(Wheel.Rotation.Yaw,Explorer.GetComponentRotation().Yaw),-13.,.1);
+    if (Explorer.Away()) Yacht->ToggleExplorer();
+    Yacht->SelectView(Previous);
+    Yacht->SetEngineRunning(Original.bEngineOn);
+    Yacht->SetThrottle(Original.Throttle);
+    Yacht->SetRudder(Original.Rudder);
     return true;
 }
 

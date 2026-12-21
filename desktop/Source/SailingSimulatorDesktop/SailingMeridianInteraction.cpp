@@ -275,6 +275,7 @@ FString ASailingMegaIsland::ExplorerPrompt(const ASailingYachtPawn& Yacht) const
         if (Yacht.MooringInterrupted())
         {
             if (Yacht.MooringInProgress()) return TEXT("No safe arrival nearby");
+            if (!Yacht.ShowReturnHint(GetWorld()->GetTimeSeconds())) return {};
             FString Helm = Sailing::Localization::String(TEXT("E   Take the helm"));
             Helm.RemoveFromStart(TEXT("E   "));
             return TEXT("T   ") + Helm;

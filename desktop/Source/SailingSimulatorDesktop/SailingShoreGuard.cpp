@@ -130,6 +130,25 @@ void FShoreMap::AddBarrier(TArray<FBarrier>& Polygons, TConstArrayView<FVector2D
     }
 }
 
+bool FShoreMap::CanPlant(FVector2D RootM) const
+{
+    // A radial setback is too narrow on oblique and concave stretches of beach.
+    for (const FBarrier& Shore : Shorelines)
+    {
+        if (!Shore.Bounds.IsInside(RootM)) continue;
+        bool bInside = false;
+        for (const FEdge& Edge : Shore.Edges)
+        {
+            const FVector2D V = RootM - Edge.Start;
+            if (OffsetFromSegment(V,Edge.Delta,Edge.InverseLengthSquared).SizeSquared() < BeachWidthM*BeachWidthM)
+                return false;
+            if (CrossesRightwardRay(V,Edge.Delta)) bInside = !bInside;
+        }
+        if (bInside) return true;
+    }
+    return false;
+}
+
 double FShoreMap::OffshoreDistanceM(FVector2D ListenerM, double LimitM) const
 {
     double BestSquared = FMath::Square(LimitM);
