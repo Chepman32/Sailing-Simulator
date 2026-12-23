@@ -714,7 +714,11 @@ def ground(textures, litter_maps):
         float3 p = Position * 0.01;
         float damp = max(Rain*.78*(1.-D.z),max(.23*(1-smoothstep(0,1.35,p.z)),Wash.x));
         float3 grains=lerp(Sand,float3(.46,.38,.26),.15*(1-smoothstep(.1,1.,p.z)));
-        float3 beach = grains * lerp(float3(.87,.85,.74),float3(.59,.49,.36),damp);
+        // Warm the exposed grains, fading back to the surveyed bed below the swash.
+        float shore=smoothstep(-.55,.04,p.z);
+        float3 drySand=lerp(float3(.87,.85,.74),float3(.94,.72,.35),shore);
+        float3 wetSand=lerp(float3(.59,.49,.36),float3(.61,.43,.20),shore);
+        float3 beach = grains * lerp(drySand,wetSand,damp);
         float pigment=clamp(dot(Chip,float3(.2126,.7152,.0722))/.2214,.43,1.72);
         beach *= lerp(1.,pigment,.72*D.x)*(1.+.12*Wash.w);
         beach *= lerp(1.,.73+.17*pigment,.57*D.w);
@@ -982,7 +986,7 @@ def downloaded_coastal_materials(source, models):
         for index, (slot, finish) in enumerate(slots.items()):
             name = f"M_{model}_{index}"
             path = f"{ROOT}/Materials/{name}"
-            if ASSETS.does_asset_exist(path) and not ({"1", model} & refresh):
+            if ASSETS.does_asset_exist(path) and not ({"1", model, name} & refresh):
                 asset = ASSETS.load_asset(path)
                 missing = [usage for usage in usages if not EDIT.has_material_usage(asset, usage)]
                 if missing:
@@ -1080,12 +1084,20 @@ def downloaded_coastal_materials(source, models):
                     assign(combine_normal(asset,number(asset,(0.,0.,1.)),bark["normal"],wood,bark_uv,trunk),PROP.MP_NORMAL)
                     base = shader(asset, """
                         float gray=dot(C,float3(.22,.68,.10));
-                        float3 foliage=lerp(gray*float3(.86,.97,.52),C,.44)*float3(.81,.69,.66);
+                        float3 foliage=lerp(gray*float3(.52,1.36,.28),C,.46);
                         float3 fibre=lerp(C,Bark*clamp(.68+gray, .72,1.24),.78);
                         return clamp(lerp(foliage,fibre,Wood),.009,.63);
                         """, {"C":base,"Bark":bark["color"],"Wood":wood}, OUTPUT.CMOT_FLOAT3)
                     finish_roughness = shader(asset, "return lerp(R,Bark,Wood);",
                         {"R":finish_roughness,"Bark":(bark["surface"],"R"),"Wood":wood},OUTPUT.CMOT_FLOAT1)
+                elif leaf and model in ("IslandTree02", "JacarandaTree"):
+                    # Black atlas gutters bleed into the lower mips of these
+                    # opaque leaf meshes. Retain vein contrast at close range.
+                    base = shader(asset, """
+                        float luma=dot(C,float3(.22,.70,.08));
+                        float green=.082+.46*sqrt(max(0.,luma));
+                        return lerp(green*float3(.38,1.,.19),C,.24);
+                        """, {"C":base}, OUTPUT.CMOT_FLOAT3)
                 base = shader(asset, "return Color*lerp(.94,1.06,Seed)*lerp(1.,.79,Film);",
                               {"Color": base, "Seed": variance, "Film": film}, OUTPUT.CMOT_FLOAT3)
                 gloss = shader(asset, "return lerp(clamp(R*Factor,.34,.94),.24,.48*Film);",
@@ -1107,11 +1119,24 @@ def downloaded_coastal_materials(source, models):
                 asset.set_editor_property("max_world_position_offset_displacement", 12. if masked else 48.)
                 assign(motion, PROP.MP_WORLD_POSITION_OFFSET)
                 if leaf:
+                    tree = model in ("IslandTree02", "JacarandaTree", "CoconutPalm")
                     glow = shader(asset, """
                         float chlorophyll=smoothstep(.004,.045,C.g-max(C.r,C.b)*.86);
-                        return C*(.42*chlorophyll*(1.-Wood))*float3(1.,.98,.74);
-                        """, {"C":base,"Wood":wood if model=="CoconutPalm" else number(asset,0.)},OUTPUT.CMOT_FLOAT3)
+                        return C*(Amount*chlorophyll*(1.-Wood))*float3(1.,.98,.74);
+                        """, {"C":base,"Amount":number(asset,.85 if tree else .42),
+                              "Wood":wood if model=="CoconutPalm" else number(asset,0.)},OUTPUT.CMOT_FLOAT3)
                     assign(glow, PROP.MP_SUBSURFACE_COLOR)
+                    if tree:
+                        # Approximate daylight scattered between overlapping leaves.
+                        # Follow the actual sun so the canopy goes dark at night.
+                        scatter = shader(asset, """
+                            return Transmission*Sun*(.055/3.14159265)*saturate(SunDir.z);
+                            """, {"Transmission":glow,
+                                  "Sun":expression(asset,unreal.MaterialExpressionSkyAtmosphereLightIlluminanceOnGround),
+                                  "SunDir":expression(asset,unreal.MaterialExpressionSkyAtmosphereLightDirection)},
+                            OUTPUT.CMOT_FLOAT3)
+                        assign(scatter, PROP.MP_EMISSIVE_COLOR)
+                        assign(number(asset, .24), PROP.MP_SPECULAR)
                     assign(number(asset, .86), PROP.MP_OPACITY)
             assign(base, PROP.MP_BASE_COLOR)
             assign(gloss, PROP.MP_ROUGHNESS)
@@ -2782,7 +2807,8 @@ def distant_sky(source):
         float3 mix = Weights/max(total,.001);
         // Interpolate sky illuminance in stops; otherwise a little remaining
         // blue daylight overpowers the whole storm panorama during a downpour.
-        float3 panorama = (day*mix.r + evening*mix.g + storm*mix.b)*exp2(dot(mix,log2(float3(6180,2100,340))));
+        float radiance=exp2(dot(mix,log2(float3(6180,2100,340))));
+        float3 panorama = (day*mix.r + evening*mix.g + storm*mix.b)*radiance;
         float nearHorizon = smoothstep(-.029,.038,gaze.z);
         float3 background=lerp(Air,panorama,nearHorizon*dot(Weights,float3(.96,.91,.99)));
         // Retain the unlit sky below the cloud deck when the sun has set.
@@ -2792,37 +2818,68 @@ def distant_sky(source):
         // spectral balance and keeping bloom within the HDR scene range.
         float peak=max(Disc.r,max(Disc.g,Disc.b));
         background+=Disc*(clear*clear/(1.+peak/1800000.));
-        if (gaze.z<=.025 || Jet.z<1) return background;
-        float distance=(Jet.z-Eye.z*.01)/gaze.z;
-        if (distance<=0) return background;
-        float2 rel=Eye.xy*.01+gaze.xy*distance-Jet.xy;
+        // Intersect the view ray with the flight level. Match the heading and
+        // speed in UpdateAircraft. All distances below are in metres.
         const float2 heading=float2(.932327,.361615);
+        float distance=(Jet.z-Eye.z*.01)/max(.025,gaze.z);
+        float2 parcel=Eye.xy*.01+gaze.xy*distance;
+        float2 rel=parcel-Jet.xy;
         float age=-dot(rel,heading)/172.;
-        [branch] if (age<=.05 || age>=min(JetAge,94.)) return background;
-        // An emitted parcel stays in the air mass as the aircraft moves away.
-        float along=dot(Jet.xy,heading)-age*172.;
-        float across=dot(rel,float2(-heading.y,heading.x));
-        // As the vortices sink, a stronger crosswind carries the older ice crystals sideways.
-        float drift=age*(1.6+10.*(1.-exp(-age*.098)))+.055*age*age;
-        // Only the narrow band that can intersect the drifting plume needs its shading.
-        [branch] if (abs(across-drift)>55.+4.9*age+.018*age*age) return background;
-        float breakup=.5+.5*sin(along*.0032+.92*sin(along*.0083));
-        float shear=1.-exp(-age*.15);
-        float bend=sin(along*.00072+.56*sin(along*.0011));
-        float curl=sin(along*.0056+age*.061)+.32*sin(along*.012-age*.073);
-        across-=drift*(1.+.19*bend)+(.52*age+3.5*sqrt(age))*shear*curl;
-        float expansion=2.4+age*(.70+.46*breakup);
-        float vortex=6.+2.6*sin(age*.38)*exp(-.040*age);
-        float billow=sin(along*.026+curl)*shear;
-        float left=(across-vortex-2.9*billow)/(expansion*(1.+.22*billow));
-        float right=(across+vortex+2.4*billow)/(expansion*(1.-.18*billow));
-        float twin=.55*exp(-.76*left*left)+.55*exp(-.76*right*right);
-        float filaments=.5+.5*sin(across/(expansion*.43+1.)+along*.013+1.45*curl);
-        float air=twin*lerp(1.,.23+.77*filaments,smoothstep(.8,14.,age));
-        float ageFade=exp(-.016*age)*(1.-smoothstep(22.,94.-16.*breakup,age));
-        float alpha=.81*air*smoothstep(.05,.60,age)*ageFade*smoothstep(0.,6.,JetAge-age);
+        float2 side=float2(-heading.y,heading.x);
+        float across=dot(rel,side);
+        // Convert distances on the horizontal plane to distances normal to
+        // the viewing ray and jet axis. A round plume keeps its depth side-on.
+        float projection=max(.025,gaze.z)/length(float2(max(.025,gaze.z),dot(gaze.xy,side)));
+        // Take derivatives before the per-pixel branches. Integrate subpixel
+        // trails across the pixel footprint, conserving their optical depth.
+        float2 span=float2(ddx(across),ddy(across))*projection;
+        [branch] if (gaze.z<=.025 || distance<=0. || Jet.z<1. || age<=.12 || age>=min(JetAge,64.))
+            return background;
+        float drift=age*(1.6+8.*(1.-exp(-age*.09))+.038*age);
+        float offset=(across-drift)*projection;
+        [branch] if (abs(offset)>64.+12.*age) return background;
+
+        // Noise follows the shed ice rather than scrolling with the plane.
+        struct IceField {
+            float hash(float2 v) {
+                float3 q=frac(v.xyx*float3(.1031,.1030,.0973));
+                q+=dot(q,q.yzx+33.33);
+                return frac((q.x+q.y)*q.z);
+            }
+            float sampleField(float2 p) {
+                float2 i=floor(p), f=frac(p);
+                f=f*f*(3.-2.*f);
+                return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),
+                            lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y)-.5;
+            }
+        };
+        IceField ice;
+        float along=dot(parcel,heading);
+        float shear=ice.sampleField(float2(along*.0016,age*.016+5.7));
+        float roll=ice.sampleField(float2(along*.0074,age*.041+2.4));
+        float spread=smoothstep(.35,9.,age);
+        offset-=age*(3.5*shear+1.9*roll);
+        float2 cell=float2(along*.028,offset*.082+age*.048);
+        float eddy=ice.sampleField(cell+roll*1.8);
+        float wisp=ice.sampleField(cell*2.37+float2(eddy,age*.07));
+        float sigma=1.5+age*(.88+.46*spread+.68*roll+.35*shear);
+        float center=offset-sigma*(.66*eddy+.26*wisp)*spread;
+        float variance=sigma*sigma+min(dot(span,span)/12.,144.);
+        // Two engines 11.6 m apart. Their wakes overlap and diffuse into
+        // a wider veil as the cores lose definition.
+        float separation=(5.8+spread*(2.3+4.*roll))*projection;
+        float2 d=center+float2(-separation,separation);
+        float2 cores=exp(-.5*d*d/variance);
+        float veil=exp(-.18*center*center/(variance+18.));
+        float density=lerp(cores.x+cores.y,veil,.13+.35*spread)*sigma*rsqrt(variance);
+        density*=1.+spread*(.54*roll+.83*eddy+.41*wisp);
+        float formation=smoothstep(.12,1.25,age);
+        float dispersal=exp(-.041*age)*(1.-smoothstep(13.,56.+14.*shear,age));
+        float flight=smoothstep(0.,8.,JetAge-age)*(1.-smoothstep(201.,220.,JetAge));
         float daylight=dot(Weights,float3(1,.52,.18));
-        return lerp(background,panorama+float3(.92,.93,.94)*daylight*max(1.,dot(panorama,float3(.22,.66,.12))),alpha*daylight);
+        float opacity=1.-exp(-.96*max(0.,density)*formation*dispersal*flight*daylight);
+        float3 iceLight=lerp(float3(.96,.97,1.),float3(1.,.74,.55),mix.g);
+        return lerp(background,iceLight*radiance*.85,opacity*clear);
         """, inputs, OUTPUT.CMOT_FLOAT3)
     assign(sky, PROP.MP_EMISSIVE_COLOR)
     return save(asset)

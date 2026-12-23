@@ -243,7 +243,7 @@ void USailingExplorer::ClearInput()
     PackTraversal();
     ShoreJumpStartZ.Reset();
     SetMovement(FVector2D::ZeroVector, false, false, false);
-    StepFraction = 0;
+    StepFraction = WalkSway = 0.;
     DuckDiveTime = 0;
     bDivePressedLast = false;
 }
@@ -704,13 +704,28 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
     EyeHeightCm = FMath::Lerp(EyeHeightCm,bCrouched ? CrouchEyeHeight : EyeHeight,Response);
     StepOffsetCm *= 1.-Response;
     LandingOffsetCm *= FMath::Exp(-8.*Dt);
-    const double Gait = bGrounded ? FMath::Clamp(TravelCm / (Dt * WalkSpeedCmS), 0., 1.25) : 0.;
+    const double Gait = bGrounded ? FMath::Clamp(TravelCm / (Dt * Walk), 0., 1.) * (1. + .8*Running) : 0.;
     WalkSway = FMath::Lerp(WalkSway,Gait,Response);
-    const double Phase = UE_PI*(StepFraction + (Footfall.Sequence&1));
-    const double Bob = -.74*WalkSway*FMath::Cos(2.*Phase);
-    const FVector Eye = Feet + FVector::UpVector*(EyeHeightCm + StepOffsetCm + LandingOffsetCm + Bob);
+    const FVector Eye = Feet + FVector::UpVector*(EyeHeightCm + StepOffsetCm + LandingOffsetCm);
     SetWorldLocation(bDeck ? Pose.TransformPosition(Eye) : Eye);
-    SetWorldRotation(FRotator(Pitch,Yaw,.14*WalkSway*FMath::Sin(Phase)));
+    SetWorldRotation(FRotator(Pitch,Yaw,0.));
+}
+
+void USailingExplorer::GetCameraView(float DeltaTime, FMinimalViewInfo& DesiredView)
+{
+    Super::GetCameraView(DeltaTime,DesiredView);
+    if ((State!=ESkipperMode::Shore && State!=ESkipperMode::Deck) || WalkSway<.001) return;
+
+    // Keep collision and interaction rays steady. The head dips on each footfall
+    // and shifts over the supporting foot once per left/right pair.
+    const double Phase = UE_PI*(StepFraction + (Footfall.Sequence&1));
+    const double Shift = WalkSway*FMath::Sin(Phase);
+    const double Lift = -WalkSway*FMath::Cos(2.*Phase);
+    const FVector Right = FRotator(0.,DesiredView.Rotation.Yaw,0.).RotateVector(FVector::RightVector);
+    DesiredView.Location += Right*(1.15*Shift);
+    DesiredView.Location.Z += 1.45*Lift;
+    DesiredView.Rotation.Pitch += .095*WalkSway*FMath::Cos(2.*Phase-.45);
+    DesiredView.Rotation.Roll += .22*Shift;
 }
 
 void USailingExplorer::Advance(ASailingYachtPawn& Yacht, float Dt)

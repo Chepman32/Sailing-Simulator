@@ -423,7 +423,8 @@ void USailingViewportClient::UpdateWaterView()
     const bool CrabView=SeabedCrab || WaterView==TEXT("shore-crabs");
     const bool ReefSlope=WaterView==TEXT("reef-slope"), TrenchSlope=WaterView==TEXT("trench-slope");
     const bool MerchantWake=WaterView==TEXT("merchant-wake");
-    const bool Contrail=WaterView==TEXT("contrail");
+    const bool WideContrail=WaterView==TEXT("contrail-wide");
+    const bool Contrail=WideContrail || WaterView==TEXT("contrail");
     const bool AircraftView=WaterView==TEXT("aircraft") || WaterView==TEXT("banner")
         || WaterView==TEXT("stunt") || Contrail;
     const bool Meadow=WaterView==TEXT("meadow"), Understory=WaterView==TEXT("understory");
@@ -444,6 +445,7 @@ void USailingViewportClient::UpdateWaterView()
     const auto& Tower=Sailing::Islands::FirstStop(EMeridianService::Gallery);
     struct FStreetView { const TCHAR* Name; FVector2D Local; float Yaw, Pitch; };
     static const FStreetView Streets[]={
+        {TEXT("island-beach"),Port.Rim(-.35,-4.5),-165.f,-8.f},
         {TEXT("island-market"),FVector2D(Market.Counter())+FVector2D(-2.9,-5.5),63.f,-2.f},
         {TEXT("island-office"),FVector2D(Port.Counter())+FVector2D(-3.,-6.),63.f,0.f}
     };
@@ -720,7 +722,13 @@ void USailingViewportClient::UpdateWaterView()
                     {
                         Aim=Model->GetComponentLocation()*.01;
                         SubjectReady=Model->IsVisible() && (Contrail || FVector::Dist2D(Aim,Eye)<164.);
-                        if (Contrail) Aim -= Model->GetForwardVector() * 720.;
+                        if (WideContrail)
+                        {
+                            // Broadside from sea level, including the first minute of ice drift.
+                            Eye={-6650.,4550.,5.8};
+                            Aim-=Model->GetForwardVector()*4900.;
+                        }
+                        else if (Contrail) Aim -= Model->GetForwardVector() * 720.;
                     }
             }
         }

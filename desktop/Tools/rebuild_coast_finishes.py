@@ -13,6 +13,12 @@ import coastal_materials as coast
 
 def main():
     source = Path(__file__).resolve().parents[1] / "Saved/CoastalSources"
+    if os.environ.get("SAILING_BEACH_ONLY") == "1":
+        os.environ["SAILING_REBUILD_MATERIALS"] = "ground"
+        coast.create_materials(source)
+        os.environ["SAILING_REFRESH_COASTAL_MATERIALS"] = "M_IslandTree02_1,M_JacarandaTree_2,M_CoconutPalm_0"
+        coast.downloaded_coastal_materials(source, ["IslandTree02", "JacarandaTree", "CoconutPalm"])
+        return
     if os.environ.get("SAILING_CRABS_ONLY") == "1":
         for kind in ("Red", "Blue"):
             coast.crab_material(kind, source)

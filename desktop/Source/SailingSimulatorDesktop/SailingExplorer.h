@@ -23,6 +23,7 @@ class USailingExplorer : public UCameraComponent
 public:
     static constexpr float LookDegreesPerCount = .13f;
     USailingExplorer();
+    virtual void GetCameraView(float DeltaTime, FMinimalViewInfo& DesiredView) override;
     void Leave(ASailingYachtPawn& Yacht, const UCameraComponent& HelmCamera);
     void Return();
     void Advance(ASailingYachtPawn& Yacht, float Dt);

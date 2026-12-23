@@ -805,6 +805,18 @@ bool FSailingFootstepAudioTest::RunTest(const FString&)
     const auto PlayedSurface = [&](const TCHAR* Prefix) {
         return Played.ContainsByPredicate([&](const USoundWave* Clip) { return Clip->GetName().StartsWith(Prefix); });
     };
+    const auto MeasureGait = [&](int32 Frames) {
+        FVector Peak = FVector::ZeroVector;
+        for (int32 I = 0; I < Frames; ++I)
+        {
+            Advance(1);
+            FMinimalViewInfo View;
+            Explorer.GetCameraView(1.f/60.f, View);
+            const FVector Offset = View.Location - Explorer.GetComponentLocation();
+            Peak = Peak.ComponentMax(FVector(Offset.Size2D(), FMath::Abs(Offset.Z), FMath::Abs(View.Rotation.Roll)));
+        }
+        return Peak;
+    };
     TapKey(*Player, EKeys::T);
     Advance(300);
     Explorer.SetWorldLocation({XY.X, XY.Y, Water + 145.});
@@ -817,7 +829,9 @@ bool FSailingFootstepAudioTest::RunTest(const FString&)
     const FVector AtPace = Explorer.GetComponentLocation();
     const double AccelerationTravel = FVector::Dist2D(WalkStart, AtPace);
     TestTrue(TEXT("A short press covers less than a metre from rest"), AccelerationTravel > 70 && AccelerationTravel < 90);
-    Advance(42);
+    const FVector WalkPeak = MeasureGait(42);
+    TestTrue(TEXT("Walk shifts over each foot with a small vertical dip and roll"),
+        WalkPeak.X > .9 && WalkPeak.Y > 1.2 && WalkPeak.Z > .15);
     TestEqual(TEXT("Dry ground pace is 3.6 m/s"), FVector::Dist2D(AtPace, Explorer.GetComponentLocation()), 252., 1.);
     TestEqual(TEXT("Footfalls follow the distance walked"), int32(Explorer.LastFootfall().Sequence - Before), 3);
     for (int32 I = 0; I < 7; ++I)
@@ -833,6 +847,7 @@ bool FSailingFootstepAudioTest::RunTest(const FString&)
     TestTrue(TEXT("The skipper stops within 25 cm without snapping"), BrakeTravel > 12 && BrakeTravel < 25);
     Advance(10);
     TestTrue(TEXT("The skipper comes to a full stop"), FVector::Dist2D(Stopped, Explorer.GetComponentLocation()) < .1);
+    TestTrue(TEXT("Head motion settles at rest"), MeasureGait(5).IsNearlyZero(.02));
     TSet<const USoundWave*> GroundClips;
     const USoundWave* Previous = nullptr;
     bool bNoConsecutiveRepeat = true;
@@ -861,7 +876,9 @@ bool FSailingFootstepAudioTest::RunTest(const FString&)
     Explorer.SetMovement({1., 0.}, true, false, false);
     Advance(25);
     const FVector RunStart = Explorer.GetComponentLocation();
-    Advance(15);
+    const FVector RunPeak = MeasureGait(15);
+    TestTrue(TEXT("Running deepens the dip while keeping the horizon stable"),
+        RunPeak.Y > 1.5*WalkPeak.Y && RunPeak.Y < 3. && RunPeak.X < 2.2 && RunPeak.Z < .45);
     TestEqual(TEXT("Sprint reaches 2.4 times dry walking pace"),
         FVector::Dist2D(RunStart, Explorer.GetComponentLocation()), 216., 1.);
 
