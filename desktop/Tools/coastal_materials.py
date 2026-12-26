@@ -2777,8 +2777,12 @@ def distant_sky(source):
             image.set_editor_property("max_texture_size",8192)
             ASSETS.save_loaded_asset(image)
         inputs[role] = expression(asset, unreal.MaterialExpressionTextureObject, texture=image)
-    inputs["Jet"] = expression(asset,unreal.MaterialExpressionVectorParameter,parameter_name="JetTrack",default_value=unreal.LinearColor(0,0,0,0))
-    inputs["JetAge"] = (inputs["Jet"],"A")
+    for flight in ("Jet", "Crossing"):
+        inputs[flight] = expression(asset, unreal.MaterialExpressionVectorParameter,
+                                    parameter_name=flight+"Track", default_value=unreal.LinearColor(0,0,0,0))
+        inputs[flight+"Age"] = (inputs[flight],"A")
+        inputs[flight+"Route"] = expression(asset, unreal.MaterialExpressionVectorParameter,
+                                            parameter_name=flight+"Route", default_value=unreal.LinearColor(0,0,0,0))
     inputs["Eye"] = expression(asset,unreal.MaterialExpressionCameraPositionWS)
     sky = shader(asset, """
         float total = dot(Weights,float3(1,1,1));
@@ -2788,16 +2792,22 @@ def distant_sky(source):
         float latitude = asin(clamp(gaze.z,-1,1))*.63661977;
         float v = .5 - sign(latitude)*pow(abs(latitude),.72)*.5;
         float2 uv=float2(frac(u+.55),v);
+        // Longitude wraps once per turn. Implicit gradients across the seam
+        // pick the coarsest mip, drawing bright dashes through the blue sky.
+        // Use the shortest angular delta for every panorama and its gain map.
+        float2 skyDx=ddx(float2(u,v)), skyDy=ddy(float2(u,v));
+        skyDx.x-=round(skyDx.x);
+        skyDy.x-=round(skyDy.x);
         float3 day=0., evening=0., storm=0.;
         [branch] if (Weights.r>0.) {
-            float3 photograph=Texture2DSample(Day,DaySampler,uv).rgb;
+            float3 photograph=Texture2DSampleGrad(Day,DaySampler,uv,skyDx,skyDy).rgb;
             float saturation=max(max(photograph.r,photograph.g),photograph.b)-min(min(photograph.r,photograph.g),photograph.b);
-            float logGain=Texture2DSample(DayGain,DayGainSampler,uv).r*3-1;
+            float logGain=Texture2DSampleGrad(DayGain,DayGainSampler,uv,skyDx,skyDy).r*3-1;
             day=photograph*lerp(float3(.75,.93,1.02),float3(.53,.81,1.1),smoothstep(.10,.48,saturation))*exp2(logGain);
         }
-        [branch] if (Weights.g>0.) evening=Texture2DSample(Evening,EveningSampler,float2(frac(u+.16),v)).rgb;
+        [branch] if (Weights.g>0.) evening=Texture2DSampleGrad(Evening,EveningSampler,float2(frac(u+.16),v),skyDx,skyDy).rgb;
         [branch] if (Weights.b>0.) {
-            storm=Texture2DSample(Storm,StormSampler,uv).rgb;
+            storm=Texture2DSampleGrad(Storm,StormSampler,uv,skyDx,skyDy).rgb;
             float gray=dot(storm,float3(.2126,.7152,.0722));
             // The reference has a warm break on the horizon. An overcast hides
             // that direct sun while the open sky still colours the cloud shadows.
@@ -2818,27 +2828,6 @@ def distant_sky(source):
         // spectral balance and keeping bloom within the HDR scene range.
         float peak=max(Disc.r,max(Disc.g,Disc.b));
         background+=Disc*(clear*clear/(1.+peak/1800000.));
-        // Intersect the view ray with the flight level. Match the heading and
-        // speed in UpdateAircraft. All distances below are in metres.
-        const float2 heading=float2(.932327,.361615);
-        float distance=(Jet.z-Eye.z*.01)/max(.025,gaze.z);
-        float2 parcel=Eye.xy*.01+gaze.xy*distance;
-        float2 rel=parcel-Jet.xy;
-        float age=-dot(rel,heading)/172.;
-        float2 side=float2(-heading.y,heading.x);
-        float across=dot(rel,side);
-        // Convert distances on the horizontal plane to distances normal to
-        // the viewing ray and jet axis. A round plume keeps its depth side-on.
-        float projection=max(.025,gaze.z)/length(float2(max(.025,gaze.z),dot(gaze.xy,side)));
-        // Take derivatives before the per-pixel branches. Integrate subpixel
-        // trails across the pixel footprint, conserving their optical depth.
-        float2 span=float2(ddx(across),ddy(across))*projection;
-        [branch] if (gaze.z<=.025 || distance<=0. || Jet.z<1. || age<=.12 || age>=min(JetAge,64.))
-            return background;
-        float drift=age*(1.6+8.*(1.-exp(-age*.09))+.038*age);
-        float offset=(across-drift)*projection;
-        [branch] if (abs(offset)>64.+12.*age) return background;
-
         // Noise follows the shed ice rather than scrolling with the plane.
         struct IceField {
             float hash(float2 v) {
@@ -2852,34 +2841,61 @@ def distant_sky(source):
                 return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),
                             lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y)-.5;
             }
+            // Route stores horizontal velocity (m/s) and pass duration (s).
+            float depth(float3 jet, float jetAge, float3 route, float3 eye, float3 gaze) {
+                float speed=max(length(route.xy),.001);
+                float2 heading=route.xy/speed;
+                float distance=(jet.z-eye.z*.01)/max(.025,gaze.z);
+                float2 parcel=eye.xy*.01+gaze.xy*distance;
+                float2 rel=parcel-jet.xy;
+                float age=-dot(rel,heading)/speed;
+                float2 side=float2(-heading.y,heading.x);
+                float across=dot(rel,side);
+                // Convert distances on the horizontal plane to distances normal to
+                // the viewing ray and jet axis. A round plume keeps its depth side-on.
+                float projection=max(.025,gaze.z)/length(float2(max(.025,gaze.z),dot(gaze.xy,side)));
+                // Take derivatives before the per-pixel branches. Integrate subpixel
+                // trails across the pixel footprint, conserving their optical depth.
+                float2 span=float2(ddx(across),ddy(across))*projection;
+                [branch] if (gaze.z<=.025 || distance<=0. || jet.z<1. || age<=.12 || age>=min(jetAge,92.))
+                    return 0.;
+                float drift=age*(1.6+8.*(1.-exp(-age*.09))+.038*age);
+                // Project the same high-altitude wind onto both routes.
+                float offset=(across-drift*dot(side,float2(-.361615,.932327)))*projection;
+                [branch] if (abs(offset)>64.+12.*age) return 0.;
+
+                float along=dot(parcel,heading);
+                float shear=sampleField(float2(along*.0016,age*.016+5.7));
+                float roll=sampleField(float2(along*.0074,age*.041+2.4));
+                float spread=smoothstep(.35,9.,age);
+                offset-=age*(3.5*shear+1.9*roll);
+                float2 cell=float2(along*.028,offset*.082+age*.048);
+                float eddy=sampleField(cell+roll*1.8);
+                float wisp=sampleField(cell*2.37+float2(eddy,age*.07));
+                float sigma=1.5+age*(.88+.46*spread+.68*roll+.35*shear);
+                float center=offset-sigma*(.66*eddy+.26*wisp)*spread;
+                float variance=sigma*sigma+min(dot(span,span)/12.,144.);
+                // Two engines 11.6 m apart. Their wakes overlap and diffuse into
+                // a wider veil as the cores lose definition.
+                float separation=(5.8+spread*(2.3+4.*roll))*projection;
+                float2 d=center+float2(-separation,separation);
+                float2 cores=exp(-.5*d*d/variance);
+                float veil=exp(-.18*center*center/(variance+18.));
+                float density=lerp(cores.x+cores.y,veil,.13+.35*spread)*sigma*rsqrt(variance);
+                density*=1.+spread*(.54*roll+.83*eddy+.41*wisp);
+                float formation=smoothstep(.12,1.25,age);
+                float dispersal=exp(-.024*age)*(1.-smoothstep(23.,82.+16.*shear,age));
+                float flight=smoothstep(0.,8.,jetAge-age)*(1.-smoothstep(route.z-20.,route.z,jetAge));
+                return max(0.,density)*formation*dispersal*flight;
+            }
         };
         IceField ice;
-        float along=dot(parcel,heading);
-        float shear=ice.sampleField(float2(along*.0016,age*.016+5.7));
-        float roll=ice.sampleField(float2(along*.0074,age*.041+2.4));
-        float spread=smoothstep(.35,9.,age);
-        offset-=age*(3.5*shear+1.9*roll);
-        float2 cell=float2(along*.028,offset*.082+age*.048);
-        float eddy=ice.sampleField(cell+roll*1.8);
-        float wisp=ice.sampleField(cell*2.37+float2(eddy,age*.07));
-        float sigma=1.5+age*(.88+.46*spread+.68*roll+.35*shear);
-        float center=offset-sigma*(.66*eddy+.26*wisp)*spread;
-        float variance=sigma*sigma+min(dot(span,span)/12.,144.);
-        // Two engines 11.6 m apart. Their wakes overlap and diffuse into
-        // a wider veil as the cores lose definition.
-        float separation=(5.8+spread*(2.3+4.*roll))*projection;
-        float2 d=center+float2(-separation,separation);
-        float2 cores=exp(-.5*d*d/variance);
-        float veil=exp(-.18*center*center/(variance+18.));
-        float density=lerp(cores.x+cores.y,veil,.13+.35*spread)*sigma*rsqrt(variance);
-        density*=1.+spread*(.54*roll+.83*eddy+.41*wisp);
-        float formation=smoothstep(.12,1.25,age);
-        float dispersal=exp(-.041*age)*(1.-smoothstep(13.,56.+14.*shear,age));
-        float flight=smoothstep(0.,8.,JetAge-age)*(1.-smoothstep(201.,220.,JetAge));
+        float iceDepth=ice.depth(Jet,JetAge,JetRoute,Eye,gaze)
+                      +ice.depth(Crossing,CrossingAge,CrossingRoute,Eye,gaze);
         float daylight=dot(Weights,float3(1,.52,.18));
-        float opacity=1.-exp(-.96*max(0.,density)*formation*dispersal*flight*daylight);
-        float3 iceLight=lerp(float3(.96,.97,1.),float3(1.,.74,.55),mix.g);
-        return lerp(background,iceLight*radiance*.85,opacity*clear);
+        float opacity=1.-exp(-1.18*iceDepth*daylight);
+        float3 iceLight=lerp(float3(.99,1.06,1.16),float3(.85,.63,.47),mix.g);
+        return lerp(background,iceLight*radiance,opacity*clear);
         """, inputs, OUTPUT.CMOT_FLOAT3)
     assign(sky, PROP.MP_EMISSIVE_COLOR)
     return save(asset)

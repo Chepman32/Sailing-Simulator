@@ -13,6 +13,7 @@
 #include "EngineUtils.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Framework/Application/SlateApplication.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/AutomationTest.h"
@@ -511,6 +512,7 @@ bool FSailingLocalFlights::RunTest(const FString&)
         if (TActorIterator<ASailingWeather> It{World};It) Weather=*It;
     if (!Weather || !PC->PlayerCameraManager) { AddError(TEXT("Flight checks need a live yacht camera"));return false; }
     if (!TestNotNull(TEXT("The aerobatic aircraft has its cooked mesh"),Weather->StuntPlane->GetStaticMesh().Get())) return false;
+    if (!TestNotNull(TEXT("The sky receives the airliner tracks"),Weather->DistantSky.Get())) return false;
     // Offscreen mouse capture can leave the camera looking straight up.
     auto* Yacht=PC->GetPawn<ASailingYachtPawn>();
     if (!Yacht) return false;
@@ -526,10 +528,27 @@ bool FSailingLocalFlights::RunTest(const FString&)
     TArray<int32> Begins;
     Weather->FlightNumber=INDEX_NONE;
     bool bActive=false,bSmokeOnly=true,bTowing=true;
+    bool bAligned=true,bContinuous=true;
     double LowestTowM=DBL_MAX;
     for (int32 Tick=0;Tick<=360*10;++Tick)
     {
         Weather->UpdateAircraft(Tick*.1f,Eye);
+        if (Tick%10==0)
+        {
+            auto CheckFlight=[&](UStaticMeshComponent& Model,FName Track,FName Route)
+            {
+                const auto Jet=Weather->DistantSky->K2_GetVectorParameterValue(Track);
+                const auto Path=Weather->DistantSky->K2_GetVectorParameterValue(Route);
+                bAligned &= Model.GetStaticMesh() && Model.IsVisible() &&
+                    FVector(Jet.R,Jet.G,Jet.B).Equals(Model.GetComponentLocation()*.01,.01) &&
+                    FVector(Path.R,Path.G,0.).Equals(Model.GetForwardVector()*172.,.01);
+                // Allow eight seconds for formation and twenty for the exit fade.
+                return Jet.A>28.f && Jet.A<Path.B-20.f;
+            };
+            const bool Near=CheckFlight(*Weather->Airliner,TEXT("JetTrack"),TEXT("JetRoute"));
+            const bool Offshore=CheckFlight(*Weather->CrossingAirliner,TEXT("CrossingTrack"),TEXT("CrossingRoute"));
+            bContinuous &= Near || Offshore;
+        }
         const bool Active=Weather->LowAircraft.IsSet();
         if (Active && !bActive) Begins.Add(Tick);
         if (!Active) ++Quiet;
@@ -569,7 +588,9 @@ bool FSailingLocalFlights::RunTest(const FString&)
         Begins.Num()==4 && Begins[1]-Begins[0]==1200 && Begins[2]-Begins[1]==1200 && Begins[3]-Begins[2]==1200);
     TestTrue(TEXT("Every floatplane pass tows the banner"),bTowing);
     TestTrue(TEXT("The tow stays above 98 metres including the vertical oscillation"),LowestTowM>=98. && LowestTowM<DBL_MAX);
-    TestTrue(TEXT("Every cycle leaves 95 seconds of clear sky"),Quiet==2850);
+    TestTrue(TEXT("Every cycle leaves 95 seconds between low passes"),Quiet==2850);
+    TestTrue(TEXT("Both sky tracks match their aircraft positions and velocities"),bAligned);
+    TestTrue(TEXT("A developed contrail remains when the other flight wraps"),bContinuous);
     TestTrue(TEXT("The red plane completes a vertical loop"),Inverted>=10);
     TestTrue(TEXT("Aerobatic smoke and aircraft share the pass"),bSmokeOnly);
     TestTrue(TEXT("The aerobatic display crosses the normal player viewport"),InView>=12);

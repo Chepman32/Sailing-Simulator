@@ -118,6 +118,8 @@ ASailingWeather::ASailingWeather()
     Floatplane=Aircraft(TEXT("Sightseeing floatplane"),BushModel.Object);
     Airliner=Aircraft(TEXT("Cruising airliner"),JetModel.Object);
     Airliner->SetCastShadow(false);
+    CrossingAirliner=Aircraft(TEXT("Crossing airliner"),JetModel.Object);
+    CrossingAirliner->SetCastShadow(false);
     static ConstructorHelpers::FObjectFinder<UStaticMesh> StuntModel(TEXT("/Game/Coastal/Meshes/SM_StuntPlane.SM_StuntPlane"));
     StuntPlane=Aircraft(TEXT("Aerobatic plane"),StuntModel.Object);
     StuntPlane->SetVisibility(false);

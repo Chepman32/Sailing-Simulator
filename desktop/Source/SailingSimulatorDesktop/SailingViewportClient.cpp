@@ -707,6 +707,12 @@ void USailingViewportClient::UpdateWaterView()
             Eye={322,78.7,1.76};
             Aim={338,63.,.48};
         }
+        if (WaterView==TEXT("sky-seam"))
+        {
+            // Cross the daylight panorama wrap at a shallow angle against blue sky.
+            Eye={-12.,9.,5.8};
+            Aim=Eye+FRotator(44.,155.,0.).Vector();
+        }
         if (AircraftView)
         {
             // Observe the same flight path from one station for the whole pass.

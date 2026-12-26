@@ -71,6 +71,7 @@ private:
     void UpdateVolcano(double Time);
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Floatplane;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Airliner;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> CrossingAirliner;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> StuntPlane;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> TowBanner;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> DisplaySmoke;

@@ -191,9 +191,21 @@ void ASailingWeather::UpdateAircraft(float Time, const FVector& Eye)
         if (Stunt) UpdateSmoke(Age,Eye);
     }
     else LowAircraft.Reset();
-    const FVector Course(.932327,.361615,0.);
-    const double Run=FMath::Fmod(Time*172.+18400.,38000.);
-    const FVector Jet=FVector(80.,-1250.,2700.)+Course*(Run-19000.);
-    Airliner->SetWorldLocationAndRotation(Jet*100.,Course.Rotation());
-    if (DistantSky) DistantSky->SetVectorParameterValue(TEXT("JetTrack"),FLinearColor(Jet.X,Jet.Y,Jet.Z,Run/172.));
+    // Fixed world routes. The offshore crossing is already in progress when
+    // the yacht leaves Skipper Cay and stays clear of the higher-angle pass.
+    auto Cruise=[this,Time](UStaticMeshComponent& Plane, FName Track, FName Route,
+                            FVector Midpoint, FVector Course, double InitialM)
+    {
+        constexpr double Speed=172., Length=38000.;
+        const double Run=FMath::Fmod(Time*Speed+InitialM,Length);
+        const FVector Jet=Midpoint+Course*(Run-Length*.5);
+        Plane.SetWorldLocationAndRotation(Jet*100.,Course.Rotation());
+        if (DistantSky)
+        {
+            DistantSky->SetVectorParameterValue(Track,FLinearColor(Jet.X,Jet.Y,Jet.Z,Run/Speed));
+            DistantSky->SetVectorParameterValue(Route,FLinearColor(Course.X*Speed,Course.Y*Speed,Length/Speed));
+        }
+    };
+    Cruise(*Airliner,TEXT("JetTrack"),TEXT("JetRoute"),{80.,-1250.,2700.},{.932327,.361615,0.},18400.);
+    Cruise(*CrossingAirliner,TEXT("CrossingTrack"),TEXT("CrossingRoute"),{17200.,-3100.,3200.},{-.28,-.96,0.},9000.);
 }
