@@ -1,4 +1,5 @@
 #if WITH_DEV_AUTOMATION_TESTS
+#include "SailingLocalization.h"
 
 #include "Animation/AnimSequence.h"
 #include "Camera/CameraTypes.h"
@@ -264,6 +265,68 @@ bool FMeridianPierImpact::RunTest(const FString&)
         Hull->SetPhysicsAngularVelocityInRadians(Spin);
         return true;
     }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianHouseWalk,"Sailing.Meridian.HouseWalk",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::NonNullRHI|EAutomationTestFlags::EngineFilter)
+
+bool FMeridianHouseWalk::RunTest(const FString&)
+{
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* Player=World ? Cast<ASailingPlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Yacht=Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
+    if (!Yacht || !Yacht->Meridian()) return false;
+    auto& Explorer=Yacht->Explorer();
+    if (!Explorer.Away()) Yacht->ToggleExplorer();
+    ON_SCOPE_EXIT { Explorer.ClearInput(); if (Explorer.Away()) Yacht->ToggleExplorer(); };
+    TInlineComponentArray<UStaticMeshComponent*> Meshes(Yacht->Meridian());
+    int32 Count=0, Casters=0;
+    for (auto* Door : Meshes)
+    {
+        const UStaticMesh* Mesh=Door->GetStaticMesh();
+        if (!Mesh) continue;
+        const FName Name=Mesh->GetFName();
+        if (Door->bCastHiddenShadow && Mesh->GetPathName().Contains(TEXT("/IslandHouses/"))) ++Casters;
+        const bool Pilot=Name==TEXT("SM_PilotHouseFrontDoor");
+        const bool Modern=Name==TEXT("SM_M15_FrontDoor");
+        if (!Pilot && !Modern && Name!=TEXT("SM_SuppliedHausDoor")) continue;
+        ++Count;
+        const FVector In=Door->GetRightVector();
+        const FVector Threshold=Door->GetComponentLocation()+Door->GetForwardVector()*(Pilot ? -42.1 : Modern ? 73.75 : 42.765);
+        const FVector Porch=Threshold-In*150.;
+        FHitResult Floor;
+        const FString Id=Mesh->GetName()+TEXT(" at ")+LocalXY(Threshold).ToString();
+        if (!TestTrue(Id+TEXT(" has a dry approach"),World->LineTraceSingleByChannel(Floor,
+            Porch+FVector(0,0,45),Porch-FVector(0,0,95),ECC_Visibility))) continue;
+        Explorer.Arrive(*Yacht,Floor.ImpactPoint,true);
+        const FRotator View=Explorer.GetComponentRotation();
+        Explorer.Look(FMath::FindDeltaAngleDegrees(View.Yaw,In.Rotation().Yaw)/.13,-View.Pitch/.13);
+        if (!TestEqual(Id+TEXT(" offers entry"),Explorer.Prompt(*Yacht),FString(TEXT("E   Open door")))) continue;
+        const auto Tap=[&]()
+        {
+            Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E,IE_Pressed,1.f));
+            Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E,IE_Released,0.f));
+        };
+        Tap();
+        for (double Direction : {1.,-1.})
+        {
+            Explorer.SetMovement({Direction,0.},false,false,false);
+            for (int32 Frame=0;Frame<120;++Frame)
+            {
+                Explorer.Advance(*Yacht,1.f/60.f);
+                if (Direction*FVector::DotProduct(Explorer.ShoreFooting()-Threshold,In)>(Direction>0. ? 65. : 135.)) break;
+            }
+            Explorer.ClearInput();
+            const double Travel=Direction*FVector::DotProduct(Explorer.ShoreFooting()-Threshold,In);
+            TestTrue(Id+FString::Printf(TEXT(" crosses threshold (%+.0f, %.1f cm)"),Direction,Travel),
+                Explorer.Mode()==ESkipperMode::Shore && Travel>60.);
+        }
+        if (Explorer.Prompt(*Yacht)==TEXT("E   Close door")) Tap();
+        TestTrue(Id+TEXT(" closes again"),Door->GetRightVector().Equals(In,.001));
+    }
+    TestEqual(TEXT("All seven homes have usable front doors"),Count,7);
+    TestEqual(TEXT("Every shell and interior has a single shadow caster"),Casters,14);
     return true;
 }
 
@@ -610,6 +673,35 @@ bool FMeridianShoreMantle::RunTest(const FString&)
     TestTrue(TEXT("An early landing input does not jump in mid-air"),Explorer.ShoreFooting().Z<Descending);
     for (int32 I=0; I<12; ++I) Step();
     TestTrue(TEXT("A jump pressed just before landing fires on ground contact"),Explorer.ShoreFooting().Z>Flat.Z+30.);
+
+    // Same 60 Hz controller and floor for each run-up. Add a take-off
+    // platform for the drops and time the first actual floor contact.
+    for (const double Drop : {0.,75.,150.})
+    {
+        auto* Platform=Drop>0. ? MakeBox({-550.,370.,Drop*.5},{210.,90.,Drop*.5}) : nullptr;
+        for (const bool Sprint : {false,true})
+        {
+            Place(Base+FVector(-735.,370.,Drop),0.);
+            Key(EKeys::LeftShift,Sprint);
+            Key(EKeys::W,true);
+            for (int32 N=0; N<120 && Explorer.ShoreFooting().X<Base.X-370.; ++N) Step();
+            const FVector Launch=Explorer.ShoreFooting();
+            Jump();
+            int32 Frames=0;
+            do { Step(); ++Frames; } while (Frames<100 && !Explorer.StandingOn(*FixtureFloor));
+            const double Distance=FVector::Dist2D(Launch,Explorer.ShoreFooting())*.01;
+            const double Time=Frames/60.;
+            AddInfo(FString::Printf(TEXT("Shore jump %s from %.2f m: %.3f s, %.2f m"),
+                Sprint ? TEXT("run") : TEXT("walk"),Drop*.01,Time,Distance));
+            const double Vz=Sprint ? 3.18 : 4.26;
+            TestTrue(TEXT("Flight time follows gravity at this height"),
+                FMath::Abs(Time-(Vz+FMath::Sqrt(Vz*Vz+2.*9.81*Drop*.01))/9.81)<.05);
+            TestTrue(TEXT("Flight respects take-off pace"),FMath::Abs(Distance-Time*(Sprint ? 8.64 : 3.6))<.25);
+            Key(EKeys::W,false);
+            Key(EKeys::LeftShift,false);
+        }
+        if (Platform) Platform->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    }
 
     auto* StepTop=MakeBox({90.,-252.,17.},{90.,65.,17.});
     auto* StepRoof=MakeBox({94.,-252.,196.},{120.,65.,10.});
@@ -1118,7 +1210,13 @@ bool FMeridianAutoMooringTest::RunTest(const FString&)
         Yacht->ToggleExplorer();
         Yacht->DriveHelm(.016f,0,0,0);
         TestFalse(TEXT("Returning without a departure command keeps the lines"),Yacht->ReadHelm().Mooring.bReleasing);
-        if (Command==0) Tap(EKeys::E);
+        if (Command==0)
+        {
+            Tap(EKeys::E);
+            TestTrue(TEXT("E can land again without releasing secured lines"),
+                Yacht->Explorer().Mode()==ESkipperMode::Shore && !Yacht->ReadHelm().Mooring.bReleasing);
+            Tap(EKeys::T);
+        }
         else if (Command==1) Tap(EKeys::SpaceBar);
         else if (Command==2) Tap(EKeys::W);
         else if (Command==3) Tap(EKeys::S);
@@ -1145,7 +1243,18 @@ bool FMeridianAutoMooringTest::RunTest(const FString&)
     Place(Berth + FVector2D(0.,-43.), 65., 290.);
     if (!Refused(TEXT("A distant berth cannot disembark or acquire a yacht"))) return false;
     Place(OriginM + Cays()[0].Rim(-UE_DOUBLE_HALF_PI) - FVector2D(0.,2.), 0., 0.);
-    if (!Refused(TEXT("A shallow approach cannot disembark or acquire a yacht"))) return false;
+    const auto StepAshore = [&](const TCHAR* Reason)
+    {
+        const FTransform Before=Yacht->GetActorTransform();
+        Tap(EKeys::E);
+        if (!TestTrue(Reason,Yacht->Explorer().Mode()==ESkipperMode::Shore &&
+            Yacht->MooringInterrupted() && Yacht->GetActorTransform().Equals(Before))) return false;
+        Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
+        Yacht->Tick(.1f);
+        Tap(EKeys::T);
+        return TestFalse(TEXT("The stopped yacht can be taken back"),Yacht->Explorer().Away());
+    };
+    if (!StepAshore(TEXT("E lands from the shore side without driving through the pier"))) return false;
 
     const auto Stage = [=]() { Place(Berth + FVector2D(-8.,-13.), 62., 300.); };
     Stage();
@@ -1153,9 +1262,9 @@ bool FMeridianAutoMooringTest::RunTest(const FString&)
     TestTrue(TEXT("A clear approach offers the E action"),Offered.StartsWith(TEXT("E ")));
     Obstruction->SetActorLocation(FVector(Berth, .25)*100.);
     Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-    TestFalse(TEXT("An obstruction immediately removes the E prompt"),
+    TestTrue(TEXT("An obstruction leaves E available"),
         Yacht->Meridian()->HelmPrompt(*Yacht).StartsWith(TEXT("E ")));
-    if (!Refused(TEXT("An occupied berth cannot disembark or acquire a yacht"))) return false;
+    if (!StepAshore(TEXT("An occupied berth permits landing but prevents automatic docking"))) return false;
     Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     TestEqual(TEXT("Clearing the berth restores the prompt without a timer"),Yacht->Meridian()->HelmPrompt(*Yacht),Offered);
 
@@ -1163,7 +1272,9 @@ bool FMeridianAutoMooringTest::RunTest(const FString&)
     Box->SetBoxExtent(FVector(690.,40.,90.));
     Obstruction->SetActorLocation(At(Head - FVector2D(0.,PierHalfWidth-.64), VisitorDeckM+.95));
     Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-    if (!Refused(TEXT("A blocked standing capsule prevents disembarking"))) return false;
+    Stage();
+    if (!StepAshore(TEXT("A blocked gangway redirects the skipper onto clear boards"))) return false;
+    Stage();
     Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Box->SetBoxExtent(FVector(150.,110.,105.));
     Obstruction->SetActorLocation(FVector(Berth, .25)*100.);
@@ -1453,7 +1564,7 @@ bool FMeridianVisitTest::RunTest(const FString&)
         Explorer.Advance(*Yacht,.51f);
         if (!TestTrue(TEXT("The gangway also leads back to the pier"), Explorer.Mode()==ESkipperMode::Shore)) return false;
         Yacht->ToggleExplorer();
-        Tap(EKeys::E);
+        Tap(EKeys::T);
         for (int32 I=0; I<6; ++I) Yacht->Tick(.1f);
         if (!TestFalse(TEXT("The helm regains control after casting off"),Yacht->ReadHelm().Mooring.Active())) return false;
     }
@@ -1481,6 +1592,12 @@ bool FMeridianVisitTest::RunTest(const FString&)
     auto& Wallet=*World->GetGameInstance()->GetSubsystem<USailingWallet>();
     if (!TestTrue(TEXT("The office contract has a charted destination"),City.ContractLocation().IsSet())) return false;
     const FVector2D Destination=*City.ContractLocation();
+    Tap(EKeys::Q);
+    Tap(EKeys::F);
+    if (!TestTrue(TEXT("The chart plots the new delivery without a manual pin"),
+        Player->ChartView().WaypointPosition()==City.ContractLocation() &&
+        Player->ChartView().WaypointCaption()==Sailing::Localization::String(TEXT("Delivery")))) return false;
+    Tap(EKeys::Q);
     const auto Claim=[&]()
     {
         Tap(EKeys::T);

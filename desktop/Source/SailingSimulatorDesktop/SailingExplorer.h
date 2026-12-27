@@ -43,6 +43,8 @@ public:
     void SetRearLook(bool bEnabled) { bRearLook=bEnabled; }
     void Arrive(const ASailingYachtPawn& Yacht, FVector Point, bool bWalking);
     TOptional<FVector> ClearPierFooting(const ASailingYachtPawn& Yacht, FVector Point) const;
+    TOptional<FVector> PierLanding(const ASailingYachtPawn& Yacht, int32 Berth, FVector2D FromM) const;
+    int32 RiddenPier() const;
     void StepOffAtPier(const ASailingYachtPawn& Yacht, FVector Point);
     void BoardAtHelm(const ASailingYachtPawn& Yacht);
     bool StartGangway(const ASailingYachtPawn& Yacht, FVector DeckFeet, FVector PierFeet, bool bAshore);

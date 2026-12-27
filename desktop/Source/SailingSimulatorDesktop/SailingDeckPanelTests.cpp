@@ -211,7 +211,9 @@ public:
         case 3:
             Photo(TEXT("graphics.png"));
             Tap(EKeys::Tab);
-            CheckPaused(TEXT("Tab leaves the paused settings page open"),ESailingPausePage::Graphics);
+            Test.TestTrue(TEXT("Tab opens the hold without resuming"),Player->GetPanel()==ESailingPanel::Gear && Player->IsPaused());
+            Tap(EKeys::Tab);
+            CheckPaused(TEXT("Tab restores the paused settings page"),ESailingPausePage::Graphics);
             break;
         case 4:
             Tap(EKeys::Escape);
@@ -382,6 +384,8 @@ public:
             Photo(TEXT("cargo-hint.png"));
             break;
         case 16:
+            // Restore the hold for the next inventory test in this world.
+            Tap(EKeys::One);
             Tap(EKeys::Tab);
             return true;
         default: return true;

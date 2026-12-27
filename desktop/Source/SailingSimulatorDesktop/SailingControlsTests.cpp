@@ -52,6 +52,7 @@ bool FSailingWindowInputTest::RunTest(const FString&)
     Tap(EKeys::Escape);
     TestTrue(TEXT("Escape from gear restores focused settings"),Player->GetPanel()==ESailingPanel::World);
     Tap(EKeys::Escape);
+    TestTrue(TEXT("A second Escape immediately returns from restored settings to the helm"),Player->GetPanel()==ESailingPanel::None);
     // No preparatory click or explicit focus. Enter through the focused Slate window.
     Tap(EKeys::M);
     TestTrue(TEXT("The first M in the game window reaches the sound control"), Player->Sound().Enabled() != Before);

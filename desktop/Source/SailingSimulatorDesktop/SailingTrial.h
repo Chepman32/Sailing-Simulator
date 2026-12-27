@@ -106,7 +106,7 @@ public:
     ASailingJetSki* RegisterExpedition(FVector2D Position,double Heading);
     USailingEntryBubbles& EntryBubbles() const { return *Bubbles; }
     void ToggleExplorer();
-    TOptional<FVector> FindTravelSpot(FVector2D PinM) const;
+    TOptional<FVector> FindTravelSpot(FVector2D PinM, bool* OutOnFoot = nullptr) const;
     bool TravelTo(FVector ApprovedSpot);
     uint32 TravelSequence() const { return TravelSerial; }
     FVector WorldFocus() const;

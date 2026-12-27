@@ -181,6 +181,16 @@ public:
 
     FReply OnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override
     {
+        if (!Event.GetModifierKeys().AnyModifiersDown() && (Event.GetKey()==EKeys::Tab ||
+            (Event.GetKey()==EKeys::H && Current()==EPage::Controls)))
+        {
+            if (Player.IsValid() && !Event.IsRepeat())
+            {
+                if (Event.GetKey()==EKeys::H) Player->ShowPauseHelp();
+                else Player->ToggleInventory();
+            }
+            return FReply::Handled();
+        }
         if (Event.GetKey() == EKeys::P && !Event.GetModifierKeys().AnyModifiersDown() &&
             (Current() == EPage::Graphics || Current() == EPage::Preview))
         {
@@ -266,9 +276,6 @@ private:
         };
         auto Button = SNew(SButton).OnHovered_Lambda([this] { if (Player.IsValid()) Player->InterfaceCue(TEXT("UI_Hover")); }).ButtonStyle(&PanelButtonStyle()).ContentPadding(FMargin(0))
             .ToolTipText(Localized(Label)).AccessibleText(Localized(Label))
-            .ButtonColorAndOpacity_Lambda([Active, bResume] {
-                return bResume ? Seafoam : Active() ? FLinearColor(.039f,.124f,.131f) : FLinearColor(.023f,.055f,.066f);
-            })
             .OnClicked_Lambda([Run = MoveTemp(Run)] { Run(); return FReply::Handled(); })
             [SNew(SHorizontalBox)
                 + SHorizontalBox::Slot().AutoWidth()
@@ -282,6 +289,13 @@ private:
                     + SVerticalBox::Slot().AutoHeight()
                     [SNew(SBox).Visibility(Detail.IsSet() ? EVisibility::Visible : EVisibility::Collapsed)
                         [Type(Detail, 12, Quiet)]]]];
+        const TWeakPtr<SButton> WeakButton=Button;
+        Button->SetBorderBackgroundColor(TAttribute<FSlateColor>::CreateLambda([WeakButton,Active,bResume]() -> FSlateColor {
+            const auto Control=WeakButton.Pin();
+            if (Control && Control->HasKeyboardFocus())
+                return bResume ? FLinearColor(.98f,.72f,.27f) : FLinearColor(.30f,.16f,.038f);
+            return bResume ? Seafoam : Active() ? FLinearColor(.039f,.124f,.131f) : FLinearColor(.023f,.055f,.066f);
+        }));
         if (Destination) Links.Add(*Destination, Button);
         return Button;
     }
@@ -335,7 +349,9 @@ private:
                     .StepSize(.05f).RequiresControllerLock(false).SliderBarColor(Seafoam).SliderHandleColor(Ink)
                     .OnValueChanged_Lambda([this](float Scale) { if (Player.IsValid()) Player->SetMouseSensitivity(Scale); })]]
                 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16,0,0,0)
-                [Type(TAttribute<FText>::CreateLambda([Value] { return FText::AsPercent(Value()); }),14,Seafoam,true)]];
+                [Type(TAttribute<FText>::CreateLambda([Value] { return FText::AsPercent(Value()); }),14,Seafoam,true)]]
+            + SVerticalBox::Slot().AutoHeight().Padding(0,16,0,0)
+            [Action(Localized(TEXT("Keyboard and mouse · H")), [this] { if (Player.IsValid()) Player->ShowPauseHelp(); })];
     }
 
     TSharedRef<SWidget> LanguagePage()

@@ -489,12 +489,21 @@ def underwater_optics(name):
     color = shader(asset, """
         float3 ray = -normalize(ViewRay);
         float meters = min(350., DepthCm.r*.01/max(.15,dot(ray,ResolvedView.ViewForward)));
-        // On an upward ray only the segment below the interface scatters light.
-        if (ray.z > .014) meters = min(meters,(EyeDepth+.18)/ray.z);
+        // Keep grazing rays in the water column. A hard elevation cutoff
+        // abruptly exposes the sky between the sea mesh and the horizon.
+        float exitPath = (max(0.,EyeDepth)+.018)/max(ray.z,.00001);
+        float upward = smoothstep(.015,.23,ray.z);
+        meters = lerp(meters,min(meters,exitPath),upward);
         // Camera-to-object extinction in inverse metres. Clear water transmits
         // about 70% of green light across 20 m of reef. Storms stir up sediment.
         float murk = lerp(1.,2.8,Weather) * (1.+.22*smoothstep(8.,35.,EyeDepth));
-        float3 transmission = exp(-meters*murk*float3(.076,.018,.012));
+        // At shallow angles the underside reflects the submerged surroundings.
+        // The first depth sample ends at the interface, before that reflected
+        // light has crossed the water. Fade its extra path out at Snell's window.
+        float reflected = smoothstep(-.035,.055,ray.z)*(1.-smoothstep(.56,.74,ray.z));
+        float interfaceHit = smoothstep(-.12,.04,meters*ray.z-max(0.,EyeDepth));
+        float opticalPath = meters + 9.*reflected*interfaceHit;
+        float3 transmission = exp(-opticalPath*murk*float3(.096,.025,.012));
         float3 waterLight = Lighting * exp(-EyeDepth*.040) * float3(.035,.170,.245);
         float3 fromSun = refract(-SunDir,float3(0,0,1),1./1.333);
         float sunUp = smoothstep(.013,.21,SunDir.z);
@@ -528,7 +537,10 @@ def underwater_optics(name):
         }
         float3 volume = waterLight*phase*(1.-transmission);
         volume += Lighting * float3(.070,.224,.245) * shafts * (1.-transmission);
-        return lerp(Image.rgb,Image.rgb*transmission + volume,smoothstep(.025,.36,EyeDepth));
+        // A wave can cover the near plane a frame before the eye crosses.
+        // Begin with downward rays and finish on the upper part of the view.
+        float submerged = smoothstep(-.09,-.015,EyeDepth-.12*max(0.,ray.z));
+        return lerp(Image.rgb,Image.rgb*transmission + volume,submerged);
         """, {"Image": (scene, "Color"), "DepthCm": (depth,"Color"),
               "ViewRay": expression(asset,unreal.MaterialExpressionCameraVectorWS),
               "Eye": expression(asset,unreal.MaterialExpressionCameraPositionWS),
@@ -1794,7 +1806,7 @@ def water_fields(asset, world, grid, pixel, time, scale):
         result.xyz+=restore*float3(shelter.x*unresolved.x,Local.y*unresolved.yz+height*shelter.yz);
         return result;
         """,{**waves,**city_inputs,"Coast":pixel_coast,"Footprint":pixel,"Grid":grid,"Resolved":resolved,"Local":local_film,"Fleet":distant_fleet},OUTPUT.CMOT_FLOAT4)
-    return surface, pixel_coast, offset, film, distant_fleet, {name:contacts[name] for name in ("NearWhalePrint","FarWhalePrint")}
+    return surface, pixel_coast, offset, film, distant_fleet, contacts["WakePose"], {name:contacts[name] for name in ("NearWhalePrint","FarWhalePrint")}
 
 
 def sample_texture(asset, texture, coordinates, *, normal=False, linear=False):
@@ -1839,7 +1851,7 @@ def water(source):
     # until the wavelength falls below a pixel, including beyond the last displaced ring.
     pixel = shader(asset, "return max(length(ddx(P.xy)),length(ddy(P.xy)))*.005;",
                    {"P": world}, OUTPUT.CMOT_FLOAT1)
-    sea, coast, offset, orbit, fleet, whale_prints = water_fields(asset,world,grid,pixel,time,scale)
+    sea, coast, offset, orbit, fleet, wake_pose, whale_prints = water_fields(asset,world,grid,pixel,time,scale)
     view = expression(asset, unreal.MaterialExpressionCameraVectorWS)
     side = expression(asset, unreal.MaterialExpressionTwoSidedSign)
     eye_distance = expression(asset, unreal.MaterialExpressionPixelDepth)
@@ -2363,16 +2375,16 @@ def water(source):
         """, {"View":view,"N":normal,"Foam":foam,"Side":side,"Path":depth,
               "EyeDistance":eye_distance}, OUTPUT.CMOT_FLOAT2)
     assign(refraction, PROP.MP_REFRACTION)
-    # Integrate the diffuse part of the water column separately. Projecting a
-    # sharp surface shadow through all forty metres made a sail look like a fin.
-    # Keep the total extinction so the visibility of hulls and reef stays depth dependent.
-    # Clear ocean and the shallow carbonate shelf share the same extinction.
-    # More of the surviving green and blue light returns to the eye over sand.
+    # Let the engine shadow the sunlit surface layer near the yacht. Keep the
+    # deeper diffuse column so the sail shadow cannot extend to the seabed.
+    # WakePose is valid even at rest and reverses about the hull centre.
+    sun_share = shader(asset, """
+        float2 d=P.xy*.01-(Pose.xy+4.7*Pose.zw);
+        float nearBoat=1.-smoothstep(16.,35.,length(d));
+        return Side>0 ? nearBoat*.62 : 0.;
+        """, {"P":world,"Pose":wake_pose,"Side":side},OUTPUT.CMOT_FLOAT1)
     scattering = (.000031, .000104, .000143)
-    diffuse_fraction = .94
-    direct = tuple(s * (1 - diffuse_fraction) for s in scattering)
-    absorption = tuple(e - d for e, d in zip(WATER_EXTINCTION_CM, direct))
-    diffuse_albedo = tuple(diffuse_fraction * s / e for s, e in zip(scattering, WATER_EXTINCTION_CM))
+    diffuse_albedo = tuple(.94*s/e for s,e in zip(scattering,WATER_EXTINCTION_CM))
     # Bubbles and suspended sediment shorten the visible path below gale crests.
     # Apply the same extinction to the separate diffuse and refraction paths.
     turbidity = shader(asset, """
@@ -2435,7 +2447,7 @@ def water(source):
         // leave the underwater camera, deep sea and storm response intact.
         float shelf=step(0.,Side)*(1.-smoothstep(2.,13.,Depth.y))*(1.-smoothstep(1.35,3.6,Scale));
         float3 albedo=DiffuseAlbedo+shelf*float3(.014,.22,.15);
-        float3 volume=(albedo*waterK+mineral*Sediment)/opticalK*(1-exp(-opticalK*pathCm));
+        float3 volume=((1.-SunShare)*albedo*waterK+mineral*Sediment)/opticalK*(1-exp(-opticalK*pathCm));
         // Mix the forward transmission with scattering in a shallow bubble
         // layer. The wake receives a fraction of daylight, as the clear sea does.
         float clear=exp(-BubbleDepth);
@@ -2451,23 +2463,30 @@ def water(source):
         """, {"Sun": expression(asset, ground_light), "Moon": expression(asset, ground_light, light_index=1),
               "SunDir": expression(asset, unreal.MaterialExpressionSkyAtmosphereLightDirection),
               "MoonDir": expression(asset, unreal.MaterialExpressionSkyAtmosphereLightDirection, light_index=1),
-              "DiffuseAlbedo": number(asset, diffuse_albedo), "Extinction": extinction,"Turbidity":turbidity,"Sediment":sediment,
+              "DiffuseAlbedo": number(asset, diffuse_albedo), "SunShare":sun_share, "Extinction": extinction,"Turbidity":turbidity,"Sediment":sediment,
               "Depth": depth, "Opacity": opacity, "Shore": shore, "Cosine":view_cos, "Window":window,"Transmission":transmission,
               "ViewDir": view, "Sea":sea,"Scale":scale,"Side":side,"BubbleDepth":bubble_depth}, OUTPUT.CMOT_FLOAT3)
     output = expression(asset, unreal.MaterialExpressionSingleLayerWaterMaterialOutput, -95, 1190)
-    for pin, value in {
-        "ScatteringCoefficients": direct,
-        "AbsorptionCoefficients": absorption,
-        "PhaseG": .25,
-    }.items():
-        coefficient=number(asset,value)
-        if pin in ("AbsorptionCoefficients","ScatteringCoefficients"):
-            # UE applies these coefficients to the distance beyond the surface.
-            # Below water this part of the ray is in air.
-            extra = "+Sediment" if pin == "AbsorptionCoefficients" else ""
-            coefficient=shader(asset,f"return Side > 0 ? K*Turbidity{extra} : 0.;",
-                               {"K":coefficient,"Turbidity":turbidity,"Side":side,"Sediment":sediment},OUTPUT.CMOT_FLOAT3)
-        link(coefficient, output, pin)
+    # Single Layer Water integrates the view path only. Account for attenuation
+    # down from the surface as in the diffuse integral, and conserve extinction.
+    direct = shader(asset, """
+        float3 k=Extinction*Turbidity+Sediment;
+        float ratio=1.+sqrt(.4375+.5625*Cosine*Cosine)/(.74+.26*saturate(SunDir.z));
+        float3 path=max(.001,k*Depth.x);
+        float3 gain=(1.-exp(-ratio*path))/(ratio*(1.-exp(-path)));
+        float shelf=(1.-smoothstep(2.,13.,Depth.y))*(1.-smoothstep(1.35,3.6,Scale));
+        float3 albedo=DiffuseAlbedo+shelf*float3(.014,.22,.15);
+        return Side>0 ? (Base+gain*SunShare*albedo*Extinction)*Turbidity : 0.;
+        """, {"Base":number(asset,tuple(.06*s for s in scattering)), "DiffuseAlbedo":number(asset,diffuse_albedo),
+              "Extinction":extinction,"Turbidity":turbidity,"Sediment":sediment,"SunShare":sun_share,
+              "Cosine":view_cos,"SunDir":expression(asset,unreal.MaterialExpressionSkyAtmosphereLightDirection),
+              "Depth":depth,"Scale":scale,"Side":side},OUTPUT.CMOT_FLOAT3)
+    absorption = shader(asset,"return Side>0 ? Extinction*Turbidity+Sediment-Direct : 0.;",
+                        {"Extinction":extinction,"Turbidity":turbidity,"Sediment":sediment,
+                         "Direct":direct,"Side":side},OUTPUT.CMOT_FLOAT3)
+    link(direct, output, "ScatteringCoefficients")
+    link(absorption, output, "AbsorptionCoefficients")
+    link(number(asset,.25), output, "PhaseG")
     link(behind, output, "ColorScaleBehindWater")
     # The single-layer model compiles only once all four optical inputs exist.
     asset.set_editor_property("shading_model", MAT.MSM_SINGLE_LAYER_WATER)

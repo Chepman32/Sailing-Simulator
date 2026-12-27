@@ -38,11 +38,13 @@ public:
     float WalkPhase(const UAnimSequence& Clip) const;
     void Attend(float Yaw,float Nod,float Gesture,float Dt);
     FRotator HeadTurn() const { return Head; }
+    bool Walking() const { return bWalking; }
     float ArmLift() const { return Hand; }
 protected:
     FAnimInstanceProxy* CreateAnimInstanceProxy() override;
     void DestroyAnimInstanceProxy(FAnimInstanceProxy* InProxy) override;
 private:
     FRotator Head=FRotator::ZeroRotator;
+    bool bWalking=false;
     float Hand=0.f;
 };

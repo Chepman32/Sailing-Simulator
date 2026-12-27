@@ -5,6 +5,8 @@
 #include "EngineUtils.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "SailingTreeCollision.h"
 #include "SailingBodyCollision.h"
 #include "SailingCollection.h"
 #include "SailingMooringComponent.h"
@@ -16,6 +18,7 @@ using namespace Sailing::Islands;
 namespace
 {
 constexpr double CoastalPalmSpacingM=11.;
+constexpr double GlassLiftApproachY=4.55;
 constexpr double CoastalPalmHeightCm=800.;
 const FVector CoastalPalmScale(1.17,1.17,1.35);
 const FName SinglePalm(TEXT("Coastal_CoconutPalm1"));
@@ -76,22 +79,11 @@ constexpr double Modern15EntryY=-.4625;
 const FHousePlacement HousePlacements[] = {
     {TEXT("Moon Shell"),{-731.,476.},{-742.,449.},0.,MoonShellFindKey,{-.60,-1.34},Sailing::Cargo::EItem::Driftwood,EHouseDesign::Pilot},
     {TEXT("Moon Shell"),{-658.,476.},{-658.46,457.95},-90.,{-658,476,-2},{2.9,Modern15EntryY},Sailing::Cargo::EItem::Token,EHouseDesign::Modern15},
-    {TEXT("Moon Shell"),{-663.,524.},{-646.36,523.27},0.,{-663,524,-3},{4.24,HausEntryY},Sailing::Cargo::EItem::Pendant,EHouseDesign::Haus}
-};
-
-struct FExteriorHousePlacement
-{
-    const TCHAR* Island;
-    const TCHAR* Asset;
-    FVector2D Centre;
-    double Yaw, Elevation;
-};
-
-const FExteriorHousePlacement ExteriorHousePlacements[] = {
-    {TEXT("Juniper Cay"),TEXT("ModernMinimalist"),{-768.,-20.},90.,0.},
-    {TEXT("Juniper Cay"),TEXT("SuburbanV2"),{-603.,-26.},135.,0.},
-    {TEXT("Mangrove Key"),TEXT("Szozda"),{517.,-332.},135.,0.},
-    {TEXT("Mangrove Key"),TEXT("PoolVilla"),{424.,-323.},0.,.20}
+    {TEXT("Moon Shell"),{-663.,524.},{-646.36,523.27},0.,{-663,524,-3},{4.24,HausEntryY},Sailing::Cargo::EItem::Pendant,EHouseDesign::Haus},
+    {TEXT("Juniper Cay"),{-768.,-20.},{-767.54,-7.},90.,{},{},Sailing::Cargo::EItem::None,EHouseDesign::Modern15},
+    {TEXT("Juniper Cay"),{-603.,-26.},{-615.,-32.},210.,{},{},Sailing::Cargo::EItem::None,EHouseDesign::Haus},
+    {TEXT("Mangrove Key"),{517.,-332.},{525.,-323.},135.,{},{},Sailing::Cargo::EItem::None,EHouseDesign::Pilot},
+    {TEXT("Mangrove Key"),{424.,-323.},{431.,-312.},60.,{},{},Sailing::Cargo::EItem::None,EHouseDesign::Modern15}
 };
 
 bool ReservePalmPosition(TArray<FVector2D>& PlantedM,FVector2D PlaceM)
@@ -131,23 +123,76 @@ void ASailingMegaIsland::SpaceOriginalPalms()
     }
 }
 
+void USailingTreeCollision::BuildWood(FName Mesh)
+{
+    Wood=NewObject<UBodySetup>(this,NAME_None,RF_Transient);
+    Wood->bNeverNeedsCookedCollisionData=true;
+    Wood->CollisionTraceFlag=CTF_UseSimpleAsComplex;
+    // Local centre lines in cm measured from the bark sections of LOD 0.
+    // Each species shares one compound shape, with one body per planted tree.
+    const auto Limb=[this](FVector A,FVector B,double Radius)
+    {
+        auto& Branch=Wood->AggGeom.SphylElems.AddDefaulted_GetRef();
+        Branch.Center=(A+B)*.5;
+        Branch.Rotation=FRotationMatrix::MakeFromZ(B-A).Rotator();
+        Branch.Radius=Radius;
+        Branch.Length=FMath::Max(1.,(B-A).Size()-Radius);
+    };
+    if (Mesh==TEXT("SM_IslandTree02"))
+    {
+        Limb({8,0,0},{10,8,102},47);
+        Limb({10,8,86},{-10,54,133},38);
+        Limb({-10,54,133},{-85,47,205},29);
+        Limb({-85,47,205},{-124,216,330},21);
+        Limb({-85,47,205},{-80,-42,321},18);
+        Limb({-85,47,205},{-140,22,356},16);
+        Limb({-10,54,130},{42,83,220},31);
+        Limb({42,83,220},{86,218,320},23);
+        Limb({42,83,220},{-9,215,320},17);
+        Limb({42,83,220},{90,25,355},15);
+        Limb({32,-20,80},{30,-15,172},18);
+    }
+    else if (Mesh==TEXT("SM_JacarandaTree"))
+    {
+        Limb({8,0,0},{16,-9,103},43);
+        Limb({16,-9,88},{-25,-32,194},26);
+        Limb({-25,-32,194},{-96,-164,284},17);
+        Limb({-25,-32,194},{-174,6,340},19);
+        Limb({-25,-32,194},{13,-61,380},14);
+        Limb({22,-5,87},{67,14,163},28);
+        Limb({67,14,163},{87,109,350},18);
+        Limb({67,14,163},{181,-7,239},23);
+        Limb({181,-7,239},{199,39,325},15);
+        Limb({181,-7,239},{193,-95,325},15);
+    }
+    else if (Mesh==TEXT("SM_CoconutPalm"))
+    {
+        // The inland coconut mesh is a clump with several separate stems.
+        Limb({-76,11,0},{-180,-124,200},30);
+        Limb({-180,-124,200},{-71,-260,400},22);
+        Limb({-68,0,0},{-150,89,200},30);
+        Limb({-150,89,200},{-239,78,400},23);
+        Limb({54,0,0},{-4,48,200},32);
+        Limb({-4,48,200},{-135,-42,400},24);
+        Limb({44,-30,0},{41,-61,200},29);
+        Limb({41,-61,200},{-34,-47,300},23);
+    }
+    else
+    {
+        Limb({0,0,0},{12,-4,200},24);
+        Limb({12,-4,200},{52,-13,470},19);
+    }
+}
+
 void ASailingMegaIsland::FinishVegetation(const Sailing::FShoreMap& ShoreMap)
 {
     // Filter the cooked groves and the generated batches in the same world
     // space before building their render trees and the player's obstacles.
-    TArray<FTransform> Trunks;
+    TMap<FName,TArray<FTransform>> Trunks;
     const auto IsTree=[](FName Mesh)
     {
         return Mesh==TEXT("SM_IslandTree02") || Mesh==TEXT("SM_JacarandaTree") ||
             Mesh.ToString().StartsWith(TEXT("SM_CoconutPalm"));
-    };
-    const auto AddTrunk=[&](FName Mesh, const FTransform& Pose)
-    {
-        // Tree pivots are at soil level. Keep the canopy and fronds passable.
-        const double Diameter=Mesh==TEXT("SM_JacarandaTree") ? 62. : Mesh==TEXT("SM_IslandTree02") ? 51. : 44.;
-        const double Height=Mesh==TEXT("SM_IslandTree02") ? 205. : 320.;
-        Trunks.Emplace(Pose.GetRotation(),Pose.TransformPosition(FVector(0,0,Height*.5)),
-            Pose.GetScale3D()*FVector(Diameter,Diameter,Height)*.01);
     };
     const auto Filter=[&](UInstancedStaticMeshComponent* Plants)
     {
@@ -161,7 +206,7 @@ void ASailingMegaIsland::FinishVegetation(const Sailing::FShoreMap& ShoreMap)
             FTransform Root;
             if (!Plants->GetInstanceTransform(I,Root,true)) continue;
             if (!ShoreMap.CanPlant(FVector2D(Root.GetLocation())*.01)) Remove.Add(I);
-            else if (Tree) AddTrunk(Mesh,Root);
+            else if (Tree) Trunks.FindOrAdd(Mesh).Add(Root);
         }
         if (!Remove.IsEmpty()) Plants->RemoveInstances(Remove,true);
     };
@@ -180,19 +225,24 @@ void ASailingMegaIsland::FinishVegetation(const Sailing::FShoreMap& ShoreMap)
         if (!IsTree(Mesh)) continue;
         Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         if (ShoreMap.CanPlant(FVector2D(Component->GetComponentLocation())*.01))
-            AddTrunk(Mesh,Component->GetComponentTransform());
+            Trunks.FindOrAdd(Mesh).Add(Component->GetComponentTransform());
         else Component->SetVisibility(false);
     }
-    auto* Stems=NewObject<UInstancedStaticMeshComponent>(this);
-    Stems->SetupAttachment(GetRootComponent());
-    Stems->SetMobility(EComponentMobility::Static);
-    Stems->SetStaticMesh(Asset(TEXT("Cylinder")));
-    Stems->SetVisibility(false);
-    Stems->SetCastShadow(false);
-    Stems->ComponentTags.Add(TEXT("TreeTrunks"));
-    Sailing::SetExplorerObstacle(*Stems);
-    Stems->RegisterComponent();
-    Stems->AddInstances(Trunks,false,true,false);
+    for (const auto& Group : Trunks)
+    {
+        auto* Stems=NewObject<USailingTreeCollision>(this);
+        Stems->SetupAttachment(GetRootComponent());
+        Stems->SetMobility(EComponentMobility::Static);
+        Stems->SetStaticMesh(Asset(TEXT("Cylinder")));
+        Stems->BuildWood(Group.Key);
+        Stems->SetVisibility(false);
+        Stems->SetCastShadow(false);
+        Stems->ComponentTags.Add(TEXT("TreeTrunks"));
+        Sailing::SetExplorerObstacle(*Stems);
+        // Register the island transform before converting world-space roots to local space.
+        Stems->RegisterComponent();
+        Stems->AddInstances(Group.Value,false,true,false);
+    }
 }
 
 void ASailingMegaIsland::PopulateBeach(const TArray<FVector>& Trail,int32 Count)
@@ -515,29 +565,32 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
         auto* Shell=Part(ShellMesh,FVector::ZeroVector,Facing);
         if (bPilot) Shell->ComponentTags.Add(TEXT("PilotHouseShell"));
         auto* Interior=Part(InteriorMesh,FVector::ZeroVector,Facing);
+        // One opaque section per part keeps local lights from submitting every
+        // material slot to all six shadow faces. Keep the detailed collision.
+        const auto CastSolid=[&](UStaticMeshComponent* Visible)
+        {
+            const FString Path=Visible->GetStaticMesh()->GetPathName();
+            FString Package,Name;
+            Path.Split(TEXT("."),&Package,&Name);
+            auto* Proxy=LoadObject<UStaticMesh>(nullptr,*(Package+TEXT("Shadow.")+Name+TEXT("Shadow")));
+            if (!Proxy) return;
+            auto* Caster=NewObject<UStaticMeshComponent>(this);
+            Caster->SetupAttachment(Visible);
+            Caster->SetMobility(EComponentMobility::Static);
+            Caster->SetStaticMesh(Proxy);
+            Caster->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Caster->SetCanEverAffectNavigation(false);
+            Caster->SetGenerateOverlapEvents(false);
+            Caster->SetHiddenInGame(true);
+            Caster->SetCastHiddenShadow(true);
+            Caster->SetCastShadow(true);
+            Caster->RegisterComponent();
+            Visible->SetCastShadow(false);
+        };
+        CastSolid(Shell);
+        CastSolid(Interior);
         if (bModern)
         {
-            // Keep the supplied mixed materials and collision on the visible
-            // mesh. The shadow pass uses the same opaque triangles once.
-            const auto CastSolid=[&](UStaticMeshComponent* Visible,const TCHAR* Name)
-            {
-                UStaticMesh* Proxy=LoadPart(Name);
-                if (!Proxy) return;
-                auto* Caster=NewObject<UStaticMeshComponent>(this);
-                Caster->SetupAttachment(Visible);
-                Caster->SetMobility(EComponentMobility::Static);
-                Caster->SetStaticMesh(Proxy);
-                Caster->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-                Caster->SetCanEverAffectNavigation(false);
-                Caster->SetGenerateOverlapEvents(false);
-                Caster->SetHiddenInGame(true);
-                Caster->SetCastHiddenShadow(true);
-                Caster->SetCastShadow(true);
-                Caster->RegisterComponent();
-                Visible->SetCastShadow(false);
-            };
-            CastSolid(Shell,TEXT("SM_M15_ShellShadow"));
-            CastSolid(Interior,TEXT("SM_M15_InteriorShadow"));
             // In SM_M15_Interior the ceiling bulbs are at 2.63–2.79 m.
             // Mount the emitters just below them, clear of the housings.
             AddRoomLight(Position({.33,-.58,Floor+2.58}),455.);
@@ -575,6 +628,9 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
         }
         else
         {
+            // The imported sill has a steep 2 cm bevel on its inside edge.
+            // Cover it with a level tread below the 19 cm walk-down limit.
+            Box(TEXT("Timber"),Position({0.,-3.445,Floor+.09}),{.83,.19,.18},true,House.Yaw);
             const FVector2D Step(Position({-.75,-5.62,0.}));
             const FVector2D RampStart=Step-FVector2D(Facing.RotateVector({0.,1.8,0.}));
             Bar(TEXT("Concrete"),FVector(RampStart,Ground(RampStart)-.05),
@@ -592,44 +648,6 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
             TEXT("House finds require an archived item and a unique house key on %s"),Cay.Name))
             HouseFinds.Add({Shell,At(Position(FVector(House.FindOffset,Floor))),House.FindKey,House.Item,float(House.Yaw+24.)});
     }
-    struct FBuiltExterior
-    {
-        FVector2D Centre, Half;
-        FRotator Rotation;
-    };
-    TArray<FBuiltExterior,TInlineAllocator<2>> BuiltExteriors;
-    for (const FExteriorHousePlacement& Exterior : ExteriorHousePlacements)
-    {
-        if (Cay.TowerMesh || FCString::Strcmp(Cay.Name,Exterior.Island)!=0) continue;
-        const TCHAR* Name=Exterior.Asset;
-        const FString Path=FString::Printf(TEXT("/Game/MegaIsland/IslandHouses/%s/%s/StaticMeshes/%s.%s"),Name,Name,Name,Name);
-        auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path);
-        if (!Mesh) continue;
-
-        const FRotator Facing(0.,Exterior.Yaw,0.);
-        const FBoxSphereBounds Bounds=Mesh->GetBounds();
-        const FVector2D Half=FVector2D(Bounds.BoxExtent)*.01;
-        double High=Ground(Exterior.Centre), Low=High;
-        for (int32 X=-4;X<=4;++X)
-            for (int32 Y=-4;Y<=4;++Y)
-            {
-                const FVector2D Offset(Facing.RotateVector({Half.X*X/4.,Half.Y*Y/4.,0.}));
-                const double Height=Ground(Exterior.Centre+Offset);
-                High=FMath::Max(High,Height);
-                Low=FMath::Min(Low,Height);
-            }
-        if (Low<.60 || High-Low>1.) continue;
-        const double Floor=High+.04+Exterior.Elevation;
-        const double Bottom=Floor+(Bounds.Origin.Z-Bounds.BoxExtent.Z)*.01;
-        if (Bottom>Low)
-            Box(TEXT("Concrete"),FVector(Exterior.Centre,(Low+Bottom)*.5-.055),
-                {Half.X*2.,Half.Y*2.,Bottom-Low+.11},true,Exterior.Yaw);
-        PlaceHouseMesh(Mesh,FVector(Exterior.Centre,Floor),Facing);
-        DressFoundation(Exterior.Centre,Half,Facing,Bottom-.025,Exterior.Centre,
-            58213+Index*401+BuiltExteriors.Num()*89);
-        BuiltExteriors.Add({Exterior.Centre,Half,Facing});
-    }
-
     if (ApronFaces.Num()>0)
     {
         auto* Aprons=NewObject<UProceduralMeshComponent>(this);
@@ -645,13 +663,12 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
         Aprons->RegisterComponent();
     }
 
+    // Keep the eastern walk to the lift free of both stems and low forks.
+    const bool bGlassLift=Cay.TowerMesh && FCString::Strcmp(Cay.TowerMesh,TEXT("Sky_London"))==0;
     const auto ClearHouseApproach=[&](FVector2D Place)
     {
-        if (BuiltExteriors.ContainsByPredicate([&](const FBuiltExterior& Exterior)
-            {
-                const FVector Offset=Exterior.Rotation.UnrotateVector(FVector(Place-Exterior.Centre,0.));
-                return FMath::Abs(Offset.X)<Exterior.Half.X+1.5 && FMath::Abs(Offset.Y)<Exterior.Half.Y+1.5;
-            })) return true;
+        if (bGlassLift && Place.X>Cay.Centre.X+Cay.TowerSize.X*.5 &&
+            FMath::Abs(Place.Y-Cay.Centre.Y-GlassLiftApproachY)<3.5) return true;
         return BuiltHouses.ContainsByPredicate([&](const FHousePlacement* House)
         {
             const FRotator Facing(0.,House->Yaw,0.);
@@ -704,7 +721,9 @@ void ASailingMegaIsland::BuildIsland(const FCay& Cay,int32 Index)
         {
             if (Type==1 && X>0. && Y<10.) continue; // Cruiser boarding side.
             const FVector A(Head+FVector2D(X,Y),Deck);
-            const FVector B=A+FVector(0.,4.5,0.);
+            // Leave a boarding gap beside the launch console at Y=9 m.
+            const bool bLaunchSlip=&Cay==&FirstStop(EMeridianService::Yard) && X<0. && Y<10.;
+            const FVector B=A+FVector(0.,bLaunchSlip ? 2. : 4.5,0.);
             for (const FVector& Foot : {A,(A+B)*.5,B})
                 Box(Timber,Foot+FVector(0.,0.,.47),{.18,.18,.94},true);
             for (double H : {.49,.89})
@@ -892,7 +911,7 @@ void ASailingMegaIsland::BuildGlassLift(const FCay& Cay,double PlinthZ)
     // The eastern ramp meets the plinth north of the lift. Leave the
     // hillside at Y +2 m and the gap beside the north post clear.
     constexpr double ApproachWidth=2.30, SlabThickness=.28;
-    const double ApproachY=Cay.Centre.Y+4.55;
+    const double ApproachY=Cay.Centre.Y+GlassLiftApproachY;
     const auto Ground=[&](FVector2D XY) { return Cay.Height(XY,Cay.Distance(XY)); };
     const double FootX=East+7.60, EntryX=East+8.80;
     const double EntryZ=Ground({EntryX,ApproachY})+.22;

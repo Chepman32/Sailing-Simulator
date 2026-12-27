@@ -5,6 +5,7 @@
 #include "Engine/Font.h"
 #include "Internationalization/BreakIterator.h"
 #include "SailingExplorer.h"
+#include "SailingMegaIsland.h"
 #include "SailingPlayerController.h"
 #include "SailingWallet.h"
 #include "SailingLocalization.h"
@@ -146,7 +147,10 @@ FString PrimaryAction(EItem Item, bool bBrowse, const USailingExplorer& Diver)
     case EItem::RedFlare: return TEXT("Launch red flare");
     case EItem::GreenFlare: return TEXT("Launch green flare");
     case EItem::EmptyFlask: return Loc::Format(TEXT("Refill · {0}"), {RefillPrice});
-    case EItem::FullFlask: return TEXT("Breathe reserve air");
+    case EItem::FullFlask:
+        if (Diver.AirFraction()>1.f-FlaskAir && Diver.AirFraction()<.999f)
+            return Loc::Format(TEXT("Use entire cylinder · +{0}%"),{FMath::CeilToInt((1.f-Diver.AirFraction())*100)});
+        return TEXT("Breathe reserve air");
     case EItem::Ration: return TEXT("Eat ration");
     case EItem::Buoy: return TEXT("Place buoy");
     default: return Loc::Format(TEXT("Sell one · {0}"), {Entry.Sell});
@@ -261,7 +265,10 @@ void DrawDetail(const FDeckPainter& P, const ASailingPlayerController& Player, c
     }
     else if (!Browse && Item == EItem::Ration && Diver.RationRemaining() > 0)
         Hint = Loc::Format(TEXT("Swim boost · {0} s"), {FMath::CeilToInt(Diver.RationRemaining())});
-    else if (!Browse && Item == EItem::FullFlask) Hint = TEXT("Use underwater when your tank needs air.");
+    else if (!Browse && Item == EItem::FullFlask)
+        Hint = Player.CanActivateInventory(Yacht) && Diver.AirFraction()>1.f-FlaskAir ?
+            TEXT("Unused air will be lost. Wait until 65% to use the full reserve.") :
+            TEXT("Use underwater when your tank needs air.");
     else if (!Browse && Item == EItem::Buoy) Hint = TEXT("Place from the helm, jet ski or water. Return alongside to recover it.");
     if (!Hint.IsEmpty()) P.Paragraph(Hint, X, Y + 4, W, 14, Muted);
 }
@@ -278,7 +285,7 @@ void DrawGear(const FDeckPainter& P, const ASailingPlayerController& Player, con
     P.Rect(0, 0, Size.X, Size.Y, Base.CopyWithNewOpacity(.97f));
     P.Text(TEXT("Inventory"), Left, 18, 35, Ink, true, 325);
     P.Text(Loc::Format(TEXT("{0} coins"), {Player.Coins()}), Left + 340, 37, 18, Amber, true);
-    P.Button(TEXT("ChartPage"), TEXT("Map  ·  Q"), Right - 318, 23, 146);
+    if (!Player.IsPaused()) P.Button(TEXT("ChartPage"), TEXT("Map  ·  Q"), Right - 318, 23, 146);
     P.Button(TEXT("Close"), TEXT("Close  ·  Esc"), Right - 160, 23, 160);
     P.Line({Left,81}, {Right,81}, LineInk);
     P.Button(TEXT("HoldPage"), TEXT("Hold · 1"), Left, 93, 180, 40, true, !Browse);
@@ -372,7 +379,7 @@ void DrawChart(const FDeckPainter& Paint, const ASailingPlayerController& Player
     Paint.Text(TEXT("Waypoint"), X + 16., Y + 229., 20, Ink, true);
     if (Chart.HasWaypoint())
     {
-        Paint.Text(Chart.WaypointLabel(), X + 16, Y + 261, 18, Amber, true, W - 32);
+        Paint.Text(Chart.WaypointCaption(), X + 16, Y + 261, 18, Amber, true, W - 32);
         Paint.Text(Chart.WaypointReadout(Yacht), X + 16, Y + 292, 18, Ink);
         const bool bFree=Player.IsFreeArrival(Yacht);
         const FString Fare = bFree ? Loc::String(TEXT("Fast travel · Free")) : Player.Wallet().Find(EItem::Ticket) != INDEX_NONE ? Loc::String(TEXT("Fast travel · 1 ticket")) :
@@ -380,7 +387,7 @@ void DrawChart(const FDeckPainter& Paint, const ASailingPlayerController& Player
         Paint.Button(TEXT("FastTravel"), Fare, X + 16, Y + 322, W - 32, 39,
             Chart.Arrival().IsSet() && (bFree || Player.Wallet().CanTravel()), true);
         Paint.Button(TEXT("ClearWaypoint"), TEXT("Clear waypoint  ·  Delete"), X + 16, Y + 369, W - 32, 33);
-        Paint.Text(Chart.Arrival().IsSet() ? TEXT("Green ring marks arrival") : TEXT("No safe arrival nearby"), X + 16, Y + 410, 14, Muted, false, W - 32);
+        Paint.Text(Chart.ArrivalReadout(), X + 16, Y + 410, 14, Muted, false, W - 32);
     }
     else
     {
@@ -388,17 +395,27 @@ void DrawChart(const FDeckPainter& Paint, const ASailingPlayerController& Player
         Paint.Text(TEXT("Its bearing will appear as you sail."), X + 16, Y + 294, 16, Muted, false, W - 32);
     }
     Paint.Line({X + 16., Y + 445.}, {X + W - 16., Y + 445.}, LineInk);
-    Paint.Text(TEXT("Legend"), X + 16, Y + 457, 20, Ink, true);
-    struct FKeyedMark { const TCHAR* Label; FLinearColor Color; };
-    const FKeyedMark Keys[] = {
-        {TEXT("Yacht / player"), Ink}, {TEXT("Jet ski"), Accent}, {TEXT("Landmark / vessel"), FLinearColor(.97, .65, .31)},
-        {TEXT("Shallows up to 2 m"), FLinearColor(.16, .47, .44)}, {TEXT("Sailed track"), FLinearColor(.27, .64, .69)}
-    };
-    for (int32 I = 0; I < UE_ARRAY_COUNT(Keys); ++I)
+    const auto* City=Yacht.Meridian();
+    if (City && City->ContractLocation())
     {
-        const double Row = Y + 490. + I * 26.;
-        Paint.Rect(X + 17, Row + 6, 10, 10, Keys[I].Color);
-        Paint.Text(Keys[I].Label, X + 39, Row, 16, Muted, false, W - 51);
+        Paint.Text(TEXT("Delivery"),X+16,Y+457,20,FLinearColor(1.f,.39f,.12f),true);
+        Paint.Paragraph(TEXT("Sail from a harbour office to the orange diamond. Slow down within 30 m and press E. Fast travel resets the trip."),
+            X+16,Y+493,W-32,16,Ink);
+    }
+    else
+    {
+        Paint.Text(TEXT("Legend"), X + 16, Y + 457, 20, Ink, true);
+        struct FKeyedMark { const TCHAR* Label; FLinearColor Color; };
+        const FKeyedMark Keys[] = {
+            {TEXT("Yacht / player"), Ink}, {TEXT("Jet ski"), Accent}, {TEXT("Landmark / vessel"), FLinearColor(.97, .65, .31)},
+            {TEXT("Shallows up to 2 m"), FLinearColor(.16, .47, .44)}, {TEXT("Sailed track"), FLinearColor(.27, .64, .69)}
+        };
+        for (int32 I = 0; I < UE_ARRAY_COUNT(Keys); ++I)
+        {
+            const double Row = Y + 490. + I * 26.;
+            Paint.Rect(X + 17, Row + 6, 10, 10, Keys[I].Color);
+            Paint.Text(Keys[I].Label, X + 39, Row, 16, Muted, false, W - 51);
+        }
     }
     Paint.Text(TEXT("Drag   Pan     Scroll   Zoom     Click   Set waypoint     Enter   Set at map center"),
                32, Size.Y - 37, 14, Muted, false, Size.X - 64);

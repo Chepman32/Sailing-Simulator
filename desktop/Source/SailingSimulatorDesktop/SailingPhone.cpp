@@ -76,18 +76,18 @@ int32 CountItem(const USailingWallet& Wallet,EItem Item)
 FString ASailingMegaIsland::PhoneHeading(int32 Page) const
 {
     const TCHAR* Title=Page==1 ? TEXT("Collection") : Page==2 ? TEXT("Store") : TEXT("Messages");
-    return FString::Printf(TEXT("%s · %s"),
-        Economy && Economy->State.bSurveyPhone ? TEXT("Survey Phone") : TEXT("Phone"),Title);
+    return Loc::String(Economy && Economy->State.bSurveyPhone ? TEXT("Survey Phone") : TEXT("Phone")) +
+        TEXT(" · ") + Loc::String(Title);
 }
 
 TArray<FString> ASailingMegaIsland::PhoneRows(int32 Page,const USailingWallet& Wallet) const
 {
     const FSailingPortProgress* P=Economy ? &Economy->State : nullptr;
     if (Page==2) return {
-        P && P->bSurveyPhone ? TEXT("Survey Phone · Owned") : Loc::Format(TEXT("Survey Phone · {0} · unlock paid field reports"),{PhonePrice}),
-        P && P->bSonar ? Loc::String(TEXT("Sonar · Owned · Q Chart")) : TEXT("Fit sonar · 6000"),
-        P && P->bWorkboat ? TEXT("Launch · Owned · Shipwright Cay pier") : TEXT("Buy harbour launch · 9500"),
-        FString::Printf(TEXT("Buy full reserve cylinder · %d"),Sailing::Cargo::Get(EItem::FullFlask).Buy)
+        P && P->bSurveyPhone ? Loc::String(TEXT("Survey Phone · Owned")) : Loc::Format(TEXT("Survey Phone · {0} · unlock paid field reports"),{PhonePrice}),
+        P && P->bSonar ? Loc::String(TEXT("Sonar · Owned · Q Chart")) : Loc::String(TEXT("Fit sonar · 6000")),
+        P && P->bWorkboat ? Loc::String(TEXT("Launch · Owned · Shipwright Cay pier")) : Loc::String(TEXT("Buy harbour launch · 9500")),
+        Loc::Format(TEXT("Buy full reserve cylinder · {0}"),{Sailing::Cargo::Get(EItem::FullFlask).Buy})
     };
     TArray<FString> Rows;
     if (Page==1)
@@ -101,9 +101,9 @@ TArray<FString> ASailingMegaIsland::PhoneRows(int32 Page,const USailingWallet& W
             int32 Total=0;
             for (const auto& E : Catalog()) if (E.Habitat==Habitat) ++Total;
             const int32 Found=Count(Mask,Habitat);
-            Rows.Add(FString::Printf(TEXT("%s · %d/%d types · %s"),Set.Name,Found,Total,
-                Found>=Set.Target ? TEXT("Bonus paid")
-                    : *FString::Printf(TEXT("%d credits at %d types"),Set.Credit,Set.Target)));
+            const FString Bonus=Found>=Set.Target ? Loc::String(TEXT("Bonus paid")) :
+                Loc::Format(TEXT("{0} credits at {1} types"),{Set.Credit,Set.Target});
+            Rows.Add(Loc::Format(TEXT("{0} · {1}/{2} types · {3}"),{Loc::String(Set.Name),Found,Total,Bonus}));
         }
         return Rows;
     }
@@ -115,9 +115,9 @@ TArray<FString> ASailingMegaIsland::PhoneRows(int32 Page,const USailingWallet& W
         const bool bDone=P && (P->PhoneOrders&(1<<I));
         const int32 Count=CountItem(Wallet,Order.Item);
         FString Label=FString::Printf(TEXT("%s: %s · %d/%d · %s"),
-            Order.Sender,Order.Request,FMath::Min(Count,Order.Count),Order.Count,
-            bDone ? TEXT("Sent") : *FString::Printf(TEXT("%d credits"),Order.Reward));
-        if (bGuideFirstOrder && Order.HasItems(Count))
+            *Loc::String(Order.Sender),*Loc::String(Order.Request),FMath::Min(Count,Order.Count),Order.Count,
+            bDone ? *Loc::String(TEXT("Sent")) : *Loc::Format(TEXT("One-time reward · {0} credits"),{Order.Reward}));
+        if (!bDone && bGuideFirstOrder && Order.HasItems(Count))
         {
             Label+=TEXT(" · ")+Loc::String(TEXT("Ready · Select to send"));
             bGuideFirstOrder=false;

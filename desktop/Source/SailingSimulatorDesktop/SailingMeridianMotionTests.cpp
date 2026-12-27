@@ -284,7 +284,8 @@ public:
                 S->SetWorldLocationAndRotation(Base+FVector(I ? 88. : -88.,I ? -18. : 0.,-S->GetSkeletalMeshAsset()->GetBounds().GetBox().Min.Z),
                     FRotator(0,I ? 10. : -13.,0));
                 S->VisibilityBasedAnimTickOption=EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
-                const int32 Take=(Shot*3+I*9)%TakesFor(EPerformance(Shot));
+                // Include the narrow, crossing stride in the rendered walk test.
+                const int32 Take=Shot==0 && I==0 ? 6 : (Shot*3+I*9)%TakesFor(EPerformance(Shot));
                 auto* Clip=Performance(Rig,EPerformance(Shot),Take);
                 if (!Test.TestNotNull(TEXT("Preview uses an authored performance"),Clip)) { Finish();return true; }
                 CastChecked<USailingCrowdMotion>(S->GetAnimInstance())->Perform(*Clip,Shot==0,1.15f,.08f,.18f);
@@ -296,12 +297,29 @@ public:
             for (int32 I=0;I<2;++I)
             {
                 auto* S=Players[I]->GetSkeletalMeshComponent();
+                if (Frame>12)
+                {
+                    const auto Left=S->GetSocketTransform(TEXT("foot_L"),RTS_Component).GetLocation();
+                    const auto Right=S->GetSocketTransform(TEXT("foot_R"),RTS_Component).GetLocation();
+                    Test.TestTrue(TEXT("Walking ankles stay on their own side"),Left.X-Right.X>6.);
+                }
                 const FVector Start=Base+FVector(I ? 88. : -88.,I ? -18. : 0.,-S->GetSkeletalMeshAsset()->GetBounds().GetBox().Min.Z*S->GetComponentScale().Z);
-                S->SetWorldLocation(Start+S->GetComponentQuat().GetAxisY()*(115.*Frame/30.));
+                FVector Next=Start+S->GetComponentQuat().GetAxisY()*(115.*Frame/30.);
+                FHitResult Ground;
+                if (World->LineTraceSingleByChannel(Ground,Next+FVector(0,0,70.),Next-FVector(0,0,100.),
+                    ECC_Visibility,FCollisionQueryParams(NAME_None,true,Yacht.Get())))
+                    Next.Z+=Ground.ImpactPoint.Z-Base.Z;
+                S->SetWorldLocation(Next);
             }
-            Camera->SetActorLocation(Base+FVector(65,495+115.*Frame/30.,142));
+            const auto Aim=Base+FVector(0,115.*Frame/30.,91);
+            const auto Eye=Aim+(Frame<FramesPerShot/2 ? FVector(65,495,51) : FVector(-410,245,28));
+            Camera->SetActorLocationAndRotation(Eye,(Aim-Eye).Rotation());
         }
-        else if (Frame==0) Camera->SetActorLocation(Base+FVector(65,495,142));
+        else if (Frame==0)
+        {
+            const auto Eye=Base+FVector(65,495,142);
+            Camera->SetActorLocationAndRotation(Eye,(Base+FVector(0,0,91)-Eye).Rotation());
+        }
         auto* Mesh=Players[0]->GetSkeletalMeshComponent();
         const FVector Hand=Mesh->GetSocketLocation(TEXT("hand_L"));
         if (Frame>2) HandTravel+=FVector::Distance(LastHand,Hand);

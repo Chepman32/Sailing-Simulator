@@ -490,10 +490,16 @@ void ASailingPlayerController::UpdatePointerMode()
     else if (SettingsWidget.IsValid())
     {
         Viewport->SetMouseCaptureMode(EMouseCaptureMode::NoCapture);
+        const auto Previous = SettingsWidget == GearPreviousSettings ? GearPreviousFocus.Pin() : nullptr;
+        const auto Target = Previous ? Previous : SettingsWidget;
         FInputModeUIOnly Mode;
         Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-        Mode.SetWidgetToFocus(Focus);
+        Mode.SetWidgetToFocus(Target);
         SetInputMode(Mode);
+        // Input mode queues focus for the next viewport tick. A second key can
+        // already arrive while UI-only mode is ignoring input on the viewport.
+        if (FSlateApplication::IsInitialized())
+            FSlateApplication::Get().SetKeyboardFocus(Target, EFocusCause::SetDirectly);
     }
     else
     {
@@ -584,6 +590,7 @@ bool ASailingPlayerController::HasShortcutModifier(bool bIgnoreControl) const
 
 void ASailingPlayerController::FlushPressedKeys()
 {
+    PickupPressTime=-1.;
     Super::FlushPressedKeys();
     bLeftShift = bRightShift = false;
     bRearLook=false;
@@ -603,7 +610,9 @@ void ASailingPlayerController::OpenPanel(ESailingPanel Next)
     CloseMarkerName();
     const bool bReturning = Panel == ESailingPanel::Gear && Next == GearReturn;
     const bool bPause = Next == ESailingPanel::Pause;
-    if (bPause != IsPaused() && !SetPause(bPause)) return;
+    const bool bStayPaused=bPause || (Next==ESailingPanel::Gear && GearReturn==ESailingPanel::Pause) ||
+        (Next==ESailingPanel::Controls && bHelpFromPause);
+    if (bStayPaused != IsPaused() && !SetPause(bStayPaused)) return;
     auto* Viewport = GetWorld()->GetGameViewport();
     const bool bHadSettings = SettingsWidget.IsValid();
     if (bHadSettings && Viewport) Viewport->RemoveViewportWidgetContent(SettingsWidget.ToSharedRef());
@@ -613,7 +622,7 @@ void ASailingPlayerController::OpenPanel(ESailingPanel Next)
     Panel = Next;
     if (Viewport && (Panel == ESailingPanel::World || Panel == ESailingPanel::Pause))
     {
-        Pause = ESailingPausePage::Menu;
+        if (!bReturning) Pause = ESailingPausePage::Menu;
         SettingsWidget = bReturning && GearPreviousSettings ? GearPreviousSettings :
             (bPause ? MakeSailingPausePanel(*this) : MakeSailingWorldPanel(*this));
         Viewport->AddViewportWidgetContent(SettingsWidget.ToSharedRef(), 25);
@@ -628,7 +637,7 @@ void ASailingPlayerController::OpenPanel(ESailingPanel Next)
     UpdatePointerMode();
     if (bHadSettings && !SettingsWidget.IsValid() && FSlateApplication::IsInitialized())
         FSlateApplication::Get().SetAllUserFocusToGameViewport();
-    if (bReturning && GearPreviousFocus.IsValid() && FSlateApplication::IsInitialized())
+    if (bReturning && !SettingsWidget && GearPreviousFocus.IsValid() && FSlateApplication::IsInitialized())
         FSlateApplication::Get().SetKeyboardFocus(GearPreviousFocus.Pin(), EFocusCause::SetDirectly);
     if (Next != ESailingPanel::Gear)
     {
@@ -638,10 +647,17 @@ void ASailingPlayerController::OpenPanel(ESailingPanel Next)
     }
 }
 
+void ASailingPlayerController::ShowPauseHelp()
+{
+    if (Panel!=ESailingPanel::Pause) return;
+    bHelpFromPause=true;
+    OpenPanel(ESailingPanel::Controls);
+}
+
 void ASailingPlayerController::ToggleInventory()
 {
     if (MarkerNameWidget) { CloseMarkerName(); return; }
-    if (Panel==ESailingPanel::Pause) return;
+    if ((Panel==ESailingPanel::Pause && Pause==ESailingPausePage::Preview) || bHelpFromPause) return;
     auto* Yacht = GetPawn<ASailingYachtPawn>();
     if (!Yacht) return;
     if (Panel == ESailingPanel::Gear)
@@ -688,7 +704,7 @@ void ASailingPlayerController::UsePhone(int32 Index)
     auto* Yacht=GetPawn<ASailingYachtPawn>();
     auto* Purse=GetGameInstance()->GetSubsystem<USailingWallet>();
     if (Yacht && Yacht->Meridian() && Purse)
-        Notice(Yacht->Meridian()->PhoneAction(PhonePage,Index,*Purse));
+        Notice(Sailing::Localization::String(Yacht->Meridian()->PhoneAction(PhonePage,Index,*Purse)));
 }
 
 void ASailingPlayerController::OpenMeridian(EMeridianService Service)
@@ -749,6 +765,12 @@ int64 ASailingPlayerController::Coins() const { return Wallet().Balance(); }
 void ASailingPlayerController::ClosePanel()
 {
     if (Panel == ESailingPanel::Gear) ToggleInventory();
+    else if (bHelpFromPause)
+    {
+        bHelpFromPause=false;
+        OpenPanel(ESailingPanel::Pause);
+        OpenPausePage(ESailingPausePage::Controls);
+    }
     else OpenPanel(ESailingPanel::None);
 }
 
@@ -857,6 +879,9 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
         static const bool bOffscreen=FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen"));
         const auto* Viewport=Cast<USailingViewportClient>(GetWorld()->GetGameViewport());
         if (!Params.IsSimulatedInput() && (bOffscreen || (Viewport && Viewport->IsStartupLoading()))) return true;
+        // Captured mouse coordinates stay centred. Accumulate raw movement
+        // even if the player drags back to the original aim before releasing.
+        if (PickupPressTime>=0.) PickupMotion+=FMath::Abs(Params.AmountDepressed);
         const float Delta=Params.AmountDepressed*MouseScale;
         const FVector2D Motion(Key==EKeys::MouseX ? Delta : 0.f,Key==EKeys::MouseY ? Delta : 0.f);
         if (Explorer.Away()) Explorer.Look(Motion.X,Motion.Y);
@@ -871,6 +896,18 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
             // become a pickup when Slate delivers the rest of a double click.
             if (Params.Event==IE_Pressed || (Params.Event==IE_DoubleClick && LastTapTime>=0.))
             {
+                PickupPressTime=FPlatformTime::Seconds();
+                PickupMotion=0.f;
+            }
+            else if (Params.Event==IE_Released && PickupPressTime>=0.)
+            {
+                const double Held=FPlatformTime::Seconds()-PickupPressTime;
+                PickupPressTime=-1.;
+                if (Held>.35 || PickupMotion>5.f)
+                {
+                    LastTapTime=-1.;
+                    return true;
+                }
                 LastTapTime=FPlatformTime::Seconds();
                 auto& Wallet=*GetGameInstance()->GetSubsystem<USailingWallet>();
                 if (const auto Result=Explorer.CollectPickup(*Yacht,Wallet); Result && !Result->IsEmpty())
@@ -928,6 +965,9 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
         return true;
     }
     if (Panel == ESailingPanel::Pause && Key != EKeys::Escape && Key != EKeys::M) return true;
+    if (bHelpFromPause && Key!=EKeys::H && Key!=EKeys::Escape && Key!=EKeys::M) return true;
+    if (Panel==ESailingPanel::Gear && GearReturn==ESailingPanel::Pause &&
+        (Key==EKeys::Comma || Key==EKeys::H || Key==EKeys::Q || Key==EKeys::N)) return true;
     const bool bWorldShortcut=Key==EKeys::Y && !bLeftShift && !bRightShift && IsDriving() &&
         (Panel==ESailingPanel::None || Panel==ESailingPanel::World);
     if (Key==EKeys::Comma || bWorldShortcut || (Key==EKeys::Escape && Panel==ESailingPanel::World))

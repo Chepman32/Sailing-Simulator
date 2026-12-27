@@ -60,6 +60,7 @@ public:
     int32 AppliedQualityIndex() const { return AppliedQuality; }
     bool IsDriving() const;
     void ToggleInventory();
+    void ShowPauseHelp();
     void QuitToDesktop();
     const USailingWallet& Wallet() const;
     int64 Coins() const;
@@ -110,6 +111,7 @@ private:
     void ApplyFrameLimit(int32 Limit);
     TSharedPtr<SWidget> SettingsWidget;
     TSharedPtr<FSailingGameKeyboard> GameKeyboard;
+    bool bHelpFromPause = false;
     ESailingPanel GearReturn = ESailingPanel::None;
     bool bCatalogue = false;
     int32 HoldSelection = 0, CatalogueSelection = 0;
@@ -148,6 +150,8 @@ private:
     FVector2D PressPosition = FVector2D::ZeroVector;
     FVector2D LastPosition = FVector2D::ZeroVector;
     FVector2D LastTapPosition = FVector2D::ZeroVector;
+    double PickupPressTime = -1.;
+    float PickupMotion = 0.f;
     double PressTime = 0;
     double LastTapTime = -1;
     bool bTapCandidate = false;

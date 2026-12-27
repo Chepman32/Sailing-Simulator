@@ -8,9 +8,7 @@
 #include "SailingIslandCoast.h"
 #include "UObject/ConstructorHelpers.h"
 
-namespace
-{
-bool NaturalSurface(const FHitResult& Hit, FName& Name)
+bool Sailing::Seabed::NaturalSurface(const FHitResult& Hit, FName& Name)
 {
     if (Hit.GetComponent() && Hit.GetComponent()->ComponentHasTag(TEXT("IslandTerrain")))
     { Name=TEXT("IslandTerrain"); return true; }
@@ -23,7 +21,6 @@ bool NaturalSurface(const FHitResult& Hit, FName& Name)
         (Name == TEXT("Cube") && Hit.ImpactPoint.Z < -3500.) || Name.ToString().EndsWith(TEXT("Cay")) ||
         (Name == TEXT("Sphere") && Mesh->GetMaterial(0) && Mesh->GetMaterial(0)->GetFName() == TEXT("M_TrialSand"));
 }
-}
 
 bool SailingCoastalGround(const AActor& Owner, FVector2D XY, FVector& Point, FVector& Normal,
                          double TraceTopCm, FName* MeshName)
@@ -32,7 +29,7 @@ bool SailingCoastalGround(const AActor& Owner, FVector2D XY, FVector& Point, FVe
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(CoastalGround),true,&Owner);
     FName Name;
     if (!Owner.GetWorld()->LineTraceSingleByObjectType(Hit,FVector(XY,TraceTopCm),FVector(XY,Sailing::Seabed::TraceFloorCm),
-        FCollisionObjectQueryParams(ECC_WorldStatic),Query) || Hit.ImpactNormal.Z < .75 || !NaturalSurface(Hit,Name)) return false;
+        FCollisionObjectQueryParams(ECC_WorldStatic),Query) || Hit.ImpactNormal.Z < .75 || !Sailing::Seabed::NaturalSurface(Hit,Name)) return false;
     Point = Hit.ImpactPoint;
     Normal = Hit.ImpactNormal;
     if (MeshName) *MeshName = Name;

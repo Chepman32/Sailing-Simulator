@@ -365,6 +365,15 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
     const bool bPedestrian=Explorer.Mode()==ESkipperMode::Shore && !Explorer.Incapacitated();
     const FVector PlayerFeet=Explorer.ShoreFooting();
     const TOptional<FVector> WalkerObstacle=bPedestrian ? TOptional<FVector>(PlayerFeet) : TOptional<FVector>();
+    const FCollisionQueryParams FloorQuery(SCENE_QUERY_STAT(MeridianPedestrianFloor),true,&Yacht);
+    const auto FollowGround=[&](auto& Resident)
+    {
+        const FVector Feet=At(Walkers[Resident.Agent].Position);
+        FHitResult Ground;
+        if (GetWorld()->LineTraceSingleByChannel(Ground,Feet+FVector(0,0,48.),Feet-FVector(0,0,65.),
+                ECC_Visibility,FloorQuery) && Ground.ImpactNormal.Z>.66)
+            Resident.FloorOffset=Ground.ImpactPoint.Z-Feet.Z;
+    };
     if (CityTime>=NextLifeUpdate)
     {
         const double Step=NextLifeUpdate>0 ? FMath::Clamp(CityTime-NextLifeUpdate+.13,0.,.4) : .13;
@@ -415,7 +424,6 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
             else Selected[R.Agent]=false;
         }
         int32 NextCandidate[StreetPersonCount]={};
-        const FCollisionQueryParams FloorQuery(SCENE_QUERY_STAT(MeridianPedestrianFloor),true,&Yacht);
         for (auto& R : Residents)
         {
             if (R.Agent==INDEX_NONE)
@@ -439,13 +447,7 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
             R.FloorOffset=0.;
             if (Range<FMath::Square(5000.))
             {
-                const FVector Feet=At(Walkers[R.Agent].Position);
-                FHitResult Ground;
-                // Route heights clear curbs. Use the actual street surface
-                // under close figures so their soles sit on the paving.
-                if (GetWorld()->LineTraceSingleByChannel(Ground,Feet+FVector(0,0,48.),Feet-FVector(0,0,65.),
-                        ECC_Visibility,FloorQuery) && Ground.ImpactNormal.Z>.66)
-                    R.FloorOffset=Ground.ImpactPoint.Z-Feet.Z;
+                FollowGround(R);
                 if (!R.Mesh->IsVisible()) R.Mesh->AddWorldOffset(FVector(0,0,R.FloorOffset));
             }
             const double AmbientShadowRange=R.Mesh->bCastCapsuleIndirectShadow ? 3300. : 2800.;
@@ -460,6 +462,10 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
         auto& Agent=Walkers[R.Agent];
         const bool bNear=FVector::DistSquared(Focus,R.Mesh->GetComponentLocation())<FMath::Square(3900.);
         MovePedestrian(R.Agent,Dt,WalkerObstacle,true);
+        // Close figures can travel a full step between roster updates.
+        // Track the sand under their current position on uneven beaches.
+        if (Agent.Path!=INDEX_NONE && FVector::DistSquared(Focus,R.Mesh->GetComponentLocation())<FMath::Square(1800.))
+            FollowGround(R);
         const FVector Goal=At(Agent.Position)+FVector(0,0,R.FootOffset+R.FloorOffset);
         const FVector Facing=Agent.TalkUntil>CityTime ? Focus-Goal : Agent.Direction;
         const FRotator Turn(0,Facing.Rotation().Yaw-90.,0);
@@ -511,7 +517,7 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
                     ReachesPedestrian(Old-FootOffset,Next-FootOffset,Other.Mesh->GetComponentLocation()-FVector(0,0,Other.FootOffset));
             });
         AnimateResident(R,Agent,!bHeld && Agent.Pace>.28);
-        const int32 Detail=FVector::DistSquared(Focus,Old)<FMath::Square(2200.) ? 1 : 0;
+        const int32 Detail=FVector::DistSquared(Focus,Old)<FMath::Square(3200.) ? 1 : 0;
         if (R.Mesh->GetForcedLOD()!=Detail) R.Mesh->SetForcedLOD(Detail);
         R.Mesh->SetWorldLocationAndRotation(bHeld ? Old : Next,
             FMath::RInterpTo(R.Mesh->GetComponentRotation(),Turn,Dt,10.));

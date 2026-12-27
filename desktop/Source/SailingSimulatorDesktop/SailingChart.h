@@ -28,12 +28,14 @@ struct FSailingChart
     bool HasWaypoint() const { return Waypoint.IsSet(); }
     const TOptional<FVector2D>& WaypointPosition() const { return Waypoint; }
     const FString& WaypointLabel() const { return WaypointName; }
+    FString WaypointCaption() const;
+    FString ArrivalReadout() const;
     FString WaypointReadout(const ASailingYachtPawn& Yacht) const;
     FVector2D WorldAt(FVector2D Cursor, const FBox2D& Area) const;
     static FBox2D Plot(FVector2D Size);
     void Draw(AHUD& HUD, UCanvas& Canvas, UFont& Font, FVector2D Size, const ASailingYachtPawn& Yacht) const;
     static void DrawMeridianInset(UCanvas& Canvas,FVector2D TopLeft,double Size,FVector2D WorldM,
-        FVector2D Heading,const TOptional<FVector2D>& WaypointM);
+        FVector2D Heading);
     int32 IslandCount() const { return Land.Num(); }
     FVector2D Center = FVector2D::ZeroVector;
     double MetersPerPixel = 1.65;
@@ -44,9 +46,10 @@ private:
     struct FMark { FString Name; FVector2D Position; };
     bool bSurveyed = false;
     bool bWreckMarked = false;
+    bool bArrivalOnFoot = false;
     void RefreshDiscoveries(const ASailingYachtPawn& Yacht);
     void RefreshArrivalAt(FVector2D Pin, const ASailingYachtPawn& Yacht);
-    TOptional<FVector2D> Waypoint;
+    TOptional<FVector2D> Waypoint, LastDelivery;
     TOptional<FVector> Landing;
     bool bBreakNext = false;
     FString WaypointName;

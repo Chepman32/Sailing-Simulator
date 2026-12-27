@@ -232,7 +232,15 @@ void ASailingWeather::BeginPlay()
     BoltInstance = UMaterialInstanceDynamic::Create(LightningMaterial, this);
     Bolt->SetMaterial(0, BoltInstance);
     RainInstance = Rain->CreateDynamicMaterialInstance(0,RainMaterial);
-    if (Optics && UnderwaterMaterial) UnderwaterOptics = UMaterialInstanceDynamic::Create(UnderwaterMaterial, this);
+    if (Optics && UnderwaterMaterial)
+    {
+#if WITH_EDITOR
+        // On a cold shader cache the fallback draws the default checker over
+        // the view. Finish this one post-process while the loading screen is up.
+        if (FApp::CanEverRender()) UnderwaterMaterial->EnsureIsComplete();
+#endif
+        UnderwaterOptics = UMaterialInstanceDynamic::Create(UnderwaterMaterial, this);
+    }
     // Only the resolved scene passes through the filter. Instruments and Slate
     // composite afterwards, at display resolution.
     if (Optics && SceneDenoise && !FParse::Param(FCommandLine::Get(), TEXT("SailingNoDenoise")))
@@ -588,9 +596,11 @@ void ASailingWeather::Tick(float DeltaSeconds)
     }
     PreviousFlash = Flash;
     // Dive optics follow the active camera, including the fixed water replays.
-    const float Depth = !Yacht ? 0.f : Player->GetViewTarget() == Yacht ? Yacht->Explorer().DepthM()
-        : Eye.Z < 350. ? Yacht->SurfaceHeightM(FVector2D(Eye)*.01) - Eye.Z*.01 : 0.f;
-    const float Immersion = FMath::RoundToFloat(12 * FMath::SmoothStep(.04f, .62f, Depth)) / 12;
+    // Sample the displaced mesh at the final rendered eye. The movement
+    // component can already be in a different state at the edge of a pier.
+    const float Depth=Yacht && Eye.Z<350. ?
+        Yacht->RenderedSurfaceHeightM(FVector2D(Eye)*.01)-Eye.Z*.01 : -1.f;
+    const float Immersion=FMath::SmoothStep(0.f,.24f,Depth);
     if (Optics)
     {
         // Keep the main meter and grade continuous across the doorway. Only
@@ -608,7 +618,10 @@ void ASailingWeather::Tick(float DeltaSeconds)
     }
     if (UnderwaterOptics)
     {
-        if (Depth > .025f)
+        // Keep the pass warm across a crest. The shader decides which rays
+        // enter water in the last few centimetres above the surface.
+        const bool bAtWaterline=Depth>-.10f;
+        if (bAtWaterline)
         {
             const float Light = .032f*SunLux + 2.5f*MoonLux + 1.5f;
             UnderwaterOptics->SetScalarParameterValue(TEXT("EyeDepth"),Depth);
@@ -616,9 +629,9 @@ void ASailingWeather::Tick(float DeltaSeconds)
             UnderwaterOptics->SetScalarParameterValue(TEXT("WaterLight"),Light);
             UnderwaterOptics->SetScalarParameterValue(TEXT("VolumeDetail"),bUltra ? 2.f : bDetailed ? 1.f : 0.f);
         }
-        if (bUnderwaterOpticsActive != (Depth > .025f))
+        if (bUnderwaterOpticsActive != bAtWaterline)
         {
-            bUnderwaterOpticsActive = Depth > .025f;
+            bUnderwaterOpticsActive = bAtWaterline;
             Optics->AddOrUpdateBlendable(UnderwaterOptics, bUnderwaterOpticsActive ? 1.f : 0.f);
         }
     }

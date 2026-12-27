@@ -17,6 +17,7 @@
 #include "SailingMegaIsland.h"
 #include "SailingPlayerController.h"
 #include "SailingTrial.h"
+#include "SailingSeabed.h"
 #if WITH_EDITOR
 #include "StaticMeshCompiler.h"
 #endif
@@ -51,6 +52,68 @@ bool HasSolidSide(UStaticMeshComponent& Mesh,const FTransform& Placement,const F
             }
     return false;
 }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingTravelSurfaces,"Sailing.Meridian.TravelSurfaces",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FSailingTravelSurfaces::RunTest(const FString&)
+{
+    auto* World=GEngine->GetCurrentPlayWorld();
+    auto* Player=World ? World->GetFirstPlayerController() : nullptr;
+    auto* Yacht=Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
+    if (!TestTrue(TEXT("Run on Coral Pass"),Yacht && Yacht->Meridian())) return false;
+    auto& Explorer=Yacht->Explorer();
+    if (!Explorer.Away()) Yacht->ToggleExplorer();
+    ON_SCOPE_EXIT { if (Explorer.Away()) Yacht->ToggleExplorer(); };
+    const auto* Site=Sailing::Islands::Cays().FindByPredicate([](const auto& Cay)
+        { return FStringView(Cay.Name)==TEXT("Plaza Cay"); });
+    if (!TestNotNull(TEXT("Plaza Cay"),Site)) return false;
+    const auto& Plaza=*Site;
+    const auto Swim=[&] { Explorer.Arrive(*Yacht,At(Plaza.Pier()-FVector2D(0,12)),false); };
+    Swim();
+    const auto Pier=Yacht->FindTravelSpot(OriginM+Plaza.Pier());
+    if (!TestTrue(TEXT("A swimmer can arrive on a pier"),Pier && Yacht->TravelTo(*Pier))) return false;
+    TestTrue(TEXT("The destination is timber, not the water under it"),
+        Explorer.Mode()==ESkipperMode::Shore && FVector2D::Distance(LocalXY(*Pier),Plaza.Pier())<.1 && Pier->Z>45.);
+    Swim();
+    const auto Island=Yacht->FindTravelSpot(OriginM+Plaza.Centre);
+    TestTrue(TEXT("A dry inland pin lets the swimmer walk"),Island && Yacht->TravelTo(*Island) &&
+        Explorer.Mode()==ESkipperMode::Shore);
+    int32 LightCount=0, Ships=0, ShipLandings=0;
+    for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+    {
+        auto* Mesh=It->GetStaticMeshComponent();
+        if (!Mesh || !Mesh->GetStaticMesh()) continue;
+        const FName Name=Mesh->GetStaticMesh()->GetFName();
+        const bool bShip=It->ActorHasTag(TEXT("SailingMerchant"));
+        if (!bShip && Name!=TEXT("SM_LightStation") && Name!=TEXT("SM_Lighthouse")) continue;
+        bShip ? ++Ships : ++LightCount;
+        const FVector2D Pin=FVector2D(Mesh->Bounds.Origin)*.01;
+        const auto Spot=Yacht->FindTravelSpot(Pin);
+        // A remote ship may have no shore in range, so travel must stay unavailable there.
+        if (bShip && !Spot) continue;
+        if (bShip) ++ShipLandings;
+        if (!TestTrue(FString::Printf(TEXT("Safe ground near %s at %s"),*Name.ToString(),*Pin.ToString()),Spot.IsSet())) continue;
+        FHitResult Floor;
+        FName Surface;
+        TestTrue(TEXT("No roof or freight can support a landing"),
+            World->LineTraceSingleByChannel(Floor,*Spot+FVector(0,0,15),*Spot-FVector(0,0,15),ECC_Visibility,
+                FCollisionQueryParams(NAME_None,true,Yacht)) &&
+            (Sailing::Seabed::NaturalSurface(Floor,Surface) || Floor.GetComponent()->ComponentHasTag(TEXT("ClimbablePierDeck"))));
+    }
+    AddInfo(FString::Printf(TEXT("Landings on shore near %d of %d merchant ships"),ShipLandings,Ships));
+    TestTrue(TEXT("Exercised the lighthouse and the anchorage"),LightCount>0 && ShipLandings>0);
+    const auto* Kite=Sailing::Islands::Cays().FindByPredicate([](const auto& Cay)
+        { return FStringView(Cay.Name)==TEXT("Kite Cay"); });
+    if (!TestNotNull(TEXT("Kite Cay"),Kite)) return false;
+    auto Landing=Yacht->FindTravelSpot(OriginM+Kite->Pier());
+    TestTrue(TEXT("Walking to Kite Cay pier leads to the deck"),Landing &&
+        FVector2D::Distance(LocalXY(*Landing),Kite->Pier())<.1 && Landing->Z>45.);
+    Swim();
+    const auto Offshore=Yacht->FindTravelSpot(OriginM+Plaza.Pier()-FVector2D(0,36));
+    TestTrue(TEXT("Open water remains swimmable"),Offshore && Yacht->TravelTo(*Offshore) &&
+        Explorer.Mode()==ESkipperMode::Swim);
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianCharacterCollision,"Sailing.Meridian.CharacterCollision",

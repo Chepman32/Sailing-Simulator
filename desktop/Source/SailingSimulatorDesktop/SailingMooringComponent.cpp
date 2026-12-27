@@ -87,6 +87,33 @@ void FMooringDrive::Apply(const FRigidState& Boat, FLoads& Loads) const
 
 namespace Meridian
 {
+FVector2D PierFootingM(int32 Index, FVector2D FromM)
+{
+    const auto& Cay=Islands::Cays()[Index];
+    const FVector2D Head=OriginM+Cay.Pier();
+    const FVector2D P=FromM-Head;
+    const bool Yard=&Cay==&Islands::FirstStop(EMeridianService::Yard);
+    const double Left=Yard ? Islands::YardPierReach : Islands::PierHalfLength;
+    const FVector2D Tee(FMath::Clamp(P.X,-Left+.65,Islands::PierHalfLength-.65),
+        FMath::Clamp(P.Y,-Islands::PierHalfWidth+.65,Islands::PierHalfWidth-.65));
+    const FVector2D Walk(FMath::Clamp(P.X,-.88,.88),
+        FMath::Clamp(P.Y,0.,Cay.Rim(-UE_HALF_PI).Y-Cay.Pier().Y-.65));
+    return Head+(FVector2D::DistSquared(P,Tee)<FVector2D::DistSquared(P,Walk) ? Tee : Walk);
+}
+
+int32 NearbyPier(FVector2D FromM, double ReachM)
+{
+    const auto Cays=Islands::Cays();
+    for (int32 I=0; I<Cays.Num(); ++I)
+    {
+        if (!Cays[I].HasPier()) continue;
+        const FVector2D D=FromM-OriginM-Cays[I].Centre;
+        if (D.SizeSquared()>FMath::Square(200.+ReachM)) continue;
+        if (FVector2D::DistSquared(FromM,PierFootingM(I,FromM))<=FMath::Square(ReachM)) return I;
+    }
+    return INDEX_NONE;
+}
+
 FVector2D BerthCenter(int32 Index)
 {
     const auto& Cay=Islands::Cays()[Index];

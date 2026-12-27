@@ -24,6 +24,7 @@ FTransform TilePose(FIntPoint Tile);
 FIntPoint TileAt(FVector WorldPosition);
 FName MeshName(EKind Kind);
 bool IsTerrain(FName Name);
+bool NaturalSurface(const FHitResult& Hit, FName& Name);
 bool HabitatGround(const AActor& Owner, FVector2D XY, FVector& Point, FVector& Normal);
 bool ClearSwimVolume(const AActor& Yacht, const UStaticMeshComponent& Body, FVector StrokeRoomCm);
 

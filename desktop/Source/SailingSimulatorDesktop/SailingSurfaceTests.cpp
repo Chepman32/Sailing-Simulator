@@ -96,7 +96,7 @@ bool FSailingBeachTrees::RunTest(const FString&)
     TInlineComponentArray<UInstancedStaticMeshComponent*> Layers(Yacht->Meridian());
     for (TActorIterator<ASailingGrove> Grove(World); Grove; ++Grove)
         Layers.Add(Grove->FindComponentByClass<UInstancedStaticMeshComponent>());
-    int32 Trees=0, Hits=0, Stems=0;
+    int32 Trees=0, Hits=0, Stems=0, ForkHits=0;
     for (const auto* Layer : Layers)
     {
         if (!Layer || !Layer->GetStaticMesh()) continue;
@@ -122,6 +122,19 @@ bool FSailingBeachTrees::RunTest(const FString&)
             }
             if (!Tree) continue;
             ++Trees;
+            if (Name==TEXT("SM_IslandTree02") && ForkHits<12)
+            {
+                // Probe a branch outside the former straight trunk in both directions.
+                const FVector Fork=Root.TransformPosition({-96,108,253});
+                const FVector Across=Root.TransformVector({90,0,0});
+                for (double Side : {-1.,1.})
+                {
+                    FHitResult Contact;
+                    if (World->SweepSingleByChannel(Contact,Fork+Side*Across,Fork,FQuat::Identity,ECC_Pawn,
+                        FCollisionShape::MakeSphere(12.),FCollisionQueryParams(NAME_None,true)) &&
+                        Contact.GetComponent()->ComponentHasTag(TEXT("TreeTrunks"))) ++ForkHits;
+                }
+            }
             if (Hits>=20 || Root.GetScale3D().Z<.7) continue;
             const FVector Chest=Root.GetLocation()+FVector(0,0,110);
             FHitResult Hit;
@@ -133,6 +146,7 @@ bool FSailingBeachTrees::RunTest(const FString&)
     AddInfo(FString::Printf(TEXT("%d trees, %d trunks, %d walking contacts"),Trees,Stems,Hits));
     TestTrue(TEXT("Every surviving tree has a stem"),Trees>0 && Stems>=Trees);
     TestEqual(TEXT("The walking capsule stops at trunks"),Hits,20);
+    TestTrue(TEXT("Low forks are solid from both sides on multiple trees"),ForkHits>=12);
     return true;
 }
 

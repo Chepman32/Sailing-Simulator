@@ -164,7 +164,7 @@ void ASailingTrialHUD::DrawHUD()
     {
         const int32 Page=Player->GetPhonePage();
         const auto Rows=City->PhoneRows(Page,Player->Wallet());
-        const float W=FMath::Min(ScreenWidth-24.,620.), H=194.+Rows.Num()*42.;
+        const float W=FMath::Min(ScreenWidth-24.,780.), H=194.+Rows.Num()*42.;
         const float X=(ScreenWidth-W)*.5f, Y=FMath::Max(8.f,(ScreenHeight-H)*.5f);
         Paint.Box(ETile::Card,X,Y,W,H);
         Paint.Label(City->PhoneHeading(Page),X+18,Y+15,22,FLinearColor::White,true,W-165);
@@ -200,40 +200,62 @@ void ASailingTrialHUD::DrawHUD()
     if (Open != ESailingPanel::None)
     {
         const bool bHelp = Open == ESailingPanel::Controls;
-        const float Width = FMath::Min(bHelp ? 560.f : 350.f, ScreenWidth - 16.f);
-        const float Height = bHelp ? 486.f : 108.f;
+        const float Width = FMath::Min(bHelp ? 1150.f : 350.f, ScreenWidth - 16.f);
+        const float Height = bHelp ? 688.f : 108.f;
         const float X = (ScreenWidth - Width) * .5f;
         const float Y = FMath::Max(4.f, (ScreenHeight - Height) * .5f);
         Paint.Box(ETile::Card, X, Y, Width, Height);
-        Paint.Label(bHelp ? TEXT("Sailing controls") : TEXT("Paused"), X+16, Y+10, 18, FLinearColor::White, true);
+        Paint.Label(bHelp ? TEXT("Keyboard and mouse") : TEXT("Paused"), X+20, Y+14, bHelp ? 26 : 18, FLinearColor::White, true);
         if (bHelp)
         {
-            static const TCHAR* Rows[][2] = {
-                {TEXT("W / S   or   ↑ / ↓"), TEXT("Ahead / astern throttle")},
-                {TEXT("A / D   or   ← / →"), TEXT("Turn the helm")},
+            struct FBinding { const TCHAR* Key; const TCHAR* Action; };
+            const auto Group=[&](int32 Column,float Top,const TCHAR* Heading,TConstArrayView<FBinding> Bindings)
+            {
+                const float W=(Width-60)*.5f, Left=X+20+Column*(W+20);
+                float LineY=Y+Top;
+                Paint.Label(Heading,Left,LineY,20,Accent,true,W);
+                LineY+=40;
+                for (const auto& Binding : Bindings)
+                {
+                    Paint.Box(ETile::Key,Left,LineY,148,32,6);
+                    Paint.Label(Binding.Key,Left+9,LineY+4,15,FLinearColor::White,true,130);
+                    Paint.Label(Binding.Action,Left+162,LineY+4,16,FLinearColor::White,false,W-162);
+                    LineY+=39;
+                }
+            };
+            static const FBinding Helm[]={
+                {TEXT("W / S   ↑ / ↓"), TEXT("Ahead / astern throttle")},
+                {TEXT("A / D   ← / →"), TEXT("Turn the helm")},
                 {TEXT("Space   ·   C"), TEXT("Engine   ·   Center rudder")},
                 {TEXT("Drag throttle lever"), TEXT("Set engine power")},
                 {TEXT("Z / X   ·   Shift+Y"), TEXT("Ease / trim   ·   Auto trim")},
                 {TEXT("V   ·   P"), TEXT("Cycle view   ·   Cinematic view")},
                 {TEXT("Mouse   ·   Wheel"), TEXT("Look around   ·   Zoom")},
-                {TEXT("R   or   Double-click"), TEXT("Recenter view")},
+                {TEXT("R / 2× LMB"), TEXT("Recenter view")},
+                {TEXT("MMB"), TEXT("Hold to look astern")},
                 {TEXT("T   ·   E"), TEXT("Overboard / return   ·   Board / take helm")},
-                {TEXT("WASD   ·   Shift"), TEXT("Walk / swim   ·   Run / swim faster")},
-                {TEXT("Jet ski   ·   E   ·   WASD"), TEXT("Board / dismount   ·   Gas / brake / steer")},
-                {TEXT("Space   ·   C / Ctrl   ·   F"), TEXT("Jump / rise   ·   Crouch / dive   ·   Torch")},
-                {TEXT("Q / N   ·   Tab"), TEXT("Map   ·   Inventory")},
                 {TEXT("J / B   ·   F / G"), TEXT("Horn / bell   ·   Red / green signal flare")},
-                {TEXT("M   ·   O or 0 / Shift+O"), TEXT("Sound   ·   Next / previous radio station")},
-                {TEXT("1–4   ·   L"), TEXT("Weather presets   ·   Squall lightning")},
-                {TEXT("Y / ,   ·   H   ·   Esc"), TEXT("World controls   ·   Help   ·   Close or pause")},
-                {TEXT("MMB"), TEXT("Hold to look astern")}};
-            float RowY = Y + 54;
-            for (const auto& Row : Rows)
-            {
-                Paint.Label(Row[0], X+16, RowY, 11, Accent, false, 152);
-                Paint.Label(Row[1], X+178, RowY, 11, FLinearColor::White, false, Width - 194);
-                RowY += 22;
-            }
+                {TEXT("1–4   ·   L"), TEXT("Weather presets   ·   Squall lightning")}
+            };
+            static const FBinding Afoot[]={
+                {TEXT("WASD   ·   Shift"), TEXT("Walk / swim   ·   Run / swim faster")},
+                {TEXT("Mouse"), TEXT("Look around freely")},
+                {TEXT("E   ·   LMB"), TEXT("Interact / collect · Click to collect")},
+                {TEXT("Space"), TEXT("Jump / climb a ledge / surface")},
+                {TEXT("C / Ctrl   ·   F"), TEXT("Crouch / dive · Torch")},
+                {TEXT("T"), TEXT("Back to helm")},
+                {TEXT("E   ·   WASD"), TEXT("Jet ski · Board / dismount and steer")}
+            };
+            static const FBinding General[]={
+                {TEXT("Q / N   ·   Tab"), TEXT("Map   ·   Inventory")},
+                {TEXT("I   ·   C"), TEXT("Phone · Craft in catalogue")},
+                {TEXT("M"), TEXT("Sound")},
+                {TEXT("O / 0  ·  Shift+O"), TEXT("Next / previous radio station")},
+                {TEXT("Y / ,   ·   H   ·   Esc"), TEXT("World controls   ·   Help   ·   Close or pause")}
+            };
+            Group(0,68,TEXT("At the helm"),Helm);
+            Group(1,68,TEXT("On foot and in water"),Afoot);
+            Group(1,396,TEXT("Menus and sound"),General);
         }
         DrawButton(TEXT("Close"), bHelp ? TEXT("Close") : TEXT("Resume"), X + 16, Y + Height - 46, 100);
         if (!bHelp) DrawButton(TEXT("Help"), TEXT("Controls"), X + 126, Y + Height - 46, 100);
@@ -258,7 +280,7 @@ void ASailingTrialHUD::DrawHUD()
         Paint.Label(FString::Printf(TEXT("%d%%"),FMath::RoundToInt(Amount*100)),
             HealthX+42+BarWidth,Y,12,Muted,true,34);
     };
-    Vital(HealthY+8,DisplayedHealth,HealthTint);
+    Vital(HealthY+8,FMath::Min(DisplayedHealth,Explorer.HealthFraction()),HealthTint);
     if (bShowAir)
     {
         const FLinearColor AirTint(.35f,.78f,.96f);
@@ -287,13 +309,6 @@ void ASailingTrialHUD::DrawHUD()
     }
     if (City)
         Paint.Label(TEXT("I  Phone"),16,ScreenHeight-92,12,Muted,false,104);
-    if (Player->ChartView().HasWaypoint())
-    {
-        const float X = (ScreenWidth - 270) * .5f;
-        Paint.Box(ETile::Card, X, 69, 270, 34, 8);
-        Paint.Label(Loc::String(TEXT("Waypoint")) + TEXT("   ") + Player->ChartView().WaypointReadout(*Yacht),
-                    X + 15, 76, 13, FLinearColor(1.f, .72f, .39f), true);
-    }
     if (const auto* Ski = Explorer.MountedJetSki())
     {
         Paint.Box(ETile::Card, 16, 16, 208, 88);
@@ -301,13 +316,13 @@ void ASailingTrialHUD::DrawHUD()
         const auto& Drive = Ski->Drive();
         if (Ski->IsMotoryacht() || Ski->IsHarbourLaunch())
             FSailingChart::DrawMeridianInset(*Canvas,{16.,ScreenHeight-233.},146.,FVector2D(Ski->GetActorLocation())*.01,
-                Drive.Bow(),Player->ChartView().WaypointPosition());
+                Drive.Bow());
         Paint.Label(FString::Printf(TEXT("%.1f kn"), Drive.SpeedMps() * Sailing::KnotsPerMps),
             29, 47, 26, Accent, true);
         Paint.Box(ETile::Card, 16, ScreenHeight - 76, 438, 60);
         Paint.Label(TEXT("W   Gas     S   Brake / reverse     A / D   Steer"), 29, ScreenHeight - 67, 12, FLinearColor::White, false, 412);
         Paint.Label(TEXT("E   Dismount     T   Back to helm     Q   Map     R   Recenter"), 29, ScreenHeight - 43, 11, Muted, false, 412);
-        if (!Ski->CanDismount())
+        if (!Ski->CanDismount() && Explorer.RiddenPier()==INDEX_NONE)
         {
             Paint.Box(ETile::Card, ScreenWidth * .5f - 94, ScreenHeight - 64, 188, 32);
             Paint.Label(TEXT("Slow down to dismount"), ScreenWidth * .5f - 81, ScreenHeight - 57, 11, Muted, false, 162);
@@ -320,7 +335,7 @@ void ASailingTrialHUD::DrawHUD()
                      Explorer.Mode()==ESkipperMode::SurveyCraft) &&
             Sailing::Meridian::SampleCoast(FVector2D(Yacht->WorldFocus())*.01).Coverage>.5)
             FSailingChart::DrawMeridianInset(*Canvas,{16.,ScreenHeight-221.},154.,FVector2D(Yacht->WorldFocus())*.01,
-                FVector2D(Explorer.GetForwardVector()),Player->ChartView().WaypointPosition());
+                FVector2D(Explorer.GetForwardVector()));
         if (City && Explorer.Mode()==ESkipperMode::RoadCar)
         {
             Paint.Box(ETile::Card,16,16,134,42);

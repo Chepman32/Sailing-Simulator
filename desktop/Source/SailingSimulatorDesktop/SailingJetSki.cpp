@@ -184,11 +184,8 @@ void ASailingJetSki::FitNavigation()
 
 void ASailingJetSki::PaintNavigation(UCanvas* Canvas,int32 Width,int32 Height)
 {
-    const auto* Yacht=Cast<ASailingYachtPawn>(GetOwner());
-    const auto* Player=Yacht ? Yacht->GetController<ASailingPlayerController>() : nullptr;
-    if (!Canvas || !Player) return;
-    const auto& Chart=Player->ChartView();
-    FSailingChart::DrawMeridianInset(*Canvas,{4.,4.},Height-8.,PositionM,Motion.Bow(),Chart.WaypointPosition());
+    if (!Canvas) return;
+    FSailingChart::DrawMeridianInset(*Canvas,{4.,4.},Height-8.,PositionM,Motion.Bow());
     const int32 Bearing=FMath::RoundToInt(FMath::RadiansToDegrees(Motion.YawRad)+360.)%360;
     const auto Font=Sailing::Localization::Font(TEXT("Bold"),19);
     const double X=Height+8.;

@@ -118,7 +118,7 @@ bool FSailingPhoneFirstFindTest::RunTest(const FString&)
     Tap(EKeys::I);
     const auto SentOrders=Island->PhoneRows(0,Wallet);
     TestTrue(TEXT("The crab order stays sent and the sea glass order is still ready"),
-        SentOrders[0].EndsWith(TEXT("Sent")) && SentOrders[1].Contains(TEXT("2/2")));
+        SentOrders[0].EndsWith(String(TEXT("Sent"))) && SentOrders[1].Contains(TEXT("2/2")));
     TestFalse(TEXT("The first-order hint does not return on reopening"),HasOrderHint());
     TestEqual(TEXT("An affordable upgrade points to the Store after reopening"),OrdersNote(),
         String(TEXT("Survey Phone available · 3 Store")));
@@ -126,7 +126,7 @@ bool FSailingPhoneFirstFindTest::RunTest(const FString&)
     Tap(EKeys::Three);
     Tap(EKeys::Four);
     TestEqual(TEXT("3 then 4 buys the existing Survey Phone"),Wallet.Balance(),BeforeUpgrade-3500);
-    TestTrue(TEXT("The Store shows the owned handset"),Island->PhoneHeading(2).Contains(TEXT("Survey Phone")));
+    TestTrue(TEXT("The Store shows the owned handset"),Island->PhoneHeading(2).Contains(Sailing::Localization::String(TEXT("Survey Phone"))));
     Tap(EKeys::One);
     TestFalse(TEXT("Owning an upgrade does not restart the order tutorial"),HasOrderHint());
     Tap(EKeys::I);
@@ -240,7 +240,7 @@ bool FSailingPhoneTest::RunTest(const FString&)
     TestEqual(TEXT("Base phone cannot submit a survey even with a complete pair"),Wallet.Balance(),BeforePhone);
     Tap(EKeys::Three);
     Tap(EKeys::Four);
-    TestTrue(TEXT("Display the upgraded handset"),Island.PhoneHeading(2).Contains(TEXT("Survey Phone")));
+    TestTrue(TEXT("Display the upgraded handset"),Island.PhoneHeading(2).Contains(Sailing::Localization::String(TEXT("Survey Phone"))));
     TestEqual(TEXT("Charge for the handset once"),Wallet.Balance(),BeforePhone-3500);
     Tap(EKeys::Four);
     Tap(EKeys::One);

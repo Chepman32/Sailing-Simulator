@@ -15,25 +15,6 @@ using namespace Sailing::Meridian;
 
 namespace
 {
-int32 ClosestBerth(const ASailingYachtPawn& Yacht)
-{
-    const FVector2D Here = FVector2D(Yacht.GetActorLocation()) * .01;
-    const auto Cays = Sailing::Islands::Cays();
-    int32 Closest = INDEX_NONE;
-    double Best = FMath::Square(MooringReachM);
-    for (int32 I = 0; I < Cays.Num(); ++I)
-    {
-        if (!Cays[I].HasPier()) continue;
-        const double Distance = FVector2D::DistSquared(Here, BerthCenter(I));
-        if (Distance < Best)
-        {
-            Closest = I;
-            Best = Distance;
-        }
-    }
-    return Closest;
-}
-
 bool GangwayEndpoints(const ASailingYachtPawn& Yacht, FVector& Deck, FVector& Pier)
 {
     const auto& Lines=Yacht.ReadHelm().Mooring;
@@ -66,39 +47,19 @@ TOptional<FVector> WalkingTarget(const ASailingYachtPawn& Yacht, FVector Point)
 FString ASailingMegaIsland::HelmPrompt(const ASailingYachtPawn& Yacht) const
 {
     if (Yacht.MooringInProgress()) return {};
-    const auto& State=Yacht.ReadHelm().Mooring;
-    if (State.Active())
-    {
-        if (State.bReleasing) return TEXT("Casting off…");
-        if (State.Strength<.98) return {};
-        return TEXT("E / T / Space / W / S   Cast off");
-    }
     const FVector2D Here=FVector2D(Yacht.GetActorLocation())*.01;
     if (const auto Target=ContractLocation(); Target && FVector2D::DistSquared(*Target,Here)<FMath::Square(30.))
         return TEXT("E   Log the delivery");
     if (const auto Target=EventLocation(); Target && Economy->State.EventIndex%3==0 && FVector2D::DistSquared(*Target,Here)<FMath::Square(20.))
         return TEXT("E   Recover floating cargo");
-    const int32 Berth = ClosestBerth(Yacht);
-    if (Berth != INDEX_NONE && Yacht.CanOfferMooring(Berth))
-    {
-        namespace Loc = Sailing::Localization;
-        FString Moor = Loc::Format(TEXT("E   Moor at {0}"), {Loc::String(Sailing::Islands::Cays()[Berth].Name)});
-        Moor.RemoveFromStart(TEXT("E   "));
-        return Loc::String(TEXT("E   Step ashore")) + TEXT(" · ") + Moor;
-    }
-    if (Berth!=INDEX_NONE) return TEXT("Ease alongside the marked berth at walking speed");
+    const int32 Berth=NearbyPier(Here,MooringReachM);
+    if (Berth!=INDEX_NONE && Yacht.CanOfferMooring(Berth)) return TEXT("E   Step ashore");
     return {};
 }
 
 bool ASailingMegaIsland::HelmAction(ASailingYachtPawn& Yacht, USailingWallet& Wallet, FString& Notice)
 {
     if (Yacht.MooringInProgress()) return true;
-    const auto& State = Yacht.ReadHelm().Mooring;
-    if (State.Active())
-    {
-        Yacht.ReleaseMooring();
-        return true;
-    }
     const FVector2D P = FVector2D(Yacht.GetActorLocation()) * .01;
     if (const auto Target = ContractLocation(); Target && FVector2D::DistSquared(*Target, P) < FMath::Square(30.))
     {
@@ -111,9 +72,9 @@ bool ASailingMegaIsland::HelmAction(ASailingYachtPawn& Yacht, USailingWallet& Wa
         Notice = ServiceAction(EMeridianService::Lounge, 9, Yacht, Wallet);
         return true;
     }
-    const int32 Berth = ClosestBerth(Yacht);
+    const int32 Berth = NearbyPier(P,MooringReachM);
     if (Berth == INDEX_NONE) return false;
-    if (!Yacht.BeginMooring(Berth)) Notice = TEXT("Ease alongside the marked berth at walking speed");
+    if (!Yacht.BeginMooring(Berth)) Notice = TEXT("The landing is obstructed");
     return true;
 }
 
@@ -274,7 +235,7 @@ FString ASailingMegaIsland::ExplorerPrompt(const ASailingYachtPawn& Yacht) const
     {
         if (Yacht.MooringInterrupted())
         {
-            if (Yacht.MooringInProgress()) return TEXT("No safe arrival nearby");
+            if (Yacht.MooringInProgress()) return {};
             if (!Yacht.ShowReturnHint(GetWorld()->GetTimeSeconds())) return {};
             FString Helm = Sailing::Localization::String(TEXT("E   Take the helm"));
             Helm.RemoveFromStart(TEXT("E   "));

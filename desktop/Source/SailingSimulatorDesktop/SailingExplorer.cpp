@@ -562,6 +562,9 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
     // on the gangway without sending the player across the deck.
     const bool bBrake = !bInput || FVector::DotProduct(Horizontal,Target)<0.;
     const double Acceleration = bGrounded ? (bBrake ? 3200. : 2000.+600.*Run)*(1.-.32*Wade) : 385.;
+    // Steering in flight cannot accelerate a standing jump into a sprint.
+    if (!bGrounded && !bDeck)
+        Target=Target.GetClampedToMaxSize2D(FMath::Max(WalkSpeedCmS,Horizontal.Size2D()));
     if (bGrounded || bInput)
         Horizontal = FMath::VInterpConstantTo(Horizontal, Target, Dt, Acceleration);
     if (!bDeck && Traversal!=ETraversal::Packed) StepTraversal(Yacht,Dt,Horizontal);
@@ -714,6 +717,9 @@ void USailingExplorer::StepWalk(const ASailingYachtPawn& Yacht, float Dt)
 void USailingExplorer::GetCameraView(float DeltaTime, FMinimalViewInfo& DesiredView)
 {
     Super::GetCameraView(DeltaTime,DesiredView);
+    // Keep the water between the swimmer and the near plane visible while
+    // passing through a crest. Other cameras retain the project clip distance.
+    if (State==ESkipperMode::Swim) DesiredView.PerspectiveNearClipPlane=1.f;
     if ((State!=ESkipperMode::Shore && State!=ESkipperMode::Deck) || WalkSway<.001) return;
 
     // Keep collision and interaction rays steady. The head dips on each footfall
@@ -841,7 +847,11 @@ void USailingExplorer::Jump()
         EdgeGrace=JumpBuffer=0.f;
         if (State==ESkipperMode::Shore && !bCrouched && Traversal==ETraversal::Packed) ShoreJumpStartZ=Feet.Z;
         bGrounded = false;
-        Velocity.Z = 426;
+        // A running jump trades vertical lift for forward speed. Keep the
+        // actual take-off velocity and the normal gravity on the way down.
+        const double Sprint=State==ESkipperMode::Shore ?
+            FMath::SmoothStep(WalkSpeedCmS,SprintSpeedCmS,Velocity.Size2D()) : 0.;
+        Velocity.Z=FMath::Lerp(426.,318.,Sprint);
         if (const auto* Yacht=Cast<ASailingYachtPawn>(GetOwner()); Yacht && Yacht->Meridian()) Yacht->Meridian()->IslandAudio()->Event(TEXT("Move_Jump"),GetComponentLocation(),.26f);
     }
     else if (State == ESkipperMode::Swim)
@@ -1192,10 +1202,41 @@ TOptional<FVector> USailingExplorer::ClearPierFooting(const ASailingYachtPawn& Y
     return FeetOnPier;
 }
 
+TOptional<FVector> USailingExplorer::PierLanding(const ASailingYachtPawn& Yacht, int32 Berth, FVector2D FromM) const
+{
+    using namespace Sailing::Meridian;
+    const FVector2D Near=PierFootingM(Berth,FromM);
+    const FVector2D Head=OriginM+Sailing::Islands::Cays()[Berth].Pier();
+    // Try the closest boards first. Rails, bollards and other boats can block a spot.
+    for (const FVector2D& Centre : {Near,Head})
+        for (double Offset : {0.,-.8,.8,-1.6,1.6,-3.,3.,-5.,5.,-8.,8.})
+            for (FVector2D Axis : {FVector2D(1.,0.),FVector2D(0.,1.)})
+            {
+                const FVector2D P=Centre+Axis*Offset;
+                if (const auto Landing=ClearPierFooting(Yacht,FVector(P,VisitorDeckM)*100.)) return Landing;
+                if (Offset==0.) break;
+            }
+    return {};
+}
+
+int32 USailingExplorer::RiddenPier() const
+{
+    const auto* Ski=Ride.Get();
+    return Ski ? Sailing::Meridian::NearbyPier(FVector2D(Ski->GetActorLocation())*.01,
+        Ski->IsExpedition() ? 24. : 12.) : INDEX_NONE;
+}
+
 void USailingExplorer::StepOffAtPier(const ASailingYachtPawn& Yacht, FVector Point)
 {
+    auto* Craft=Ride.Get();
+    const FVector Vessel=Craft ? Craft->GetActorLocation() : Yacht.GetActorLocation();
+    if (Craft)
+    {
+        Craft->SetRidden(false);
+        Ride.Reset();
+    }
     Arrive(Yacht, Point, true);
-    Yaw = (Yacht.GetActorLocation() - Point).Rotation().Yaw;
+    Yaw = (Vessel - Point).Rotation().Yaw;
     Pitch = -4.;
     bRearLook = bFrozen = false;
     SetWorldRotation(FRotator(Pitch, Yaw, 0.));
@@ -1361,8 +1402,10 @@ void USailingExplorer::DismountJetSki(const ASailingYachtPawn& Yacht, ASailingJe
     {
         FVector Point = Seat + Direction * (bLaunch ? 246. : 183.);
         const double Water = WaterAt(Yacht, Point);
-        const double Bed = GroundAt(Point, Water + 240.);
-        if (Bed > Water + (bLaunch ? 130. : 52.)) continue;
+        FHitResult Support;
+        const double Bed = GroundAt(Point, Water + 240., &Support);
+        // The aft probe can still be over the launch's own stern.
+        if (Support.GetActor()==&Ski || Bed > Water + (bLaunch ? 130. : 52.)) continue;
         const bool bCanStand = Bed >= Water - WadingDepthCm;
         Point.Z = bCanStand ? Bed + EyeHeight : Water + FloatingEyeCm;
         if (GetWorld()->SweepTestByChannel(Seat, Point, FQuat::Identity, ECC_Pawn,
@@ -1393,6 +1436,7 @@ void USailingExplorer::DismountJetSki(const ASailingYachtPawn& Yacht, ASailingJe
 FString USailingExplorer::Prompt(const ASailingYachtPawn& Yacht) const
 {
     if (State==ESkipperMode::PierLadder || State==ESkipperMode::PierMantle) return {};
+    if (RiddenPier()!=INDEX_NONE) return TEXT("E   Step ashore");
     const FPickup Pickup = FindPickup(Yacht);
     if (Pickup.Crab)
         return *Pickup.Crab == ESailingCrab::Shore ? TEXT("E   Collect shore crab") : TEXT("E   Collect seabed crab");
@@ -1401,7 +1445,7 @@ FString USailingExplorer::Prompt(const ASailingYachtPawn& Yacht) const
     if (AimedVessel(Yacht,true)) return TEXT("E   Take the helm");
     if (auto* City=Yacht.Meridian())
         if (FString Text=City->ExplorerPrompt(Yacht); !Text.IsEmpty()) return Text;
-    if (const auto* Ski = Ride.Get()) return Ski->CanDismount() ? TEXT("E   Dismount") : TEXT("Slow down to dismount");
+    if (const auto* Ski=Ride.Get()) return Ski->CanDismount() ? TEXT("E   Dismount") : TEXT("Slow down to dismount");
     if (AtLadder(Yacht)) return TEXT("E   Climb aboard");
     if (AtHelm() && !Yacht.MooringInProgress()) return TEXT("E   Take the helm");
     if (!Yacht.MooringInProgress())
@@ -1470,6 +1514,13 @@ TOptional<FString> USailingExplorer::CollectPickup(ASailingYachtPawn& Yacht,USai
 FString USailingExplorer::Interact(ASailingYachtPawn& Yacht, USailingWallet& Wallet)
 {
     if (Incapacitated() || State==ESkipperMode::PierLadder || State==ESkipperMode::PierMantle) return {};
+    if (const int32 Pier=RiddenPier(); Pier!=INDEX_NONE)
+    {
+        const auto Landing=PierLanding(Yacht,Pier,FVector2D(Ride->GetActorLocation())*.01);
+        if (!Landing) return TEXT("The landing is obstructed");
+        StepOffAtPier(Yacht,*Landing);
+        return {};
+    }
     if (auto Collected=CollectPickup(Yacht,Wallet)) return MoveTemp(*Collected);
     if (auto* Craft=AimedVessel(Yacht,true)) { MountJetSki(*Craft); return {}; }
     FString Notice;

@@ -3,6 +3,7 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimNodeSpaceConversions.h"
 #include "Animation/AnimSequence.h"
+#include "TwoBoneIK.h"
 #include "Animation/Skeleton.h"
 #include "AnimNodes/AnimNode_Slot.h"
 #include "BoneControllers/AnimNode_ModifyBone.h"
@@ -56,10 +57,80 @@ uint8 NextPerformance(int32 Agent,EPerformance Action,uint16 Ordinal)
 
 namespace
 {
+// The residents face component +Y. Some retargeted walk cycles swing a
+// foot across the planted leg. Correct the blended pose, so transitions
+// between takes obey the same constraint as an individual stride.
+struct FWalkingPose final : FAnimNode_ConvertLocalToComponentSpace
+{
+    FBoneReference Feet[2], Chest, Arms[2];
+    float Weight=0.f;
+
+    void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override
+    {
+        FAnimNode_ConvertLocalToComponentSpace::CacheBones_AnyThread(Context);
+        Feet[0].BoneName=TEXT("foot_L");
+        Feet[1].BoneName=TEXT("foot_R");
+        Chest.BoneName=TEXT("chest");
+        Arms[0].BoneName=TEXT("upperarm_L");
+        Arms[1].BoneName=TEXT("upperarm_R");
+        const auto& Bones=Context.AnimInstanceProxy->GetRequiredBones();
+        Chest.Initialize(Bones);
+        for (auto& Foot : Feet) Foot.Initialize(Bones);
+        for (auto& Arm : Arms) Arm.Initialize(Bones);
+    }
+
+    void EvaluateComponentSpace_AnyThread(FComponentSpacePoseContext& Output) override
+    {
+        FAnimNode_ConvertLocalToComponentSpace::EvaluateComponentSpace_AnyThread(Output);
+        if (Weight<=0.f) return;
+        auto& Pose=Output.Pose;
+        const auto& Bones=Pose.GetPose().GetBoneContainer();
+        if (!Feet[0].IsValidToEvaluate(Bones) || !Feet[1].IsValidToEvaluate(Bones)) return;
+        const FCompactPoseBoneIndex Ankles[]={Feet[0].GetCompactPoseIndex(Bones),Feet[1].GetCompactPoseIndex(Bones)};
+        const FVector Left=Pose.GetComponentSpaceTransform(Ankles[0]).GetTranslation();
+        const FVector Right=Pose.GetComponentSpaceTransform(Ankles[1]).GetTranslation();
+        // The opposite arm leads each step. Use the blended stride itself,
+        // so a speed change or a transition cannot put the swing out of phase.
+        const double Stride=Weight*FMath::Clamp((Left.Y-Right.Y)/55.,-1.,1.);
+        const auto Turn=[&](const FBoneReference& Bone,FVector Axis,double Degrees)
+        {
+            if (!Bone.IsValidToEvaluate(Bones)) return;
+            const auto Index=Bone.GetCompactPoseIndex(Bones);
+            auto Joint=Pose.GetComponentSpaceTransform(Index);
+            Joint.SetRotation(FQuat(Axis,FMath::DegreesToRadians(Degrees))*Joint.GetRotation());
+            Pose.SetComponentSpaceTransform(Index,Joint);
+        };
+        Turn(Chest,FVector::UpVector,-3.*Stride);
+        Turn(Arms[0],FVector::ForwardVector,-5.*Stride);
+        Turn(Arms[1],FVector::ForwardVector,5.*Stride);
+        const double Spread=Weight*FMath::Max(0.,11.-(Left.X-Right.X));
+        if (Spread<.01) return;
+        // Move the swinging foot first. Preserve sole rotation, height and bone lengths.
+        const double LeftShare=FMath::SmoothStep(-5.,5.,Left.Z-Right.Z);
+        for (int32 Side=0; Side<2; ++Side)
+        {
+            const auto Ankle=Ankles[Side];
+            const auto Knee=Bones.GetParentBoneIndex(Ankle);
+            const auto Hip=Bones.GetParentBoneIndex(Knee);
+            const double Offset=Spread*(LeftShare-Side);
+            if (FMath::Abs(Offset)<.01) continue;
+            FTransform Upper=Pose.GetComponentSpaceTransform(Hip);
+            FTransform Lower=Pose.GetComponentSpaceTransform(Knee);
+            FTransform End=Pose.GetComponentSpaceTransform(Ankle);
+            const FVector Target=End.GetTranslation()+FVector(Offset,0.,0.);
+            const FVector Pole=Lower.GetTranslation()+FVector(.5*Offset,12.,0.);
+            AnimationCore::SolveTwoBoneIK(Upper,Lower,End,Pole,Target,false,1.,1.);
+            Pose.SetComponentSpaceTransform(Hip,Upper);
+            Pose.SetComponentSpaceTransform(Knee,Lower);
+            Pose.SetComponentSpaceTransform(Ankle,End);
+        }
+    }
+};
+
 class FMeridianPoseProxy final : public FAnimInstanceProxy
 {
     FAnimNode_Slot Body;
-    FAnimNode_ConvertLocalToComponentSpace ComponentPose;
+    FWalkingPose ComponentPose;
     FAnimNode_ModifyBone Neck, Forearm;
     FAnimNode_ConvertComponentToLocalSpace Output;
 public:
@@ -80,6 +151,7 @@ public:
     {
         FAnimInstanceProxy::PreUpdate(Instance,Dt);
         const auto& Motion=*CastChecked<USailingCrowdMotion>(Instance);
+        ComponentPose.Weight=FMath::FInterpConstantTo(ComponentPose.Weight,Motion.Walking() ? 1.f : 0.f,Dt,5.f);
         Neck.Rotation=Motion.HeadTurn();
         Neck.Alpha=Neck.Rotation.IsNearlyZero(.05) ? 0.f : 1.f;
         Forearm.Rotation=FRotator(0.,0.,-Motion.ArmLift());
@@ -98,6 +170,7 @@ void USailingCrowdMotion::DestroyAnimInstanceProxy(FAnimInstanceProxy* Proxy) { 
 
 void USailingCrowdMotion::Perform(UAnimSequence& Clip,bool bWalk,float WalkSpeed,float Phase,float Blend)
 {
+    bWalking=bWalk;
     const float Rate=bWalk ? WalkSpeed : 1.f;
     const float Cycle=Clip.GetPlayLength()/FMath::Max(.01f,Clip.RateScale);
     FAlphaBlendArgs In(Blend),Out(bWalk ? .25f : .36f);

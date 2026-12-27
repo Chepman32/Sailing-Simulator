@@ -408,8 +408,11 @@ TOptional<FVector2D> ASailingMegaIsland::ChartedWreckM() const
 
 TOptional<FVector2D> ASailingMegaIsland::ContractLocation() const
 {
-    // Former counter contracts are retained in legacy saves but no longer offered.
-    return {};
+    if (!Economy) return {};
+    const auto& P=Economy->State;
+    if ((P.Trip!=EPortTrip::Accepted && P.Trip!=EPortTrip::Departed) ||
+        P.Active<0 || P.Active>=RouteCount) return {};
+    return Outposts[P.Active].Position;
 }
 
 TOptional<FVector2D> ASailingMegaIsland::EventLocation() const

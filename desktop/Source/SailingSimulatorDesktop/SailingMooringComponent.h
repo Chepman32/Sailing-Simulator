@@ -55,5 +55,8 @@ namespace Meridian
     inline constexpr double VisitorDeckM=.62;
     FVector2D BerthCenter(int32 Index);
     inline constexpr double MooringReachM = 30.;
+    // Nearest inset point on the walk, tee or shipyard extension in world metres.
+    FVector2D PierFootingM(int32 Index, FVector2D FromM);
+    int32 NearbyPier(FVector2D FromM, double ReachM);
 }
 }

@@ -75,6 +75,11 @@ public:
             break;
         case 7:
             Photo(TEXT("language.png"));
+            Key(EKeys::Tab);
+            Test.TestTrue(TEXT("Language focus routes Tab to the paused hold"),
+                Player->GetPanel()==ESailingPanel::Gear && Player->IsPaused());
+            Key(EKeys::Tab);
+            Check(TEXT("Tab restores Language"), EPage::Language);
             break;
         case 8:
             Key(EKeys::Enter);
@@ -94,13 +99,22 @@ public:
             break;
         }
         case 10:
+            Key(EKeys::H);
+            Test.TestTrue(TEXT("Controls opens help without resuming"),Player->GetPanel()==ESailingPanel::Controls && Player->IsPaused());
+            break;
+        case 11:
+            Photo(TEXT("help.png"));
+            break;
+        case 12:
+            Key(EKeys::H);
+            Check(TEXT("Help returns to Controls"),EPage::Controls);
             Key(EKeys::Escape);
             Player->OpenPausePage(EPage::Exit);
             break;
-        case 11:
+        case 13:
             Photo(TEXT("exit.png"));
             break;
-        case 12:
+        case 14:
             Key(EKeys::Enter);
             Check(TEXT("The initial exit action returns to the voyage"), EPage::Menu);
             Player->ResumeFromPause();

@@ -433,13 +433,15 @@ void USailingViewportClient::UpdateWaterView()
     const bool ShoreWalk=WaterView==TEXT("shore-walk");
     const bool PierClimb=WaterView==TEXT("meridian-ladder");
     const bool PierMantle=WaterView==TEXT("meridian-mantle");
-    const bool PierSwim=WaterView==TEXT("meridian-underpier");
+    const bool PlazaDive=WaterView==TEXT("plaza-dive");
+    const bool PierSwim=PlazaDive || WaterView==TEXT("meridian-underpier");
     const bool FirstPlayable=WaterView==TEXT("first-playable");
     const bool Overview=WaterView==TEXT("island-overview") || WaterView==TEXT("meridian-horizon");
     const bool Landmark=WaterView==TEXT("island-landmark") || WaterView==TEXT("meridian-facade");
-    const bool Houses=WaterView==TEXT("island-houses");
+    const bool YachtShadow=WaterView==TEXT("yacht-shadow");
+    const bool Houses=WaterView==TEXT("island-houses") || WaterView==TEXT("juniper-house") || WaterView==TEXT("mangrove-house");
     const bool PierWaterline=WaterView==TEXT("pier-waterline");
-    const bool IslandView=Overview || Landmark || Houses || PierWaterline || WaterView==TEXT("island-pier") || WaterView==TEXT("meridian-marina");
+    const bool IslandView=YachtShadow || Overview || Landmark || Houses || PierWaterline || WaterView==TEXT("island-pier") || WaterView==TEXT("meridian-marina");
     const auto& Port=Sailing::Islands::FirstStop(EMeridianService::Port);
     const auto& Market=Sailing::Islands::FirstStop(EMeridianService::Market);
     const auto& Tower=Sailing::Islands::FirstStop(EMeridianService::Gallery);
@@ -518,14 +520,16 @@ void USailingViewportClient::UpdateWaterView()
             using namespace Sailing::Meridian;
             Yacht->ToggleExplorer();
             auto& Explorer=Yacht->Explorer();
-            const auto Head=Port.Pier();
+            const auto* Plaza=Sailing::Islands::Cays().FindByPredicate([](const auto& Cay)
+                { return FStringView(Cay.Name)==TEXT("Plaza Cay"); });
+            const auto Head=PlazaDive && Plaza ? Plaza->Pier() : Port.Pier();
             const FVector2D XY=Head+(PierClimb ? FVector2D(12.49,0.) :
                 PierMantle ? FVector2D(5.5,-Sailing::Islands::PierHalfWidth-.96) : FVector2D(5.,-5.));
-            Explorer.Arrive(*Yacht,At(XY,Yacht->SurfaceHeightM(OriginM+XY)-(PierSwim ? 1.10 : 0.)),false);
+            Explorer.Arrive(*Yacht,At(XY,Yacht->SurfaceHeightM(OriginM+XY)-(PierSwim && !PlazaDive ? 1.10 : 0.)),false);
             Explorer.Yaw=PierClimb ? 180. : 90.;
             Explorer.Pitch=PierSwim ? 0. : 4.;
             Explorer.Look(0.,0.);
-            if (PierSwim) Explorer.bFloating=false;
+            if (PierSwim && !PlazaDive) Explorer.bFloating=false;
             else if (PierClimb) Player->Sound().SetEnabled(true);
         }
         else if (Street)
@@ -618,7 +622,19 @@ void USailingViewportClient::UpdateWaterView()
         if (StartupOverlay || !Yacht->Meridian() || !Yacht->Meridian()->ArrivalSceneryReady()) return;
         if (PierClimb && GetWorld()->AllowAudioPlayback() && !Yacht->Meridian()->IslandAudio()->Ready()) return;
         if (EntryTime<0.) EntryTime=Now;
-        if (PierSwim)
+        if (PlazaDive)
+        {
+            // Cross the same local waterline in both directions using live swim controls.
+            const double Elapsed=Now-EntryTime;
+            const auto Hold=[Player](FKey Key,bool Down)
+            {
+                if (Player->IsInputKeyDown(Key)!=Down)
+                    Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,Down ? IE_Pressed : IE_Released,Down ? 1.f : 0.f));
+            };
+            Hold(EKeys::C,Elapsed>=.45 && Elapsed<.95);
+            Hold(EKeys::SpaceBar,Elapsed>=1.2 && Elapsed<2.65);
+        }
+        else if (PierSwim)
         {
             const bool Stroke=Now-EntryTime>=.5f && Now-EntryTime<10.5f;
             if (Player->IsInputKeyDown(EKeys::W)!=Stroke)
@@ -885,7 +901,12 @@ void USailingViewportClient::UpdateWaterView()
             using namespace Sailing::Meridian;
             const auto& Cay=Landmark ? Tower : Port;
             const auto Head=Cay.Pier();
-            if (PierWaterline)
+            if (YachtShadow)
+            {
+                Eye=Center+FVector(-9.,-8.,28.);
+                Aim=Center+FVector(2.,0.,0.);
+            }
+            else if (PierWaterline)
             {
                 // Swimmer's eye between the catamaran and the wooden tee, facing the ladder.
                 Eye=At(Head+FVector2D(-4.,-2.35))*.01;
@@ -900,7 +921,9 @@ void USailingViewportClient::UpdateWaterView()
             else if (Houses)
             {
                 // Look across the south-west corner towards the glazed side of Modern 15.
-                const FVector2D Path(-665.,468.), House(-658.,476.);
+                FVector2D Path(-665.,468.), House(-658.,476.);
+                if (WaterView==TEXT("juniper-house")) { Path={-613.,-31.}; House={-603.,-26.}; }
+                if (WaterView==TEXT("mangrove-house")) { Path={525.,-324.}; House={517.,-332.}; }
                 Eye=At(Path,SampleCoast(OriginM+Path).GroundM+1.56)*.01;
                 Aim=At(House,SampleCoast(OriginM+House).GroundM+1.80)*.01;
             }

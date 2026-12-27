@@ -65,7 +65,7 @@ export const inventoryRussian: Record<string, string> = {
   "Air remaining · {0}%": "Запас воздуха · {0}%",
   "Depth · {0} m": "Глубина · {0} м",
   "Time at depth · {0}": "На этой глубине · {0}",
-  "Available at the Coral Pass quay. Find the harbour shop on the chart.": "Покупки и заправка доступны у причала Кораллового пролива. Портовая лавка отмечена на карте.",
+  "Available at the Coral Pass quay. Find the harbour shop on the chart.": "Покупки и заправка доступны у стойки в портовой лавке, администрации, на верфи или у причала Кораллового пролива.",
   "Not enough coins": "Не хватает монет",
   "Inventory full": "Рюкзак заполнен",
   "Swim boost · {0} s": "Ускоренное плавание · {0} с",

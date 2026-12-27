@@ -97,9 +97,12 @@ bool CompareLaunchAtShipwright(FAutomationTestBase& Test, ASailingPlayerControll
         Explorer.Arrive(Yacht,Pier.ImpactPoint,true);
         if (Boat.IsHarbourLaunch())
         {
-            Explorer.SetWorldRotation((Boat.HelmControl()-Explorer.GetComponentLocation()).Rotation());
-            Test.TestTrue(TEXT("The real launch console is reachable and offers the helm"),
-                Boat.HasNavigationDisplay() && Explorer.AimedVessel(Yacht)==&Boat);
+            // On the pier E boards from the side. Aiming at the wheel is an
+            // onboard interaction and the windscreen can occlude it from here.
+            const FString BoardPrompt=FCString::Stricmp(Sailing::Localization::ActiveLanguage().Code,TEXT("ru"))==0 ?
+                TEXT("E   Сесть в транспорт") : TEXT("E   Board vessel");
+            Test.TestTrue(TEXT("The equipped launch is boardable beside its console"),
+                Boat.HasNavigationDisplay() && Explorer.Prompt(Yacht)==BoardPrompt);
         }
         if (!Board(Boat)) return false;
         FString LaunchShot;
@@ -117,15 +120,14 @@ bool CompareLaunchAtShipwright(FAutomationTestBase& Test, ASailingPlayerControll
         const FString BerthLanding=Landing();
         Test.AddInfo(FString::Printf(TEXT("%s, E at berth: %s"),Boat.VesselName(),*BerthLanding));
         Test.TestEqual(FString::Printf(TEXT("%s dismount at the Shipwright pier"),Boat.VesselName()),
-            BerthLanding,FString(Boat.IsHarbourLaunch() ? TEXT("pier deck") : TEXT("swim")));
+            BerthLanding,FString(TEXT("pier deck")));
         if (!Board(Boat)) return false;
 
         const FVector Start=Boat.GetActorLocation();
         Key(EKeys::W,true);
         Step(Boat,72);
         const double Speed=Boat.Drive().SpeedMps();
-        Tap(EKeys::E);
-        Test.TestTrue(TEXT("E keeps the rider seated above dismount speed"),Speed>2.3 && Explorer.MountedJetSki()==&Boat);
+        Test.TestTrue(TEXT("The craft can accelerate past open-water dismount speed"),Speed>2.3);
         Step(Boat,144);
         Key(EKeys::W,false);
         const FVector Stop=Boat.GetActorLocation();
@@ -265,7 +267,8 @@ bool FSailingFieldWalk::RunTest(const FString&)
             const int64 Before=Wallet.Balance();
             if (Tutorial)
                 TestTrue(TEXT("The base phone points to Store when an upgrade is affordable"),
-                    Island.PhoneRows(0,Wallet).Last().Contains(TEXT("3 Store")));
+                    Island.PhoneRows(0,Wallet).Last()==Sailing::Localization::String(Before>=6000 ?
+                        TEXT("Sonar available · 3 Store") : TEXT("Survey Phone available · 3 Store")));
             StoreKey(EKeys::Four);
             PhoneBought=TestEqual(TEXT("Buy survey handset"),Wallet.Balance(),Before-3500);
         }
@@ -803,6 +806,12 @@ bool FSailingFieldPickupInput::RunTest(const FString&)
             (Want.Pitch-Current.Pitch)/.13);
     };
 
+    Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftMouseButton,IE_Pressed,1));
+    for (const float Delta : {18.f,-18.f})
+        Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseX,IE_Axis,Delta));
+    Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftMouseButton,IE_Released,0));
+    Wallet.ReadSnapshot(After);
+    TestTrue(TEXT("Looking away and back with LMB held cannot collect"),Before==After && First->IsVisible());
     const FTransform FirstOriginal=First->GetComponentTransform();
     const FVector Direction=Sight.GetSafeNormal2D();
     const FVector OutOfReach=Feet+Direction*(314.+First->Bounds.SphereRadius)+FVector(0.,0.,35.);
@@ -978,6 +987,9 @@ bool FSailingVesselSideBoarding::RunTest(const FString&)
     Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W,IE_Released,0.f));
     TestTrue(TEXT("W drives the motorboat clear of the pier"),
         Tender->HasLeftBerth() && FVector::DistXY(Start,Tender->GetActorLocation())>330.);
+    Tap(EKeys::E);
+    TestTrue(TEXT("E lands from a moving tender near the pier"),Explorer.Mode()==ESkipperMode::Shore &&
+        Explorer.ClearPierFooting(*Home,Explorer.ShoreFooting()).IsSet());
     Tender->Arrive(*Home,FVector2D(Start)*.01);
     if (Explorer.MountedJetSki()) { Tap(EKeys::T); Tap(EKeys::T); }
 
@@ -1012,6 +1024,9 @@ bool FSailingVesselSideBoarding::RunTest(const FString&)
     Tap(EKeys::E);
     CaptureInteraction(*Player,*World,TEXT("launch-pier-helm.png"));
     TestTrue(TEXT("E at the pier transfers control to the launch"),Explorer.MountedJetSki()==Launch);
+    Tap(EKeys::E);
+    TestTrue(TEXT("The launch disembarks directly onto timber"),Explorer.Mode()==ESkipperMode::Shore &&
+        Explorer.ClearPierFooting(*Home,Explorer.ShoreFooting()).IsSet());
     if (Explorer.MountedJetSki()) { Tap(EKeys::T); Tap(EKeys::T); }
 
     const FVector2D OpenWater=Berth+FVector2D(-18.,-68.);
@@ -1143,7 +1158,11 @@ bool FSailingGlassCayWalk::RunTest(const FString&)
     };
     const auto Walk=[&](FVector Target,const TCHAR* Milestone)
     {
-        for (int32 Tick=0;Tick<1200 && Explorer.Mode()==ESkipperMode::Shore;++Tick)
+        // The uphill leg alone is 71.6 m. Allow for the incline and the
+        // deliberate deceleration near each stop while keeping a finite budget.
+        const double Distance=FVector::Dist2D(Target,Explorer.ShoreFooting());
+        const int32 MaxFrames=FMath::CeilToInt((3.+Distance/240.)/Frame);
+        for (int32 Tick=0;Tick<MaxFrames && Explorer.Mode()==ESkipperMode::Shore;++Tick)
         {
             const double Left=FVector::Dist2D(Target,Explorer.ShoreFooting());
             if (Left<8.) break;

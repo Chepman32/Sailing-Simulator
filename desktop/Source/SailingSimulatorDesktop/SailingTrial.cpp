@@ -419,12 +419,14 @@ void ASailingYachtPawn::ActivateView()
     HelmCamera->SetActive(bAtHelm);
 }
 
-TOptional<FVector> ASailingYachtPawn::FindTravelSpot(FVector2D PinM) const
+TOptional<FVector> ASailingYachtPawn::FindTravelSpot(FVector2D PinM, bool* OutOnFoot) const
 {
     const auto Mode = SkipperView->Mode();
     if (Mode==ESkipperMode::RoadCar || Mode==ESkipperMode::SurveyCraft || Mode==ESkipperMode::Gangway ||
         Mode==ESkipperMode::PierLadder || Mode==ESkipperMode::PierMantle) return {};
+    if (OutOnFoot) *OutOnFoot=false;
     const bool bWalking = Mode == ESkipperMode::Deck || Mode == ESkipperMode::Shore;
+    const bool bSwimming = Mode == ESkipperMode::Swim;
     const auto* Ski = SkipperView->MountedJetSki();
     const FVector2D Bow(GetActorForwardVector().GetSafeNormal2D());
     const FQuat Heading = FRotator(0.,GetActorRotation().Yaw,0.).Quaternion();
@@ -440,13 +442,37 @@ TOptional<FVector> ASailingYachtPawn::FindTravelSpot(FVector2D PinM) const
         FHitResult Hit;
         const bool bGround = GetWorld()->LineTraceSingleByChannel(Hit, FVector(Water.X,Water.Y,100000.),
             FVector(Water.X,Water.Y,-15000.), ECC_Visibility,Query);
-        if (bWalking)
+        // A top-down trace also hits roofs, railings and freight. Only a real
+        // shore or the walking surface of a pier can support an arrival.
+        if (bWalking || (bSwimming && bGround && Hit.ImpactPoint.Z>=Water.Z-15.))
         {
-            if (!bGround || Hit.ImpactPoint.Z < Water.Z-15. || Hit.ImpactNormal.Z < .72) return {};
-            if (GetWorld()->OverlapBlockingTestByChannel(Hit.ImpactPoint+FVector(0,0,95),FQuat::Identity,
-                ECC_Visibility,FCollisionShape::MakeCapsule(29.,87.),Query)) return {};
-            return Hit.ImpactPoint;
+            if (!bGround || Hit.ImpactPoint.Z<Water.Z-15. || Hit.ImpactNormal.Z<.82) return {};
+            const auto SafeFloor=[](const FHitResult& Floor)
+            {
+                FName Name;
+                return Floor.GetComponent() && (Floor.GetComponent()->ComponentHasTag(TEXT("ClimbablePierDeck")) ||
+                    (Sailing::Seabed::NaturalSurface(Floor,Name) && Name!=TEXT("SM_Volcano") &&
+                     Name!=TEXT("SM_Boulder") && Name!=TEXT("SM_CoastRocks")));
+            };
+            if (!SafeFloor(Hit)) return {};
+            const FVector Feet=Hit.ImpactPoint;
+            const auto Body=FCollisionShape::MakeCapsule(33.,89.);
+            for (auto Channel : {ECC_Pawn,ECC_Visibility})
+                if (GetWorld()->OverlapBlockingTestByChannel(Feet+FVector(0,0,96),FQuat::Identity,
+                    Channel,Body,Query)) return {};
+            // Require room for the first step in every direction, even on a cliff.
+            for (const FVector Offset : {FVector(65,0,0),FVector(-65,0,0),FVector(0,65,0),FVector(0,-65,0)})
+            {
+                FHitResult Side;
+                const FVector At=Feet+Offset;
+                if (!GetWorld()->LineTraceSingleByChannel(Side,At+FVector(0,0,42),At-FVector(0,0,42),
+                    ECC_Visibility,Query) || !SafeFloor(Side) || Side.ImpactNormal.Z<.72) return {};
+            }
+            if (OutOnFoot) *OutOnFoot=true;
+            return Feet;
         }
+        if (bSwimming && GetWorld()->SweepTestByChannel(Water+FVector(0,0,300),Water-FVector(0,0,120),
+            FQuat::Identity,ECC_Pawn,FCollisionShape::MakeSphere(44.),Query)) return {};
         const double Depth = Mode == ESkipperMode::Helm ? 170. : Ski ? 80. : 165.;
         if (bGround && Hit.ImpactPoint.Z > FMath::Min(0.,Water.Z)-Depth) return {};
         if (Ski && !Ski->CanArrive(*this,P)) return {};
@@ -472,12 +498,12 @@ TOptional<FVector> ASailingYachtPawn::FindTravelSpot(FVector2D PinM) const
 
 bool ASailingYachtPawn::TravelTo(FVector ApprovedSpot)
 {
-    const auto Spot = FindTravelSpot(FVector2D(ApprovedSpot)*.01);
+    bool bOnFoot=false;
+    const auto Spot = FindTravelSpot(FVector2D(ApprovedSpot)*.01,&bOnFoot);
     if (!Spot || FVector::DistSquared2D(*Spot,ApprovedSpot)>1.) return false;
     if (SkipperView->Away())
     {
-        const auto Mode = SkipperView->Mode();
-        SkipperView->Arrive(*this,*Spot,Mode==ESkipperMode::Deck || Mode==ESkipperMode::Shore);
+        SkipperView->Arrive(*this,*Spot,bOnFoot);
     }
     else
     {
@@ -669,9 +695,7 @@ bool ASailingYachtPawn::FindMooringRoute(Sailing::FMooringPose From, Sailing::FM
 TOptional<FVector> ASailingYachtPawn::PlanMooring(int32 Berth, Sailing::FMooringPose& Target) const
 {
     using namespace Sailing;
-    if (Berthing != EBerthing::Idle || Helm.Mooring.Active() || SkipperView->Away() || SkipperView->Incapacitated()) return {};
     const auto Cays = Islands::Cays();
-    if (!Cays.IsValidIndex(Berth) || !Cays[Berth].HasPier()) return {};
     const FVector2D Centre = Meridian::BerthCenter(Berth);
     const FMooringPose Here = MooringPose();
     if (FVector2D::DistSquared(Here.PositionM, Centre) > FMath::Square(Meridian::MooringReachM)) return {};
@@ -697,23 +721,41 @@ TOptional<FVector> ASailingYachtPawn::PlanMooring(int32 Berth, Sailing::FMooring
 
 bool ASailingYachtPawn::CanOfferMooring(int32 Berth) const
 {
-    // Even a stationary yacht can lose its route when another vessel moves.
-    Sailing::FMooringPose Target;
-    return PlanMooring(Berth, Target).IsSet();
+    using namespace Sailing;
+    const auto Cays=Islands::Cays();
+    if (Berthing!=EBerthing::Idle || SkipperView->Away() || SkipperView->Incapacitated() ||
+        !Cays.IsValidIndex(Berth) || !Cays[Berth].HasPier()) return false;
+    const FVector2D Here=FVector2D(GetActorLocation())*.01;
+    return FVector2D::DistSquared(Here,Meridian::PierFootingM(Berth,Here))<=FMath::Square(Meridian::MooringReachM);
 }
 
 bool ASailingYachtPawn::BeginMooring(int32 Berth)
 {
+    if (!CanOfferMooring(Berth)) return false;
     Sailing::FMooringPose Target;
-    const auto Landing = PlanMooring(Berth, Target);
+    const bool bSecured=Helm.Mooring.Active() && !Helm.Mooring.bReleasing;
+    TOptional<FVector> Landing;
+    if (!bSecured) Landing=PlanMooring(Berth,Target);
+    const bool bCanDock=Landing.IsSet();
+    // The skipper can land even if a piling or another boat blocks the route.
+    // In that case the existing stopping controller brakes and holds the hull.
+    if (!Landing)
+    {
+        const FVector2D From=bSecured ? Helm.Mooring.CenterM-4.28*Helm.Mooring.Bow : MooringPose().PositionM;
+        Landing=SkipperView->PierLanding(*this,Berth,From);
+    }
     if (!Landing) return false;
 
     PrepareToLeaveHelm();
-    Berthing = EBerthing::Braking;
-    MooringDrive = {};
-    MooringDrive.Weight = 1.;
-    ApproachingBerth = Berth;
-    BerthTarget = Target;
+    if (!bSecured)
+    {
+        Helm.Mooring={};
+        Berthing=bCanDock ? EBerthing::Braking : EBerthing::Stopping;
+        MooringDrive = {};
+        MooringDrive.Weight = 1.;
+        ApproachingBerth = Berth;
+        BerthTarget = Target;
+    }
     BerthLandingCm = *Landing;
     MooringCheckIn = 0.;
     bRefloatRequested.store(false);

@@ -51,7 +51,20 @@ bool ClipChartLine(FVector2D& A, FVector2D& B, double Limit)
 }
 
 
+FString LocalizedMark(const FString& Name)
+{
+    namespace Loc=Sailing::Localization;
+    const FStringView Suffix=TEXT(" · Pier");
+    if (FStringView(Name).EndsWith(Suffix))
+        return Loc::Format(TEXT("{0} · Pier"),{Loc::String(Name.LeftChop(Suffix.Len()))});
+    return Loc::String(Name);
+}
 } // namespace
+
+FString FSailingChart::WaypointCaption() const
+{
+    return LocalizedMark(WaypointName);
+}
 
 void FSailingChart::Open(UWorld& World, const ASailingYachtPawn& Yacht)
 {
@@ -74,8 +87,9 @@ void FSailingChart::Open(UWorld& World, const ASailingYachtPawn& Yacht)
                 Island.Coast.Add(OriginM+Cay.Rim(Angle));
                 Island.Shoal.Add(OriginM+Cay.Rim(Angle,10.));
             }
-            if (Cay.HasPier()) Marks.Add({
-                FString::Printf(TEXT("%s · Pier"),Cay.Name),OriginM+Cay.Pier()});
+            if (Cay.HasPier()) Marks.Add({FString(Cay.Name)+TEXT(" · Pier"),OriginM+Cay.Pier()});
+            if (Cay.Service==EMeridianService::Market)
+                Marks.Add({TEXT("Harbour shop"),OriginM+FVector2D(Cay.Counter())});
         }
     }
     // Sample the placed collision triangles at mean sea level. Editor labels
@@ -152,6 +166,15 @@ FVector2D FSailingChart::WorldAt(FVector2D Cursor, const FBox2D& Area) const
 
 void FSailingChart::RefreshDiscoveries(const ASailingYachtPawn& Yacht)
 {
+    // Set the initial course once. Keep a manual pin and respect Delete.
+    const auto* City=Yacht.Meridian();
+    const auto Target=City ? City->ContractLocation() : TOptional<FVector2D>{};
+    if (LastDelivery!=Target)
+    {
+        LastDelivery=Target;
+        if (Waypoint && WaypointName==TEXT("Delivery")) ClearWaypoint();
+        if (Target && !Waypoint) SetWaypoint(*Target,Yacht);
+    }
     if (PinnedSurvey!=INDEX_NONE && (!Yacht.Meridian() || !Yacht.Meridian()->SurveyLocation(PinnedSurvey))) ClearWaypoint();
     if (!bWreckMarked && Yacht.Meridian())
         if (const auto Place = Yacht.Meridian()->ChartedWreckM())
@@ -264,12 +287,31 @@ void FSailingChart::SetWaypoint(FVector2D PositionM, const ASailingYachtPawn& Ya
         for (int32 I=0; I<UE_ARRAY_COUNT(Sailing::Meridian::Outposts); ++I)
             if (const auto Site=Island->SurveyLocation(I))
                 Consider(FVector2D(*Site)*.01,TEXT("Sonar contact"),I);
+    // Keep the delivery selectable even where island and pier icons overlap.
+    if (const auto* City=Yacht.Meridian())
+        if (const auto Target=City->ContractLocation(); Target &&
+            FVector2D::DistSquared(PositionM,*Target)<FMath::Square(14.*MetersPerPixel))
+        {
+            Waypoint=*Target;
+            WaypointName=TEXT("Delivery");
+            PinnedSurvey=INDEX_NONE;
+        }
     RefreshArrival(Yacht);
 }
 
 void FSailingChart::RefreshArrivalAt(FVector2D Pin,const ASailingYachtPawn& Yacht)
 {
-    Landing = Yacht.FindTravelSpot(Pin);
+    Landing = Yacht.FindTravelSpot(Pin,&bArrivalOnFoot);
+}
+
+FString FSailingChart::ArrivalReadout() const
+{
+    namespace Loc=Sailing::Localization;
+    if (!Landing || !Waypoint) return Loc::String(TEXT("No safe arrival nearby"));
+    const int32 Offset=FMath::RoundToInt(FVector2D::Distance(*Waypoint,FVector2D(*Landing)*.01));
+    const auto Surface=Loc::String(bArrivalOnFoot ? TEXT("On foot") : TEXT("On water"));
+    return Offset>0 ? Loc::Format(TEXT("{0} · {1} m from pin"),{Surface,Offset}) :
+        Loc::Format(TEXT("{0} · Green ring marks arrival"),{Surface});
 }
 
 FString FSailingChart::WaypointReadout(const ASailingYachtPawn& Yacht) const
@@ -284,7 +326,7 @@ FString FSailingChart::WaypointReadout(const ASailingYachtPawn& Yacht) const
 }
 
 void FSailingChart::DrawMeridianInset(UCanvas& Canvas,FVector2D TopLeft,double Size,FVector2D WorldM,
-    FVector2D Heading,const TOptional<FVector2D>& WaypointM)
+    FVector2D Heading)
 {
     using namespace Sailing::Meridian;
     const double Half=Size*.5, MetresPerPixel=192.5/Size;
@@ -311,7 +353,6 @@ void FSailingChart::DrawMeridianInset(UCanvas& Canvas,FVector2D TopLeft,double S
         }
         if (Cay.HasPier()) Line(Cay.Pier(),Cay.Rim(-UE_HALF_PI),FLinearColor(.95f,.69f,.33f),2.f);
     }
-    if (WaypointM.IsSet()) Line(Position,*WaypointM-OriginM,FLinearColor(1.,.59,.24),1.4f);
     const FVector2D Forward=OnPaper(Heading.GetSafeNormal());
     const FVector2D Side(-Forward.Y,Forward.X);
     const FVector2D Tip=Center+Forward*10.;
@@ -433,7 +474,14 @@ void FSailingChart::Draw(AHUD& HUD, UCanvas& Canvas, UFont& Font, FVector2D Size
     const auto Cargo=City ? City->EventLocation() : TOptional<FVector2D>{};
     const auto Race=City ? City->RaceLocation() : TOptional<FVector2D>{};
     const auto Survey=City ? City->ResearchLocation() : TOptional<FVector2D>{};
-    if (Delivery && Area.IsInside(XY(*Delivery))) Diamond(XY(*Delivery),8.,RouteInk,2.4f);
+    const FLinearColor DeliveryInk(1.f,.39f,.12f);
+    if (Delivery && Area.IsInside(XY(*Delivery)))
+    {
+        const auto D=XY(*Delivery);
+        Diamond(D,14.,FLinearColor::Black,5.f);
+        Diamond(D,14.,DeliveryInk,3.f);
+        HUD.DrawRect(DeliveryInk,D.X-3,D.Y-3,6,6);
+    }
     if (Cargo && Area.IsInside(XY(*Cargo))) Diamond(XY(*Cargo),8.,FLinearColor(.80,.61,1.),2.4f);
     if (Race && Area.IsInside(XY(*Race))) Diamond(XY(*Race),8.,RouteInk,2.5f);
     if (Survey && Area.IsInside(XY(*Survey)))
@@ -460,7 +508,7 @@ void FSailingChart::Draw(AHUD& HUD, UCanvas& Canvas, UFont& Font, FVector2D Size
         const double Length = (Pos - Focus).Size();
         for (double Offset = 12.; Offset < FMath::Min(Length - 13., 2000.); Offset += 14.)
             Line(Focus + Direction * Offset, Focus + Direction * FMath::Min(Offset + 6., Length - 13.), RouteInk, 1.1f);
-        if (Area.IsInside(Pos)) Diamond(Pos, 8., RouteInk, 2.2f);
+        if (Area.IsInside(Pos) && Waypoint!=Delivery) Diamond(Pos, 8., RouteInk, 2.2f);
         if (Landing)
         {
             const FVector2D At = XY(FVector2D(*Landing)*.01);
@@ -541,17 +589,17 @@ void FSailingChart::Draw(AHUD& HUD, UCanvas& Canvas, UFont& Font, FVector2D Size
             return;
         }
     };
-    if (Waypoint.IsSet()) Label(Sailing::Localization::String(WaypointName), XY(Waypoint.GetValue()), RouteInk, false);
+    if (Delivery) Label(Sailing::Localization::String(TEXT("Delivery")),XY(*Delivery),DeliveryInk,false);
+    if (Waypoint && (!Delivery || *Waypoint!=*Delivery)) Label(WaypointCaption(), XY(Waypoint.GetValue()), RouteInk, false);
     for (const FVector2D At : Contacts)
         if (!Waypoint || !XY(*Waypoint).Equals(At,1.)) Label(Sailing::Localization::String(TEXT("Sonar contact")),At,SonarInk,false);
-    if (Delivery) Label(Sailing::Localization::String(TEXT("Delivery")),XY(*Delivery),RouteInk,false);
     if (Cargo && City) Label(Sailing::Localization::String(City->EventName()),XY(*Cargo),FLinearColor(.80,.61,1.),false);
     if (Race) Label(Sailing::Localization::String(TEXT("Race checkpoint")),XY(*Race),RouteInk,false);
     for (const auto& Mark : Buoys)
         if (const auto* Buoy = Mark.Get()) Label(Buoy->SiteName, XY(FVector2D(Buoy->GetActorLocation()) * .01), RouteInk, false);
     for (const FIsland& Island : Land) Label(Sailing::Localization::String(Island.Name), XY(Island.Center), Ink, true);
     for (const FMark& Mark : Marks)
-        if (!Waypoint.IsSet() || Mark.Position != Waypoint.GetValue()) Label(Sailing::Localization::String(Mark.Name), XY(Mark.Position), Ink, false);
+        if (!Waypoint.IsSet() || Mark.Position != Waypoint.GetValue()) Label(LocalizedMark(Mark.Name), XY(Mark.Position), Ink, false);
     if (MetersPerPixel < 1.4)
         for (const ASailingJetSki* Ski : Yacht.JetSkis())
             if (IsValid(Ski) && (!Waypoint.IsSet() || FVector2D(Ski->GetActorLocation()) * .01 != Waypoint.GetValue()))
