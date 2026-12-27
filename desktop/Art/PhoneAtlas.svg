@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="768" viewBox="0 0 256 256">
+ <defs>
+  <circle id="disc" cx="32" cy="32" r="30"/>
+  <path id="handset" d="M17 14l9 1 4 11-6 5q3 7 11 11l5-6 11 4 1 9q-2 5-12 2Q17 44 14 21q-1-5 3-7" fill="white"/>
+ </defs>
+ <!-- Messages, collection, store, map -->
+ <use href="#disc" fill="#f4f8ff"/><rect x="13" y="15" width="38" height="29" rx="12" fill="#64b9ff"/>
+ <path fill="#2464e7" d="M17 23H44Q51 23 51 31V35Q51 46 40 46H27L17 53V41Q11 36 17 23"/>
+ <path fill="none" stroke="white" stroke-width="3" stroke-linecap="round" d="M24 31H42M24 38H36"/>
+ <g transform="translate(64)">
+  <use href="#disc" fill="#ffede9"/><rect x="14" y="16" width="30" height="34" rx="5" fill="#b62561" transform="rotate(-13 29 33)"/>
+  <rect x="20" y="13" width="31" height="35" rx="5" fill="#f45b79"/>
+  <path d="M36 18L39 26 48 26 41 32 44 41 36 36 28 41 30 32 23 26 33 26Z" fill="#fff8de"/>
+ </g>
+ <g transform="translate(128)">
+  <use href="#disc" fill="#f5efff"/><path d="M23 29V23a9 9 0 0 1 18 0V29" fill="none" stroke="#6a3bb8" stroke-width="4"/>
+  <path fill="#9060ed" d="M14 23H50L53 45Q53 51 47 51H17Q11 51 11 45Z"/>
+  <path fill="#603ac4" d="M32 23H50L53 45Q53 51 47 51H32Z"/><path d="M24 31Q32 46 40 31" fill="none" stroke="white" stroke-width="3.5" stroke-linecap="round"/>
+ </g>
+ <g transform="translate(192)">
+  <use href="#disc" fill="#f5fcfb"/><path fill="#50cc89" d="M11 22L25 16 39 22 53 16V44L39 50 25 44 11 50Z"/>
+  <path fill="#178b74" d="M25 16L39 22V50L25 44Z"/><path d="M11 41L25 30 40 38 53 29" stroke="white" stroke-width="4" fill="none"/>
+  <path d="M32 40Q9 12 32 10Q55 12 32 40" fill="#fc5145"/><circle cx="32" cy="20" r="4.8" fill="white"/>
+ </g>
+ <!-- Guide, keypad, tasks, weather -->
+ <g transform="translate(0 64)">
+  <use href="#disc" fill="#fff6d8"/><rect x="15" y="11" width="34" height="42" rx="6" fill="#f29024"/>
+  <path d="M21 11H49V44H21Q17 44 16 47V16Q16 11 21 11Z" fill="#ffbc21"/><path d="M21 48H48" stroke="white" stroke-width="4"/>
+  <path fill="#bf5419" d="M36 11H44V28L40 24 36 28Z"/><path d="M23 31H34M23 36H40" stroke="white" stroke-width="3"/>
+ </g>
+ <g transform="translate(64 64)"><use href="#disc" fill="#12bc77"/><use href="#handset"/></g>
+ <g transform="translate(128 64)">
+  <use href="#disc" fill="#edfbff"/><rect x="16" y="13" width="32" height="40" rx="6" fill="#3170f3"/><rect x="24" y="10" width="16" height="8" rx="4" fill="#73bdfe"/>
+  <path d="M23 33L29 39 41 26" fill="none" stroke="white" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+ </g>
+ <g transform="translate(192 64)">
+  <use href="#disc" fill="#36a7ef"/><circle cx="39" cy="25" r="14" fill="#ffda43"/>
+  <path fill="white" d="M20 49A10 10 0 0 1 18 29A13 13 0 0 1 43 30A9.5 9.5 0 0 1 44 49Z"/>
+ </g>
+ <!-- White elements tinted by the launcher -->
+ <g fill="white">
+  <rect x="1" y="129" width="62" height="62" rx="15"/>
+  <use href="#disc" x="64" y="128"/>
+  <path d="M169 137L136 160 169 183Z"/>
+  <rect x="205" y="141" width="38" height="38" rx="5"/>
+  <path d="M5 248V237H14V248Z M20 248V225H29V248Z M35 248V213H44V248Z M50 248V201H59V248Z"/>
+  <rect x="68" y="209" width="51" height="30" rx="6"/><rect x="120" y="217" width="5" height="14" rx="2"/>
+  <path d="M132 211Q160 190 188 211L160 244Z"/>
+ </g>
+ <g transform="translate(192 192)"><use href="#disc" fill="#ea4358"/><use href="#handset" transform="rotate(135 32 32)"/></g>
+</svg>

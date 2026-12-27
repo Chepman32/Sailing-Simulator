@@ -91,6 +91,7 @@ public:
     void ResumeAutoTrim() { Helm.bAutoTrim = true; }
     void CycleView();
     void SelectView(EYachtView Next);
+    float PhoneLift() const { return HandsetLift; }
     EYachtView CurrentView() const { return View; }
     void RecenterView();
     void SetRearLook(bool bEnabled);
@@ -177,6 +178,7 @@ private:
     double LeewardSide = -1.0;
     void ActivateView();
     void UpdateView(float DeltaSeconds);
+    float HandsetLift = 0.f;
     EYachtView View = EYachtView::Chase;
     float ViewPitch = 0;
     float ViewYaw = 0;
@@ -248,6 +250,13 @@ public:
     float InputScale() const { return UIScale; }
 
 private:
+    void DrawPhone(const ASailingPlayerController& Player, const ASailingYachtPawn& Yacht, FVector2D Size);
+    UPROPERTY() TObjectPtr<UStaticMesh> PhoneModel;
+    UPROPERTY() TObjectPtr<UTexture2D> PhoneAtlas;
+    UPROPERTY() TObjectPtr<UTexture2D> PhoneWallpaper;
+    UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> PhoneDisplay;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> PhoneGlass;
+    TSharedPtr<struct FPhoneProjection> PhoneProjection;
     bool DrawDeckPanel(const ASailingPlayerController& Player, const ASailingYachtPawn& Yacht, FVector2D Size);
     UPROPERTY() TObjectPtr<ASailingWeather> Weather;
     UPROPERTY() TObjectPtr<UTexture2D> HelmAtlas;

@@ -406,7 +406,7 @@ const TCHAR* ASailingYachtPawn::ViewName() const
 
 void ASailingYachtPawn::ActivateView()
 {
-    const bool bAtHelm = View == EYachtView::Helm && !bCinematic;
+    const bool bAtHelm = (View == EYachtView::Helm || HandsetLift>0.f) && !bCinematic;
     SkipperModel->SetOwnerNoSee(bAtHelm);
     SkipperModel->SetCastHiddenShadow(bAtHelm && !SkipperView->Away());
     if (SkipperView->Away())
@@ -993,14 +993,18 @@ void ASailingYachtPawn::SetRearLook(bool bEnabled)
 
 void ASailingYachtPawn::UpdateView(float DeltaSeconds)
 {
-    if (View == EYachtView::Helm && !bCinematic)
+    if ((View == EYachtView::Helm || HandsetLift>0.f) && !bCinematic)
     {
+        // Borrow the helm eye while reading without losing orbit angles or zoom.
+        const bool bBorrowed=View!=EYachtView::Helm;
+        const float Pitch=bBorrowed ? -3.f : ViewPitch;
+        const float Yaw=bBorrowed ? 0.f : bRearLook ? 180.f : ViewYaw;
         // Keep the eye fixed at the wheel. Stabilise the moving deck frame
         // before applying the player's look, so mouse input is never filtered.
         const FQuat Level = FRotator(0.,GetActorRotation().Yaw,0.).Quaternion();
-        const double Balance = .76*(1.-FMath::SmoothStep(65.f,82.f,FMath::Abs(ViewPitch)));
+        const double Balance = .76*(1.-FMath::SmoothStep(65.f,82.f,FMath::Abs(Pitch)));
         const FQuat Stabilise = FQuat::Slerp(FQuat::Identity,GetActorQuat().Inverse()*Level,Balance);
-        HelmCamera->SetRelativeRotation(Stabilise*FRotator(ViewPitch,bRearLook ? 180.f : ViewYaw,0).Quaternion());
+        HelmCamera->SetRelativeRotation(Stabilise*FRotator(Pitch,Yaw,0).Quaternion());
         return;
     }
     if (bCinematic) CinematicYaw = FRotator::NormalizeAxis(CinematicYaw + DeltaSeconds * 3.5f);
@@ -1027,6 +1031,14 @@ void ASailingYachtPawn::UpdateView(float DeltaSeconds)
 void ASailingYachtPawn::CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutView)
 {
     Super::CalcCamera(DeltaSeconds,OutView);
+    if (HandsetLift>0.f)
+    {
+        // Follow the hand with the eyes, without changing look input or the
+        // skipper's physical pose. Leave the saved camera untouched.
+        const float Glance=FMath::Square(FMath::Sin(UE_PI*HandsetLift));
+        OutView.Rotation.Pitch-=FMath::Min(6.f*Glance,FMath::Max(0.,OutView.Rotation.Pitch+85.));
+        OutView.Rotation.Yaw+=2.6f*Glance;
+    }
     if (SkipperView->Away() || !ChaseCamera->IsActive()) return;
     // The spring arm collides with solid scenery. The displaced sea has no collision mesh.
     const double FloorCm = 100.*SurfaceHeightM(FVector2D(OutView.Location)*.01) + 65.;
@@ -1100,6 +1112,18 @@ void ASailingYachtPawn::Tick(float DeltaSeconds)
     if (City) City->Advance(*this,DeltaSeconds);
     if (SkipperView->Incapacitated() || !City || (!City->Driving() && !City->Surveying()))
         SkipperView->Advance(*this,DeltaSeconds);
+    const auto* Player=GetController<ASailingPlayerController>();
+    const ESailingPanel Panel=Player ? Player->GetPanel() : ESailingPanel::None;
+    const bool bWasHeld=HandsetLift>0.f;
+    if (bWasHeld || Panel==ESailingPanel::Phone)
+    {
+        const bool bRaise=Panel==ESailingPanel::Phone;
+        // One reversible path. Limit the first step after loading or a long frame.
+        const float Step=FMath::Min(DeltaSeconds,.08f)/(bRaise ? .58f : .44f);
+        HandsetLift=(bRaise || Panel==ESailingPanel::None) && !bCinematic && !SkipperView->Climbing() && !SkipperView->Incapacitated()
+            ? FMath::Clamp(HandsetLift+(bRaise ? Step : -Step),0.f,1.f) : 0.f;
+        if (bWasHeld!=(HandsetLift>0.f) && !SkipperView->Away()) ActivateView();
+    }
     if (!SkipperView->Away()) UpdateView(DeltaSeconds);
 }
 

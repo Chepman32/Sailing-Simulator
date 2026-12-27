@@ -1,4 +1,5 @@
 #include "SailingExplorer.h"
+#include "SailingHands.h"
 #include "SailingMegaIsland.h"
 #include "SailingMeridianAudio.h"
 #include "SailingTrial.h"
@@ -15,65 +16,7 @@ constexpr double LadderLandingX=81., MantleLandingX=73.;
 // distance still limits the grab, independent of the height at takeoff.
 constexpr double ShoreMantleReach=116., ShoreMantleMinRise=56., ShoreMantleMaxRise=230.;
 constexpr double MantleEyeClearance=14., MantleHandSpacing=26., UpperArmLength=32., ForearmLength=27.;
-struct FRing { FVector Center; double Width, Depth; };
-
-struct FSurface
-{
-    TArray<FVector> Vertices,Normals;
-    TArray<FVector2D> UV;
-    TArray<FColor> Colors;
-    TArray<int32> Faces;
-
-    void Loft(TConstArrayView<FRing> Path,FVector Across,int32 Sides,FColor Color=FColor::White)
-    {
-        const int32 Base=Vertices.Num();
-        for (int32 I=0; I<Path.Num(); ++I)
-        {
-            const FRing& R=Path[I];
-            const FVector Axis=(Path[FMath::Min(I+1,Path.Num()-1)].Center-Path[FMath::Max(0,I-1)].Center).GetSafeNormal();
-            const FVector V=FVector::CrossProduct(Axis,Across).GetSafeNormal();
-            const FVector U=FVector::CrossProduct(V,Axis);
-            for (int32 J=0; J<Sides; ++J)
-            {
-                const double A=UE_TWO_PI*J/Sides,C=FMath::Cos(A),S=FMath::Sin(A);
-                Vertices.Add(R.Center+U*(R.Width*C)+V*(R.Depth*S));
-                Normals.Add((U*(C/R.Width)+V*(S/R.Depth)).GetSafeNormal());
-                Colors.Add(Color);
-                UV.Emplace(double(J)/Sides,double(I)/(Path.Num()-1));
-                if (I==0) continue;
-                const int32 P=Base+(I-1)*Sides+J,Q=Base+(I-1)*Sides+(J+1)%Sides;
-                Faces.Append({P,P+Sides,Q,Q,P+Sides,Q+Sides});
-            }
-        }
-    }
-    void Rod(FVector A,FVector B,double Radius,FVector Across)
-    {
-        const FRing RodRings[]={{A,Radius,Radius},{B,Radius,Radius}};
-        Loft(RodRings,Across,12);
-    }
-    void Rounded(TConstArrayView<FRing> Shape,FVector Across,int32 Sides,FColor Color)
-    {
-        TArray<FRing,TInlineAllocator<24>> Smooth;
-        for (int32 I=1; I<Shape.Num(); ++I)
-        {
-            const auto& A=Shape[I-1];
-            const auto& B=Shape[I];
-            const FVector ADir=(B.Center-Shape[FMath::Max(0,I-2)].Center)*.5;
-            const FVector BDir=(Shape[FMath::Min(I+1,Shape.Num()-1)].Center-A.Center)*.5;
-            for (double U : {0.,.33,.67})
-                Smooth.Add({FMath::CubicInterp(A.Center,ADir,B.Center,BDir,U),
-                    FMath::Lerp(A.Width,B.Width,U),FMath::Lerp(A.Depth,B.Depth,U)});
-        }
-        Smooth.Add(Shape.Last());
-        Loft(Smooth,Across,Sides,Color);
-    }
-    void Apply(UProceduralMeshComponent& Mesh,int32 Slot,bool bCollide=false) const
-    {
-        if (Mesh.GetProcMeshSection(Slot))
-            Mesh.UpdateMeshSection(Slot,Vertices,Normals,UV,Colors,{});
-        else Mesh.CreateMeshSection(Slot,Vertices,Faces,Normals,UV,Colors,{},bCollide);
-    }
-};
+using namespace Sailing::Hands;
 
 FVector RailGrip(double T,int32 Side,const FVector& Eye,double InitialHeight,int32 Pulls)
 {
@@ -113,36 +56,21 @@ void DrawArm(FSurface& Surface,const FVector& Eye,const FVector& GripCenter,int3
     const double Along=(Upper*Upper-Lower*Lower+Span*Span)/(2.*Span);
     const FVector Elbow=Shoulder+Axis*Along+Pole*FMath::Sqrt(FMath::Max(0.,Upper*Upper-Along*Along));
     const FVector Fore=(Wrist-Elbow).GetSafeNormal();
-    const FColor Sleeve(51,78,88,54),Cuff(174,125,74,54),Skin(188,139,108,234),Leather(113,87,68,130);
-    const FRing Jacket[]={{Shoulder,8.4,9.3},{FMath::Lerp(Shoulder,Elbow,.53),7.1,7.7},
-        {Elbow,6.4,6.2},{Elbow+Fore*4.,6.2,5.8},{FMath::Lerp(Elbow,Wrist,.66),4.8,4.3}};
-    Surface.Loft(Jacket,FVector::RightVector,12,Sleeve);
-    const FVector Seam=Jacket[4].Center;
-    const FRing Hem[]={{Seam-Fore*1.3,4.99,4.55},{Seam,5.,4.56},{Seam+Fore*1.2,4.5,4.1}};
-    Surface.Loft(Hem,FVector::RightVector,12,Cuff);
-    const FRing Arm[]={{Seam,4.4,3.9},{Wrist-Fore*3.,3.6,2.65},{Wrist,3.45,2.6}};
-    Surface.Rounded(Arm,FVector::RightVector,14,Skin);
-    const FVector FingerUp=bLedge ? GripFrame.GetAxisY() : GripFrame.GetAxisZ();
-    const FRing Palm[]={{Wrist-Fore*.5,3.55,2.8},{Hand(-5.,3.,-2.),3.8,3.3},
-        {Hand(-2.6,4.,1.8),3.85,3.0},{Hand(-1.4,4.1,4.),3.0,1.85}};
-    Surface.Rounded(Palm,FingerUp,16,Leather);
-    // The four fingertips curl around the steel with the thumb in opposition.
+    const FVector Across=bLedge ? GripFrame.GetAxisY() : GripFrame.GetAxisZ();
+    const FRing Palm[]={{Wrist,3.18,2.45},{Hand(-5.,3.,-2.),3.65,2.81},
+        {Hand(-2.6,4.,1.8),4.13,1.62},{Hand(-1.4,4.1,4.),2.62,1.0}};
+    Surface.Arm(Shoulder,Elbow,Wrist,Across,Palm);
     for (int32 Finger=0; Finger<4; ++Finger)
     {
         const double Z=4.2-Finger*1.91;
-        const double Lengths[]={.93,1.00,.95,.77};
+        constexpr double Lengths[]={.93,1.00,.95,.77};
         const double L=Lengths[Finger];
-        const FRing Digit[]={
-            {Hand(-1.65,3.7,Z),1.03,1.10},
-            {Hand(1.36*L,FMath::Lerp(4.45,4.0,Closure),Z+.12),.97,.94},
-            {Hand(3.31*L,FMath::Lerp(5.18,1.05,Closure),Z+.06),.81,.76},
-            {Hand(4.70*L,FMath::Lerp(5.65,-1.32,Closure),Z-.14),.66,.53},
-            {Hand(5.25*L,FMath::Lerp(5.69,-1.64,Closure),Z-.21),.12,.11}};
-        Surface.Rounded(Digit,FingerUp,10,Skin);
+        Surface.Digit(Hand(-1.65,3.7,Z),Hand(1.36*L,FMath::Lerp(4.45,4.0,Closure),Z+.12),
+            Hand(3.31*L,FMath::Lerp(5.18,1.05,Closure),Z+.06),Hand(5.25*L,FMath::Lerp(5.69,-1.64,Closure),Z-.21),
+            Across,Side,.84+.16*L,false);
     }
-    const FRing Thumb[]={{Hand(-4.8,1.4,-1.),1.68,1.4},
-        {Hand(-3.,-2.9,1.4),1.42,1.23},{Hand(.5,-4.2,2.2),1.12,1.12},{Hand(2.2,-3.9,1.8),.45,.50}};
-    Surface.Rounded(Thumb,FingerUp,11,Skin);
+    Surface.Digit(Hand(-4.8,1.4,-1.),Hand(-3.,-2.9,1.4),Hand(.5,-4.2,2.2),Hand(2.2,-3.9,1.8),
+        Across,-Side,1.2,true);
 }
 
 FTransform NoScale(const USceneComponent& Component)

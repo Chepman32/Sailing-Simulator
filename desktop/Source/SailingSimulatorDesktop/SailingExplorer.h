@@ -54,6 +54,7 @@ public:
     void ReturnFromSurvey(const ASailingYachtPawn& Yacht);
     void CarryOnDeck(const FTransform& From,const FTransform& To);
     ESkipperMode Mode() const { return State; }
+    bool Climbing() const { return State==ESkipperMode::PierLadder || State==ESkipperMode::PierMantle; }
     bool Away() const { return State != ESkipperMode::Helm; }
     bool TorchOn() const;
     void SetFrozen(bool bValue) { bFrozen = bValue; ClearInput(); }

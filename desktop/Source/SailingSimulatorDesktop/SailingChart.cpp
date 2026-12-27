@@ -365,6 +365,66 @@ void FSailingChart::DrawMeridianInset(UCanvas& Canvas,FVector2D TopLeft,double S
         Sailing::Localization::Font(TEXT("Bold"),10),FLinearColor::White);
 }
 
+void FSailingChart::DrawLand(UCanvas& Canvas,TFunctionRef<FVector2D(FVector2D)> XY,
+    FLinearColor LandInk,FLinearColor ShoalInk) const
+{
+    TArray<FCanvasUVTri> Faces;
+    const auto Fill = [&](const FIsland& Island, const TArray<FVector2D>& Coast, FLinearColor Color)
+    {
+        if (!Island.Faces.IsEmpty())
+        {
+            for (const FIntVector& Face : Island.Faces)
+            {
+                FCanvasUVTri Tri{};
+                Tri.V0_Pos=XY(Coast[Face.X]); Tri.V1_Pos=XY(Coast[Face.Y]); Tri.V2_Pos=XY(Coast[Face.Z]);
+                Tri.V0_Color=Tri.V1_Color=Tri.V2_Color=Color;
+                Faces.Add(Tri);
+            }
+            return;
+        }
+        const FVector2D Origin = XY(Island.Center);
+        for (int32 I = 0; I < Coast.Num(); ++I)
+        {
+            FCanvasUVTri Face{};
+            Face.V0_Pos = Origin;
+            Face.V1_Pos = XY(Coast[I]);
+            Face.V2_Pos = XY(Coast[(I + 1) % Coast.Num()]);
+            Face.V0_Color = Face.V1_Color = Face.V2_Color = Color;
+            Faces.Add(Face);
+        }
+    };
+    for (const FIsland& Island : Land) Fill(Island, Island.Shoal, ShoalInk);
+    for (const FIsland& Island : Land) Fill(Island, Island.Coast, LandInk);
+    Canvas.K2_DrawTriangle(nullptr, MoveTemp(Faces));
+}
+
+void FSailingChart::DrawPhoneMap(UCanvas& Canvas,FVector2D TopLeft,double Size,FVector2D Position) const
+{
+    // Keep the full chart's zoom, pan and follow mode intact.
+    FBox2D Bounds(ForceInit);
+    Bounds+=Position;
+    if (Waypoint) Bounds+=*Waypoint;
+    for (const auto& Island : Land)
+        for (const auto& Point : Island.Shoal) Bounds+=Point;
+    const double Scale=(Size-38.)/FMath::Max(1.,Bounds.GetSize().GetMax());
+    const auto XY=[&](FVector2D Point){return TopLeft+FVector2D(Size*.5)+OnPaper(Point-Bounds.GetCenter())*Scale;};
+    FCanvasTileItem Background(TopLeft,FVector2D(Size),FLinearColor(.095,.405,.65));
+    Canvas.DrawItem(Background);
+    DrawLand(Canvas,XY,FLinearColor(.32,.73,.4),FLinearColor(.93,.91,.65));
+    const auto Mark=[&](FVector2D Point,FLinearColor Color)
+    {
+        const FVector2D P=XY(Point);
+        Canvas.K2_DrawPolygon(nullptr,P,FVector2D(8),24,FLinearColor::White);
+        Canvas.K2_DrawPolygon(nullptr,P,FVector2D(6),24,Color);
+    };
+    if (Waypoint)
+    {
+        Canvas.K2_DrawLine(XY(Position),XY(*Waypoint),2,FLinearColor::White);
+        Mark(*Waypoint,FLinearColor(1,.15,.07));
+    }
+    Mark(Position,FLinearColor(.03,.1,.95));
+}
+
 void FSailingChart::Draw(AHUD& HUD, UCanvas& Canvas, UFont& Font, FVector2D Size, const ASailingYachtPawn& Yacht) const
 {
     const FBox2D Area = Plot(Size);
@@ -397,34 +457,7 @@ void FSailingChart::Draw(AHUD& HUD, UCanvas& Canvas, UFont& Font, FVector2D Size
         Line({X, Area.Min.Y}, {X, Area.Max.Y}, Grid);
     for (double Y = Zero.Y + FMath::CeilToDouble((Area.Min.Y - Zero.Y) / Spacing) * Spacing; Y < Area.Max.Y; Y += Spacing)
         Line({Area.Min.X, Y}, {Area.Max.X, Y}, Grid);
-    TArray<FCanvasUVTri> Faces;
-    const auto Fill = [&](const FIsland& Island, const TArray<FVector2D>& Coast, FLinearColor Color)
-    {
-        if (!Island.Faces.IsEmpty())
-        {
-            for (const FIntVector& Face : Island.Faces)
-            {
-                FCanvasUVTri Tri{};
-                Tri.V0_Pos=XY(Coast[Face.X]); Tri.V1_Pos=XY(Coast[Face.Y]); Tri.V2_Pos=XY(Coast[Face.Z]);
-                Tri.V0_Color=Tri.V1_Color=Tri.V2_Color=Color;
-                Faces.Add(Tri);
-            }
-            return;
-        }
-        const FVector2D Origin = XY(Island.Center);
-        for (int32 I = 0; I < Coast.Num(); ++I)
-        {
-            FCanvasUVTri Face{};
-            Face.V0_Pos = Origin;
-            Face.V1_Pos = XY(Coast[I]);
-            Face.V2_Pos = XY(Coast[(I + 1) % Coast.Num()]);
-            Face.V0_Color = Face.V1_Color = Face.V2_Color = Color;
-            Faces.Add(Face);
-        }
-    };
-    for (const FIsland& Island : Land) Fill(Island, Island.Shoal, FLinearColor(.078, .284, .31));
-    for (const FIsland& Island : Land) Fill(Island, Island.Coast, LandInk);
-    Canvas.K2_DrawTriangle(nullptr, MoveTemp(Faces));
+    DrawLand(Canvas,XY,LandInk,FLinearColor(.078, .284, .31));
     for (const FIsland& Island : Land)
     {
         for (int32 I = 0; I < Island.Coast.Num(); ++I)

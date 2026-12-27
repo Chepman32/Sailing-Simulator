@@ -40,6 +40,8 @@ All eight are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) models f
 
 ## Unreal Engine desktop assets
 
+[Durianphone I – A phone concept](https://sketchfab.com/3d-models/durianphone-i-a-phone-concept-cf981feec5ff42b285435cea6f68020b) by [Bluey3r](https://sketchfab.com/Bluey3r). The supplied model was combined into one mesh, remapped and fitted with a live game display in place of the original image. The original model and adapted handset mesh are licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
 Round Tower, Needle Tower and Twisted Tower were created by vinish.dev. The game adapts their proportions to the city lots, replaces their architectural finishes and adds office lighting. Meridian Tower includes a walkable observation deck and an interactive lobby. [Original models](https://vinish.dev/free-3d-models/skyscrapers) · [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/)
 
 99.Miles created [FREE] London Skyscraper. The game fits the model to the trade district and adapts its facade maps for reflective glass and office lighting. The other four downtown models came from the supplied `modern-office-skyscraper.glb`, `art-deco-skyscraper.glb`, `skyscraper.glb` and `Untitled.glb`. [Original London model](https://sketchfab.com/3d-models/free-london-skyscraper-52b73f6ea18a440cb42734840d5edc72) · [Author](https://sketchfab.com/99.Miles) · [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/) · [Meridian skyline credits](../../desktop/Content/MegaIsland/Credits/Meridian%20Skyline%20Credits.md)

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "SailingChart.h"
+#include "SailingHandset.h"
 #include "SailingCargo.h"
 #include "SailingDisplay.h"
 #include "SailingPlayerController.generated.h"
@@ -38,7 +39,8 @@ public:
     void FlushPressedKeys() override;
     ESailingPanel GetPanel() const { return Panel; }
     FString CollectionHint() const;
-    int32 GetPhonePage() const { return PhonePage; }
+    int32 GetPhonePage() const { return int32(Handset.App); }
+    const Sailing::Phone::FState& Phone() const { return Handset; }
     ESailingGear SelectedGear() const;
     bool InCatalogue() const { return bCatalogue; }
     int32 InventorySelection() const { return bCatalogue ? CatalogueSelection : HoldSelection; }
@@ -142,7 +144,10 @@ private:
     double NoticeUntil = 0;
     float LastFlareTime = -10;
     ESailingPanel Panel = ESailingPanel::None;
-    int32 PhonePage = 0;
+    Sailing::Phone::FState Handset;
+    void PhoneBack();
+    void SelectApp(Sailing::Phone::EApp App);
+    bool PhoneKey(FKey Key);
     int32 SelectedHabitat = INDEX_NONE;
     void UsePhone(int32 Index);
     ESailingPausePage Pause = ESailingPausePage::Menu;

@@ -10,6 +10,7 @@
 #include "SailingMegaIsland.generated.h"
 
 namespace Sailing { class FShoreMap; }
+namespace Sailing::Phone { struct FTask; }
 class ASailingYachtPawn;
 class ASailingJetSki;
 class UAnimSequence;
@@ -60,8 +61,11 @@ public:
     bool IsArtifactSiteTaken(const FIntVector& Site) const;
     bool SaveFieldInventory(USailingWallet& Wallet);
     bool CollectFieldFind(USailingWallet& Wallet,Sailing::Cargo::EItem Item,const FIntVector* Site,int32& Credits);
+    Sailing::Phone::FTask PhoneTask(int32 Index,const USailingWallet& Wallet) const;
+    FString PhoneContact(int32 Index) const;
+    FString PhoneReply(int32 Index, const USailingWallet& Wallet) const;
     FString PhoneHeading(int32 Page) const;
-    TArray<FString> PhoneRows(int32 Page, const USailingWallet& Wallet) const;
+    TArray<FString> PhoneRows(int32 Page, const USailingWallet& Wallet, bool bIncludeSender=true) const;
     FString PhoneAction(int32 Page, int32 Index, USailingWallet& Wallet);
     FString ServiceName(EMeridianService Service) const;
     TArray<FString> ServiceActions(EMeridianService Service, const USailingWallet& Wallet) const;

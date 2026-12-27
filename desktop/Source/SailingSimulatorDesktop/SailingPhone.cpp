@@ -1,5 +1,6 @@
 #include "SailingMegaIsland.h"
 #include "SailingCollection.h"
+#include "SailingHandset.h"
 #include "SailingLocalization.h"
 #include "SailingPortState.h"
 #include "SailingWallet.h"
@@ -73,6 +74,32 @@ int32 CountItem(const USailingWallet& Wallet,EItem Item)
 }
 }
 
+static_assert(UE_ARRAY_COUNT(Orders)==Sailing::Phone::ContactCount);
+
+Sailing::Phone::FTask ASailingMegaIsland::PhoneTask(int32 Index,const USailingWallet& Wallet) const
+{
+    check(Index>=0 && Index<UE_ARRAY_COUNT(Orders));
+    const auto& Order=Orders[Index];
+    const bool bDone=Economy && (Economy->State.PhoneOrders & (1<<Index));
+    const int32 Found=bDone ? Order.Count : FMath::Min(CountItem(Wallet,Order.Item),Order.Count);
+    return {Order.Item,Found,Order.Count,Order.Reward,bDone};
+}
+
+FString ASailingMegaIsland::PhoneContact(int32 Index) const
+{
+    return Index>=0 && Index<UE_ARRAY_COUNT(Orders) ? Loc::String(Orders[Index].Sender) : FString();
+}
+
+FString ASailingMegaIsland::PhoneReply(int32 Index,const USailingWallet& Wallet) const
+{
+    if (Index<0 || Index>=UE_ARRAY_COUNT(Orders)) return Loc::String(TEXT("Number unavailable"));
+    if (Economy && (Economy->State.PhoneOrders & (1<<Index)))
+        return Loc::String(TEXT("Thanks, I received your parcel!"));
+    const auto& Order=Orders[Index];
+    return Loc::String(Order.Request)+TEXT(". ")+Loc::String(Order.HasItems(CountItem(Wallet,Order.Item)) ?
+        TEXT("You have everything. Send it in Messages.") : Order.Hint);
+}
+
 FString ASailingMegaIsland::PhoneHeading(int32 Page) const
 {
     const TCHAR* Title=Page==1 ? TEXT("Collection") : Page==2 ? TEXT("Store") : TEXT("Messages");
@@ -80,7 +107,7 @@ FString ASailingMegaIsland::PhoneHeading(int32 Page) const
         TEXT(" · ") + Loc::String(Title);
 }
 
-TArray<FString> ASailingMegaIsland::PhoneRows(int32 Page,const USailingWallet& Wallet) const
+TArray<FString> ASailingMegaIsland::PhoneRows(int32 Page,const USailingWallet& Wallet,bool bIncludeSender) const
 {
     const FSailingPortProgress* P=Economy ? &Economy->State : nullptr;
     if (Page==2) return {
@@ -112,12 +139,12 @@ TArray<FString> ASailingMegaIsland::PhoneRows(int32 Page,const USailingWallet& W
     for (int32 I=0; I<UE_ARRAY_COUNT(Orders); ++I)
     {
         const auto& Order=Orders[I];
-        const bool bDone=P && (P->PhoneOrders&(1<<I));
-        const int32 Count=CountItem(Wallet,Order.Item);
-        FString Label=FString::Printf(TEXT("%s: %s · %d/%d · %s"),
-            *Loc::String(Order.Sender),*Loc::String(Order.Request),FMath::Min(Count,Order.Count),Order.Count,
-            bDone ? *Loc::String(TEXT("Sent")) : *Loc::Format(TEXT("One-time reward · {0} credits"),{Order.Reward}));
-        if (!bDone && bGuideFirstOrder && Order.HasItems(Count))
+        const auto Job=PhoneTask(I,Wallet);
+        FString Label=bIncludeSender ? PhoneContact(I)+TEXT(": ") : FString();
+        Label+=FString::Printf(TEXT("%s · %d/%d · %s"),
+            *Loc::String(Order.Request),Job.Found,Job.Required,
+            Job.bSent ? *Loc::String(TEXT("Sent")) : *Loc::Format(TEXT("One-time reward · {0} credits"),{Job.Reward}));
+        if (!Job.bSent && bGuideFirstOrder && Order.HasItems(Job.Found))
         {
             Label+=TEXT(" · ")+Loc::String(TEXT("Ready · Select to send"));
             bGuideFirstOrder=false;

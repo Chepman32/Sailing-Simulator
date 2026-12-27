@@ -449,6 +449,12 @@ bool FMeridianPierArrival::RunTest(const FString&)
             Explorer.Mode()==ESkipperMode::PierLadder)) return false;
         auto* Hands=Cast<UProceduralMeshComponent>(Boat->FindComponentByTag(UProceduralMeshComponent::StaticClass(),TEXT("ClimbingHands")));
         if (!TestTrue(TEXT("The player sees both animated hands"),Hands && Hands->IsVisible() && Hands->GetProcMeshSection(0))) return false;
+        if (Rail==Rails[0])
+        {
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::I,IE_Pressed,1.f));
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::I,IE_Released,0.f));
+            if (!TestTrue(TEXT("Both hands stay on the rails"),PC->GetPanel()==ESailingPanel::None && Explorer.Climbing())) return false;
+        }
         const auto InitialVertex=Hands->GetProcMeshSection(0)->ProcVertexBuffer[0].Position;
         FVector Prev=Explorer.GetComponentLocation();double Biggest=0.,Roll=0.;
         for (int32 I=0;I<185 && Explorer.Mode()==ESkipperMode::PierLadder;++I)

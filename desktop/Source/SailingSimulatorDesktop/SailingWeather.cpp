@@ -515,6 +515,8 @@ void ASailingWeather::Tick(float DeltaSeconds)
             // set, but the directional beam must not illuminate from below.
             const float DirectVisibility=FMath::SmoothStep(-.83f,.65f,SunElevation);
             Light->SetIntensity(SunLux*DirectVisibility);
+            TowardsSun=-Sun->GetActorForwardVector();
+            DirectBeam=FMath::SmoothStep(24000.f,65000.f,SunLux*DirectVisibility)*(1.f-Overcast);
             // Dense cloud spreads the remaining direct light over a broad patch of sky.
             const float Obscured = Overcast;
 #if PLATFORM_MAC

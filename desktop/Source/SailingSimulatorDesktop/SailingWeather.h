@@ -41,6 +41,8 @@ public:
     void SetGraphicsQuality(int32 Level, bool bTarget60, bool bHardwareTracing);
     float NightWeight() const { return Strengths[3]+.68f*Strengths[4]; }
     float CityLightWeight() const { return Strengths[3]+.16f*Strengths[1]+.84f*Strengths[4]; }
+    FVector SunDirection() const { return TowardsSun; }
+    float DirectSunlight() const { return DirectBeam; }
     float Rainfall() const { return RainRate; }
     float Wetness() const { return SurfaceWetness; }
     int32 QualityLevel() const { return GraphicsQuality; }
@@ -135,6 +137,8 @@ private:
     FVector RainTravel = FVector::ZeroVector;
     float SurfaceWetness = 0.f;
     FLinearColor GrassContact = FLinearColor::Transparent;
+    FVector TowardsSun=FVector::ZeroVector;
+    float DirectBeam=0.f;
     float RainRate = 0.f;
     FBox LastRainShelter{ForceInit};
     float SeaScale = 1.f;

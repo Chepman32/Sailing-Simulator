@@ -444,6 +444,17 @@ bool FSailingMacKeysTest::RunTest(const FString&)
 
     ASailingYachtPawn* Yacht = Player->GetPawn<ASailingYachtPawn>();
     if (!TestNotNull(TEXT("Playable yacht"), Yacht)) return false;
+    if (Yacht->Meridian())
+    {
+        constexpr int IKeyCode=0x22;
+        constexpr uint32 Sha=0x448;
+        Slate.OnKeyDown(IKeyCode,Sha,false);
+        Slate.OnKeyUp(IKeyCode,Sha,false);
+        TestTrue(TEXT("Physical I opens the phone on a Cyrillic layout"),Player->GetPanel()==ESailingPanel::Phone);
+        Slate.OnKeyDown(IKeyCode,Sha,false);
+        Slate.OnKeyUp(IKeyCode,Sha,false);
+        TestTrue(TEXT("Physical I closes the phone"),Player->GetPanel()==ESailingPanel::None);
+    }
     Slate.OnKeyDown(DKeyCode, Ve, false);
     Player->PlayerTick(.1f);
     TestTrue(TEXT("Held steering works in a Cyrillic layout"), Yacht->ReadHelm().Rudder > .1);
