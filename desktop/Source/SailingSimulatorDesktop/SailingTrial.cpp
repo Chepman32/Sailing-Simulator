@@ -954,9 +954,10 @@ void ASailingYachtPawn::RecenterView()
 
 void ASailingYachtPawn::OrbitView(FVector2D Pixels)
 {
-    const bool bAtHelm = View == EYachtView::Helm && !bCinematic;
-    float& Yaw = bCinematic ? CinematicYaw : ViewYaw;
-    float& Pitch = bCinematic ? CinematicPitch : ViewPitch;
+    const bool bBorrowed = HandsetLift>0.f && View!=EYachtView::Helm && !bCinematic;
+    const bool bAtHelm = bBorrowed || (View == EYachtView::Helm && !bCinematic);
+    float& Yaw = bBorrowed ? ReadingYaw : bCinematic ? CinematicYaw : ViewYaw;
+    float& Pitch = bBorrowed ? ReadingPitch : bCinematic ? CinematicPitch : ViewPitch;
     const float NewYaw = Yaw + Pixels.X * (bAtHelm ? USailingExplorer::LookDegreesPerCount : FMath::RadiansToDegrees(.0047));
     Yaw = bAtHelm ? FMath::Clamp(NewYaw, -125.f, 125.f) : FRotator::NormalizeAxis(NewYaw);
     const float Scale = bAtHelm ? USailingExplorer::LookDegreesPerCount : FMath::RadiansToDegrees(.0038f);
@@ -997,8 +998,8 @@ void ASailingYachtPawn::UpdateView(float DeltaSeconds)
     {
         // Borrow the helm eye while reading without losing orbit angles or zoom.
         const bool bBorrowed=View!=EYachtView::Helm;
-        const float Pitch=bBorrowed ? -3.f : ViewPitch;
-        const float Yaw=bBorrowed ? 0.f : bRearLook ? 180.f : ViewYaw;
+        const float Pitch=bBorrowed ? ReadingPitch : ViewPitch;
+        const float Yaw=bBorrowed ? ReadingYaw : bRearLook ? 180.f : ViewYaw;
         // Keep the eye fixed at the wheel. Stabilise the moving deck frame
         // before applying the player's look, so mouse input is never filtered.
         const FQuat Level = FRotator(0.,GetActorRotation().Yaw,0.).Quaternion();
@@ -1031,6 +1032,15 @@ void ASailingYachtPawn::UpdateView(float DeltaSeconds)
 void ASailingYachtPawn::CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutView)
 {
     Super::CalcCamera(DeltaSeconds,OutView);
+    if (const auto* PC=GetController<ASailingPlayerController>(); PC && PC->GetPanel()==ESailingPanel::Phone &&
+        PC->Phone().App==Sailing::Phone::EApp::Camera)
+    {
+        const auto& Lens=PC->Phone();
+        OutView.Rotation.Pitch=FMath::Clamp(OutView.Rotation.Pitch+Lens.Aim.Pitch,-89.,89.);
+        OutView.Rotation.Yaw+=Lens.Aim.Yaw;
+        OutView.FOV=FMath::RadiansToDegrees(2.*FMath::Atan(FMath::Tan(FMath::DegreesToRadians(OutView.FOV*.5))/Lens.Zoom));
+        return;
+    }
     if (HandsetLift>0.f)
     {
         // Follow the hand with the eyes, without changing look input or the
@@ -1120,8 +1130,9 @@ void ASailingYachtPawn::Tick(float DeltaSeconds)
         const bool bRaise=Panel==ESailingPanel::Phone;
         // One reversible path. Limit the first step after loading or a long frame.
         const float Step=FMath::Min(DeltaSeconds,.08f)/(bRaise ? .58f : .44f);
-        HandsetLift=(bRaise || Panel==ESailingPanel::None) && !bCinematic && !SkipperView->Climbing() && !SkipperView->Incapacitated()
+        HandsetLift=(bRaise || Panel==ESailingPanel::None) && !SkipperView->ShowAirGauge() && !bCinematic && !SkipperView->Climbing() && !SkipperView->Incapacitated()
             ? FMath::Clamp(HandsetLift+(bRaise ? Step : -Step),0.f,1.f) : 0.f;
+        if (HandsetLift==0.f) { ReadingYaw=0.f; ReadingPitch=-3.f; }
         if (bWasHeld!=(HandsetLift>0.f) && !SkipperView->Away()) ActivateView();
     }
     if (!SkipperView->Away()) UpdateView(DeltaSeconds);

@@ -472,6 +472,47 @@ bool FMeridianPierArrival::RunTest(const FString&)
     return true;
 }
 
+// Exercise the rendered hands through the normal player tick as well as the
+// synchronous per-pier traversal. Optional captures use the phone review path.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianHandView,"Sailing.Meridian.HandView",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::NonNullRHI|EAutomationTestFlags::EngineFilter)
+bool FMeridianHandView::RunTest(const FString&)
+{
+    auto* World=GEngine->GetCurrentPlayWorld();
+    auto* PC=World ? Cast<ASailingPlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Boat=PC ? PC->GetPawn<ASailingYachtPawn>() : nullptr;
+    if (!TestTrue(TEXT("Run on volatile Coral Pass"),Boat && Boat->Meridian() &&
+        FParse::Param(FCommandLine::Get(),TEXT("SailingMeridianVolatile")))) return false;
+    auto* Rail=Boat->Meridian()->FindComponentByTag(UProceduralMeshComponent::StaticClass(),TEXT("PierLadder"));
+    if (!TestNotNull(TEXT("Pier ladder"),Rail)) return false;
+    const auto Frame=CastChecked<UProceduralMeshComponent>(Rail)->GetComponentTransform();
+    FVector Water=Frame.TransformPositionNoScale({-110,0,0});
+    Water.Z=100.*Boat->RenderedSurfaceHeightM(FVector2D(Water)*.01)+6.;
+    auto& Explorer=Boat->Explorer();
+    if (!Explorer.Away()) Boat->ToggleExplorer();
+    Explorer.Arrive(*Boat,Water,false);
+    Explorer.SetWorldRotation(Frame.Rotator());
+    PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E,IE_Pressed,1.f));
+    PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E,IE_Released,0.f));
+    TestTrue(TEXT("Hands take hold"),Explorer.Climbing());
+    FString Dir;
+    FParse::Value(FCommandLine::Get(),TEXT("SailingPhoneShots="),Dir);
+    ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=,this,Last=0,Start=World->GetTimeSeconds()]() mutable
+    {
+        const double Time=World->GetTimeSeconds()-Start;
+        if (Boat->Explorer().Climbing() && Time<8.)
+        {
+            if (!Dir.IsEmpty() && Last<4 && Time>.43+Last*.61)
+                FScreenshotRequest::RequestScreenshot(Dir/FString::Printf(TEXT("Rail%d.png"),++Last),false,false);
+            return false;
+        }
+        TestTrue(TEXT("Hands release on the pier"),Boat->Explorer().Mode()==ESkipperMode::Shore);
+        if (Boat->Explorer().Away()) Boat->ToggleExplorer();
+        return true;
+    }));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianPierMantle,"Sailing.Meridian.PierMantle",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 

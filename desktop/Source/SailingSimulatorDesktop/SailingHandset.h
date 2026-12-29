@@ -6,13 +6,21 @@
 namespace Sailing::Phone
 {
 // The first three indices are the existing economy pages and keyboard shortcuts.
-enum class EApp : uint8 { Messages, Collection, Store, Map, Guide, Dialler, Tasks, Weather, Home, Recent };
+enum class EApp : uint8 { Messages, Collection, Store, Map, Guide, Dialler, Tasks, Weather, Camera, Gallery, Finance, Market, Transport, Home, Recent };
+inline constexpr EApp Grid[]={
+    EApp::Map, EApp::Guide, EApp::Tasks,
+    EApp::Dialler, EApp::Messages, EApp::Collection,
+    EApp::Camera, EApp::Gallery, EApp::Store,
+    EApp::Finance, EApp::Market, EApp::Transport
+};
+inline FName AppButton(EApp App) { return FName(TEXT("PhonePage"),int32(App)+1); }
+inline constexpr int32 LaunchPrice=9500;
 inline constexpr int32 FirstNumber=101;
 inline constexpr int32 ContactCount=3;
 inline constexpr TCHAR Keys[]=TEXT("0123456789*#");
 
 // The screen faces the player, angled up and slightly to their right.
-inline constexpr double Pitch=12., Yaw=7.;
+inline constexpr double Pitch=11., Yaw=19.;
 inline FLinearColor Highlight(const FRotator& View, const FVector& Sun, float DirectBeam)
 {
     const FVector Normal=FRotator(Pitch,180.-Yaw,0.).Vector();
@@ -31,6 +39,49 @@ struct FTask
     bool bSent;
 };
 
+enum class EDeal : uint8 { Deposit, Withdraw, Send, Stake, Resort, Penthouse, Tank, Car, Buggy, Offroad, Launch, None };
+struct FOffer
+{
+    const TCHAR* Label;
+    int32 Price;
+    bool bSold=false;
+    bool bUpgrade=false;
+    int32 Influence=0;
+};
+struct FTouch
+{
+    FVector2D UV{.5,.5};
+    float Age=1.f;
+    FName Pending;
+    static constexpr float Release=.57f;
+    // A second press can start anywhere along the return stroke.
+    FVector2D FromUV{.5,.5};
+    double FromReach=0.;
+    double Approach() const { return FMath::SmoothStep(0.f,ContactTime(),Age); }
+    FVector2D AimUV() const { return FromReach>0. ? FMath::Lerp(FromUV,UV,Approach()) : UV; }
+    void Begin(FVector2D Target,FName Action)
+    {
+        const auto Start=AimUV();
+        FromReach=Pressure();
+        FromUV=Start;
+        UV=Target;
+        Age=0.f;
+        Pending=Action;
+    }
+    float ContactTime() const
+    {
+        const double Range=FVector2D::Distance(UV,FVector2D(1.,.49));
+        return .145f+.137f*FMath::Clamp(Range,0.,1.);
+    }
+    float PressTime() const { return ContactTime()+.04f; }
+    double Pressure() const
+    {
+        const double T=Approach();
+        const double Lift=.68*FromReach*T*(1.-T);
+        return (FMath::Lerp(FromReach,1.,T)-Lift)*(1.f-FMath::SmoothStep(PressTime(),PressTime()+.85f*ContactTime(),Age));
+    }
+};
+
 struct FState
 {
     EApp App=EApp::Home;
@@ -38,11 +89,32 @@ struct FState
     FString Number;
     bool bCalling=false;
     bool bLocalMap=false;
+    float MapZoom=0.f;
     int32 Habitat=0;
 
+    FName Focus;
+    EDeal Pending=EDeal::None;
+    int32 Recipient=0, Amount=0;
+    bool bTransfer=false;
+    int32 Page=0, Photo=INDEX_NONE;
+    float Zoom=1.f;
+    FRotator Aim=FRotator::ZeroRotator;
+    FString Feedback;
+    void ResetPage()
+    {
+        Focus=NAME_None;
+        Pending=EDeal::None;
+        Feedback.Reset();
+        bTransfer=false;
+        Page=Amount=Recipient=0;
+        Photo=INDEX_NONE;
+        Zoom=1.f;
+        Aim=FRotator::ZeroRotator;
+    }
     void Open(EApp Next)
     {
         if (Next!=App) { Number.Reset(); bCalling=false; }
+        ResetPage();
         App=Next;
         if (App<EApp::Home)
         {

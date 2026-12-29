@@ -47,6 +47,11 @@ public:
     void SetInput(double Gas, double Turn) { Throttle = Gas; Steering = Turn; }
     bool CanDismount() const { return Motion.SpeedMps() < 2.3; }
     bool HasWaterClearance() const;
+    double EngineLoad() const
+    {
+        const double Limit=bMotoryacht && !IsExpedition() ? MotoryachtThrust : 1.;
+        return FMath::Min(1.,FMath::Abs(Motion.Jet)/Limit);
+    }
     const Sailing::FJetSkiMotion& Drive() const { return Motion; }
     FVector2D WaterlineSizeM() const; // Length, beam in metres; visual and flotation share the hull dimensions.
     FName BerthName() const { return Berth; }
@@ -80,6 +85,7 @@ private:
     double SeatHeightCm = 58.;
     bool bRidden = false;
     bool bLaunch = false;
+    static constexpr double MotoryachtThrust=.74;
     bool bMotoryacht = false;
     FVector TenderSizeM=FVector::ZeroVector;
     bool bLeftBerth = false;

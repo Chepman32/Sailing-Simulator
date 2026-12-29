@@ -14,6 +14,7 @@
 #include "SailingLocalization.h"
 #include "SailingPlayerController.h"
 #include "SailingPortState.h"
+#include "SailingHandset.h"
 #include "SailingSeabed.h"
 #include "SailingCastaway.h"
 #include "Engine/StaticMeshActor.h"
@@ -31,6 +32,7 @@ constexpr int32 RouteCount=UE_ARRAY_COUNT(Outposts);
 constexpr int32 RouteMask=(1<<RouteCount)-1;
 constexpr double PayoutSeconds=360.;
 constexpr int32 SonarPrice=7000, WorkboatPrice=20000, CaptainPrice=2400, CarPrice=5500;
+constexpr int32 BuggyPrice=12200, OffroadPrice=26000;
 constexpr int32 Payouts[]={3600,4800,5700,6600};
 constexpr const TCHAR* CargoNames[]={TEXT("Medical supplies"),TEXT("Reef instruments"),TEXT("Survey samples"),TEXT("Machine parts")};
 constexpr const TCHAR* Finds[]={TEXT("Hull blueprint"),TEXT("Reef relic"),TEXT("Survey crystal"),TEXT("Dockyard certificate")};
@@ -87,6 +89,9 @@ void NextEvent(FSailingPortProgress& P)
 
 bool FSailingPortProgress::Valid() const
 {
+    const int32 Owned=int32(bCar) | (bBuggy<<1) | (bOffroad<<2) | (bWorkboat<<3);
+    if (Savings<0 || (EngineKits & ~Owned) || ContactTransfers.Num()>Sailing::Phone::ContactCount ||
+        ContactTransfers.ContainsByPredicate([](int64 V){ return V<0; })) return false;
     if (LastAuctionLot<0 || AuctionCollection<0 || AuctionCollection>7 || AuctionStamps<0 ||
         AuctionHistory.Num()>AuctionLogSize || (LastAuctionLot==0)!=(AuctionCollection==0) ||
         (LastAuctionLot==0)!=AuctionHistory.IsEmpty() || AuctionStamps>LastAuctionLot) return false;
@@ -507,8 +512,8 @@ TArray<FString> ASailingMegaIsland::ServiceActions(EMeridianService Service, con
         return {Loc::String(TEXT("Drive a courtesy car")),P.bCar ? Loc::String(TEXT("Drive your sports car")) :
             Loc::Format(TEXT("Buy and drive a sports car · {0}"),{Money(CarPrice)}),
             P.RoadBest>0 ? Loc::Format(TEXT("Race Harbour Ring · Record {0} s"),{FMath::RoundToInt(P.RoadBest)}) : Loc::String(TEXT("Race Harbour Ring")),
-            P.bBuggy ? Loc::String(TEXT("Drive your dune buggy")) : Loc::Format(TEXT("Buy a dune buggy · {0}"),{Money(12200)}),
-            P.bOffroad ? Loc::String(TEXT("Drive your 4×4")) : Loc::Format(TEXT("Buy a 4×4 · {0}"),{Money(26000)}),
+            P.bBuggy ? Loc::String(TEXT("Drive your dune buggy")) : Loc::Format(TEXT("Buy a dune buggy · {0}"),{Money(BuggyPrice)}),
+            P.bOffroad ? Loc::String(TEXT("Drive your 4×4")) : Loc::Format(TEXT("Buy a 4×4 · {0}"),{Money(OffroadPrice)}),
             Loc::String(TEXT("Send your 4×4 to the cargo quay"))};
     case EMeridianService::Tower:
     {
@@ -523,6 +528,42 @@ TArray<FString> ASailingMegaIsland::ServiceActions(EMeridianService Service, con
     }
     }
     return {};
+}
+
+const FSailingPortProgress& ASailingMegaIsland::PhoneAccount() const
+{
+    static const FSailingPortProgress Empty;
+    return Economy ? Economy->State : Empty;
+}
+
+bool ASailingMegaIsland::Tuned(int32 Vehicle) const
+{
+    return Vehicle>=0 && Vehicle<4 && (PhoneAccount().EngineKits & (1<<Vehicle));
+}
+
+Sailing::Phone::FOffer ASailingMegaIsland::PhoneOffer(Sailing::Phone::EDeal Deal) const
+{
+    using namespace Sailing::Phone;
+    const auto& P=PhoneAccount();
+    switch (Deal)
+    {
+    case EDeal::Deposit: return {TEXT("Wallet to account"),0};
+    case EDeal::Withdraw: return {TEXT("Account to wallet"),0};
+    case EDeal::Send: return {TEXT("Send to contact"),0};
+    case EDeal::Stake: return {TEXT("Shipping company · 25%"),68000*(P.CompanyShares+1),P.CompanyShares>=4,false,35};
+    case EDeal::Resort: return {TEXT("East Beach Resort"),345000,P.bResort,false,55};
+    case EDeal::Penthouse: return {TEXT("Signal Cay penthouse"),920000,P.bPenthouse,false,80};
+    case EDeal::Tank: return {TEXT("Extended dive tank"),2800,P.bExtendedTank};
+    case EDeal::Car: case EDeal::Buggy: case EDeal::Offroad: case EDeal::Launch:
+    {
+        const int32 I=int32(Deal)-int32(EDeal::Car);
+        const TCHAR* Names[]={TEXT("Sports car"),TEXT("Dune buggy"),TEXT("4×4"),TEXT("Meridian launch")};
+        const int32 Prices[]={CarPrice,BuggyPrice,OffroadPrice,LaunchPrice};
+        const bool Owned[]={P.bCar,P.bBuggy,P.bOffroad,P.bWorkboat};
+        return {Names[I],Owned[I] ? Prices[I]/5 : Prices[I],Tuned(I),Owned[I]};
+    }
+    default: return {TEXT(""),0,true};
+    }
 }
 
 FString ASailingMegaIsland::ServiceAction(EMeridianService Service, int32 Index, ASailingYachtPawn& Yacht, USailingWallet& Wallet)
@@ -755,9 +796,10 @@ FString ASailingMegaIsland::ServiceAction(EMeridianService Service, int32 Index,
             if (Index==5 && P.bPenthouse) return EnterPenthouse(Yacht);
             if (Index==3 && P.CompanyShares>=4) return TEXT("Shipping company fully owned");
             if (Index==4 && P.bResort) return TEXT("East beach resort is open");
-            const int32 Need=Index==3 ? 35 : Index==4 ? 55 : 80;
+            const auto Offer=PhoneOffer(Sailing::Phone::EDeal(int32(Sailing::Phone::EDeal::Stake)+Index-3));
+            const int32 Need=Offer.Influence;
             if (P.Influence<Need) return Loc::Format(TEXT("This project requires {0} influence"),{Need});
-            if (!Wallet.Spend(Index==3 ? 68000*(P.CompanyShares+1) : Index==4 ? 345000 : 920000)) return Insufficient();
+            if (!Wallet.Spend(Offer.Price)) return Insufficient();
             if (Index==3) ++P.CompanyShares;
             else if (Index==4) P.bResort=true;
             else P.bPenthouse=true;
@@ -818,7 +860,7 @@ FString ASailingMegaIsland::ServiceAction(EMeridianService Service, int32 Index,
         if (!Mesh) return TEXT("The garage vehicle is unavailable");
         bool& Owned=Index==3 ? P.bBuggy : Index==4 ? P.bOffroad : P.bCar;
         const bool bBuying=(Index==1 || Index==3 || Index==4) && !Owned;
-        const int32 Price=Index==3 ? 12200 : Index==4 ? 26000 : CarPrice;
+        const int32 Price=Index==3 ? BuggyPrice : Index==4 ? OffroadPrice : CarPrice;
         if (bBuying && Wallet.Balance()<Price) return Insufficient();
         auto& Vehicle=Index==4 ? OffroadCar : GarageCar;
         if (!IsValid(Vehicle)) Vehicle=MovingMesh(ModelName,NAME_None,false);
@@ -842,6 +884,7 @@ FString ASailingMegaIsland::ServiceAction(EMeridianService Service, int32 Index,
         PlayerCar->SetStaticMesh(Mesh);
         Sailing::SetExplorerObstacle(*PlayerCar);
         PlayerCarSize=Index==3 ? FVector(3.25,1.96,1.66) : Index==4 ? FVector(4.58,1.99,2.01) : FVector(4.47,1.94,1.33);
+        DrivenModel=Index==3 ? 1 : Index==4 ? 2 : ModelName==TEXT("Car") ? 0 : INDEX_NONE;
         CarMaxSpeed=Index==3 ? 18. : Index==4 ? 13. : ModelName==TEXT("Car") ? 23. : 14.5;
         CarSlope=Index==3 ? .62 : Index==4 ? .55 : .76;
         CarPosition=At(Position,SampleCoast(OriginM+Position).GroundM+.34);

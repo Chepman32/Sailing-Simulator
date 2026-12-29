@@ -3,8 +3,10 @@
 #include "Animation/SkeletalMeshActor.h"
 #include "Animation/Skeleton.h"
 #include "Camera/CameraActor.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/AudioComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/SkeletalMesh.h"
@@ -18,8 +20,11 @@
 #include "SailingCrowdMotion.h"
 #include "SailingExplorer.h"
 #include "SailingMegaIsland.h"
+#include "SailingMeridianAudio.h"
 #include "SailingPlayerController.h"
 #include "SailingTrial.h"
+#include "SailingVoyageSound.h"
+#include "Sound/SoundWave.h"
 #include "UnrealClient.h"
 
 using namespace Sailing::Meridian;
@@ -75,6 +80,74 @@ bool FMeridianStreetLifeTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingResidentSpeechTest,"Sailing.Audio.ResidentSpeech",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FSailingResidentSpeechTest::RunTest(const FString&)
+{
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    auto* PC=World ? Cast<ASailingPlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Yacht=PC ? PC->GetPawn<ASailingYachtPawn>() : nullptr;
+    auto* City=Yacht ? Yacht->Meridian() : nullptr;
+    if (!TestNotNull(TEXT("Inhabited islands"),City)) return false;
+    auto* Audio=City->IslandAudio();
+    const bool bEnabled=PC->Sound().Enabled();
+    PC->Sound().SetEnabled(true);
+    auto& Explorer=Yacht->Explorer();
+    if (!Explorer.Away()) Yacht->ToggleExplorer();
+    ON_SCOPE_EXIT {
+        Audio->StopSpeech();
+        if (Explorer.Away()) Yacht->ToggleExplorer();
+        PC->Sound().SetEnabled(bEnabled);
+    };
+    if (!TestTrue(TEXT("Island recordings have streamed"),Audio->Ready())) return false;
+    for (const TCHAR* Actor : {TEXT("June"),TEXT("Miles"),TEXT("Rae"),TEXT("Finn")})
+        for (int32 Line=1;Line<=13;++Line)
+        {
+            const FString Key=FString::Printf(TEXT("Talk_%s_%02d"),Actor,Line);
+            auto* Wave=Cast<USoundWave>(Audio->Find(Key));
+            TestTrue(Key,Wave && Wave->NumChannels==1 && !Wave->IsLooping() && Wave->GetDuration()>.3f &&
+                Wave->GetSoundClass() && Wave->GetAttenuationSettingsToApply());
+        }
+    const int32 Lead=City->Walkers.IndexOfByPredicate([](const auto& W){return !W.bFollower && W.Partner!=INDEX_NONE;});
+    if (!TestTrue(TEXT("A pair walks together"),Lead!=INDEX_NONE)) return false;
+    const auto& A=City->Walkers[Lead];
+    Explorer.Arrive(*Yacht,At(A.Position)+FVector(0,200,5),true);
+    for (int32 I=0;I<12;++I) City->Advance(*Yacht,.1f);
+    const FVector Ear=At(A.Position)+FVector(0,200,160);
+    Audio->StopSpeech();
+    Audio->NextChat=0.;
+    Audio->UpdateSpeech(*City,Ear,0.f);
+    if (!TestTrue(TEXT("Lead starts a spatial line near the listener"),Audio->Speaker==Lead &&
+        Audio->Speech.IsValid() && Audio->Speech->IsPlaying() && Audio->Speech->bAllowSpatialization)) return false;
+    TestEqual(TEXT("Reply belongs to the walking companion"),Audio->Reply,A.Partner);
+    auto* Question=Audio->Speech->GetSound();
+    auto* Voice=Audio->Speech.Get();
+    Voice->OnAudioSingleEnvelopeValueNative.Broadcast(Voice,Cast<USoundWave>(Question),.2f);
+    TestTrue(TEXT("A syllable moves only the speaker's jaw"),Audio->JawOpening(Lead)>.5f && Audio->JawOpening(A.Partner)==0.f);
+    Voice->OnAudioSingleEnvelopeValueNative.Broadcast(Voice,Cast<USoundWave>(Question),.002f);
+    TestEqual(TEXT("The jaw closes between syllables"),Audio->JawOpening(Lead),0.f);
+    Audio->Speech->Stop();
+    Audio->ReplyAt=City->CityTime;
+    Audio->UpdateSpeech(*City,Ear,0.f);
+    if (!TestTrue(TEXT("Different voice answers on the same topic"),Audio->Speaker==A.Partner &&
+        Audio->Speech.IsValid() && Audio->Speech->GetSound()!=Question &&
+        Audio->Speech->GetSound()->GetName().Right(2)==Question->GetName().Right(2))) return false;
+    Audio->UpdateSpeech(*City,Ear,1.f);
+    TestFalse(TEXT("Speech stops underwater"),Audio->Speech.IsValid());
+    Audio->NextChat=0.;
+    Audio->UpdateSpeech(*City,Ear,0.f);
+    const FString Greeting=Audio->Greet(*City,Lead,false);
+    TestTrue(TEXT("Talking to the player cancels the queued reply"),Audio->Reply==INDEX_NONE);
+    TestTrue(TEXT("A brief greeting replaces navigation tips"),Greeting==TEXT("Hey there!") ||
+        Greeting==TEXT("How's it going?") || Greeting==TEXT("How's the weather out there?") ||
+        Greeting==TEXT("Good to see you."));
+    TestTrue(TEXT("The greeting plays at the resident"),Audio->Speech.IsValid() &&
+        Audio->Speech->GetSound()->GetName().EndsWith(FString::Printf(TEXT("_%02d"),7+Audio->LastGreeting)) &&
+        FVector::Dist(Audio->Speech->GetComponentLocation(),At(A.Position)+FVector(0,0,152))<1.);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianMotionAssets,"Sailing.Meridian.MotionLibrary",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 bool FMeridianMotionAssets::RunTest(const FString&)
@@ -90,6 +163,10 @@ bool FMeridianMotionAssets::RunTest(const FString&)
         auto* Body=LoadObject<USkeletalMesh>(nullptr,*ResidentMeshPath(Rig));
         if (!Body) { AddError(TEXT("Missing street resident mesh"));return false; }
         Bodies[Rig]=Body;
+        TestTrue(TEXT("Island residents have expressive eyes and lips"),
+            Body->FindMorphTarget(TEXT("Blink")) && Body->FindMorphTarget(TEXT("Speak")));
+        TestTrue(TEXT("Resident and motion bank have the same skeleton"),
+            Body->GetSkeleton()==Bodies[StreetPeople[Rig].Frame]->GetSkeleton());
         TestTrue(TEXT("Street mesh has four LODs and a shadow body"),Body->GetLODNum()==4 && Body->GetShadowPhysicsAsset());
         const FReferenceSkeleton& Ref=Body->GetRefSkeleton();
         const auto* Render=Body->GetResourceForRendering();
@@ -98,7 +175,7 @@ bool FMeridianMotionAssets::RunTest(const FString&)
         for (const auto& Section : Render->LODRenderData[0].RenderSections)
             for (int32 Joint : Section.BoneMap) SkinJoints.Add(Joint);
         for (const TCHAR* Name : {TEXT("head"),TEXT("forearm_L"),TEXT("forearm_R"),TEXT("calf_L"),TEXT("calf_R")})
-            TestTrue(FString::Printf(TEXT("%s skin follows %s"),StreetPeople[Rig],Name),SkinJoints.Contains(Ref.FindBoneIndex(Name)));
+            TestTrue(FString::Printf(TEXT("%s skin follows %s"),StreetPeople[Rig].Name,Name),SkinJoints.Contains(Ref.FindBoneIndex(Name)));
         const auto Joint=[&](FName Name)
         {
             int32 Index=Ref.FindBoneIndex(Name);
@@ -112,12 +189,12 @@ bool FMeridianMotionAssets::RunTest(const FString&)
             const auto Name=[Side](const TCHAR* Base) { return FName(*FString::Printf(TEXT("%s_%s"),Base,Side)); };
             const FVector Ankle=Joint(Name(TEXT("foot")));
             const double Height=Ankle.Z-Body->GetBounds().GetBox().Min.Z;
-            TestTrue(FString::Printf(TEXT("%s ankle %s is aligned with the mesh sole (%.1f cm)"),StreetPeople[Rig],Side,Height),
+            TestTrue(FString::Printf(TEXT("%s ankle %s is aligned with the mesh sole (%.1f cm)"),StreetPeople[Rig].Name,Side,Height),
                 FMath::IsWithin(Height,0.,23.));
             const double UpperArm=FVector::Dist(Joint(Name(TEXT("upperarm"))),Joint(Name(TEXT("forearm"))));
             const double Shin=FVector::Dist(Joint(Name(TEXT("calf"))),Ankle);
             TestTrue(FString::Printf(TEXT("%s limb %s has valid elbow and knee spacing (%.1f / %.1f cm)"),
-                StreetPeople[Rig],Side,UpperArm,Shin),FMath::IsWithin(UpperArm,12.,51.) && FMath::IsWithin(Shin,21.,62.));
+                StreetPeople[Rig].Name,Side,UpperArm,Shin),FMath::IsWithin(UpperArm,12.,51.) && FMath::IsWithin(Shin,21.,62.));
         }
     }
     for (int32 Action=0;Action<PerformanceCount;++Action)
@@ -137,17 +214,47 @@ bool FMeridianMotionAssets::RunTest(const FString&)
         }
         for (int32 Rig=0;Rig<StreetPersonCount;++Rig)
         {
-            if (Rig>=FullPerformanceCast && Family!=EPerformance::Walk && Family!=EPerformance::Wait) continue;
             TSet<uint32> Signatures;
             auto* Body=Bodies[Rig];
-            const int32 RigTakes=Rig<FullPerformanceCast ? Takes : 1;
+            const int32 RigTakes=Takes;
             for (int32 I=0;I<RigTakes;++I)
             {
                 UAnimSequence* Seq=Performance(Rig,Family,I);
                 if (!Seq || Seq->GetSkeleton()!=Body->GetSkeleton() || Seq->GetPlayLength()<.55f)
                 { AddError(FString::Printf(TEXT("Invalid performance %s"),*ResidentClipPath(Rig,Family,I)));return false; }
-                if (Action==int32(EPerformance::Walk) && Seq->Notifies.Num()!=2)
-                { AddError(TEXT("A stride lost one of its heel contacts"));return false; }
+                if (Family==EPerformance::Walk)
+                {
+                    if (Seq->Notifies.Num()!=2)
+                    { AddError(TEXT("A stride lost one of its heel contacts"));return false; }
+                    // Measure both planted intervals in world space at one metre
+                    // per second, including the rate stored on the compressed clip.
+                    const auto AnkleAt=[&](FName Name,double Phase)
+                    {
+                        FTransform Pose=FTransform::Identity;
+                        const auto& Bones=Body->GetRefSkeleton();
+                        for (int32 J=Bones.FindBoneIndex(Name);J!=INDEX_NONE;J=Bones.GetParentIndex(J))
+                        {
+                            // GetBoneTransform leaves unkeyed tracks untouched.
+                            // The fixed root carries the centimetre scale and axes.
+                            FTransform Local=Bones.GetRefBonePose()[J];
+                            Seq->GetBoneTransform(Local,FSkeletonPoseBoneIndex(J),FAnimExtractContext(Phase*Seq->GetPlayLength(),false),false);
+                            Pose*=Local;
+                        }
+                        return Pose.GetTranslation()+FVector(0.,100.*Phase*Seq->GetPlayLength()/Seq->RateScale,0.);
+                    };
+                    for (int32 Side=0;Side<2;++Side)
+                    {
+                        const FName Foot=Side ? TEXT("foot_R") : TEXT("foot_L");
+                        const FVector Plant=AnkleAt(Foot,.13+Side*.5),Release=AnkleAt(Foot,.34+Side*.5);
+                        if (FVector::Dist(Plant,Release)>1.5)
+                        {
+                            AddError(FString::Printf(TEXT("Foot slide on %s %s, %s to %s, duration %.3f, rate %.3f"),
+                                *ResidentClipPath(Rig,Family,I),*Foot.ToString(),*Plant.ToString(),*Release.ToString(),
+                                Seq->GetPlayLength(),Seq->RateScale));
+                            return false;
+                        }
+                    }
+                }
                 uint32 Signature=0;
                 for (const TCHAR* Joint : {TEXT("head"),TEXT("upperarm_L"),TEXT("hand_R"),TEXT("foot_L")})
                 {
@@ -167,7 +274,7 @@ bool FMeridianMotionAssets::RunTest(const FString&)
             TestEqual(TEXT("All compressed joint trajectories are distinct on this rig"),Signatures.Num(),RigTakes);
         }
     }
-    AddInfo(FString::Printf(TEXT("Verified %d native sequences including all recorded gait contacts"),Count));
+    AddInfo(FString::Printf(TEXT("Verified %d resident/sequence combinations including all gait contacts"),Count));
     return true;
 }
 
@@ -186,14 +293,19 @@ class FMeridianMotionPreview final : public IAutomationLatentCommand
     double NextIsland=0.;
     FDelegateHandle Capture;
     FVector Base=FVector::ZeroVector,LastHand=FVector::ZeroVector;
-    double HandTravel=0;
+    double HandTravel=0, CameraHeight=0;
     int32 Shot=0,Frame=0,Writes=0;
     bool Pending=false,SceneStarted=false,bLeftHelm=false;
     static constexpr int32 FramesPerShot=72;
+    int32 WalkFrames=FramesPerShot;
+    bool bWalkReel=false,bPortraits=false;
 public:
     explicit FMeridianMotionPreview(FAutomationTestBase& Owner) : Test(Owner)
     {
         FParse::Value(FCommandLine::Get(),TEXT("MeridianMotionFrames="),Folder);
+        bWalkReel=FParse::Param(FCommandLine::Get(),TEXT("MeridianLongWalk"));
+        bPortraits=FParse::Param(FCommandLine::Get(),TEXT("MeridianPortraits"));
+        if (bWalkReel) WalkFrames=162;
     }
     void Finish()
     {
@@ -266,31 +378,83 @@ public:
             SceneStarted=true;
         }
         if (Pending || World->GetTimeSeconds()<NextFrame) return false;
+        if (bPortraits)
+        {
+            if (Shot==StreetPersonCount)
+            {
+                if (!Folder.IsEmpty()) Test.TestEqual(TEXT("Every resident portrait saved"),Writes,StreetPersonCount);
+                Finish();
+                return true;
+            }
+            auto* S=Players[0]->GetSkeletalMeshComponent();
+            if (Frame==0)
+            {
+                auto* Body=LoadObject<USkeletalMesh>(nullptr,*ResidentMeshPath(Shot));
+                auto* Clip=Performance(Shot,EPerformance::Wait,Shot%WalkAndWaitTakes);
+                if (!Body || !Clip) { Finish();Test.AddError(TEXT("Missing portrait asset"));return true; }
+                S->SetSkeletalMeshAsset(Body);
+                S->PrestreamTextures(8.f,false);
+                S->SetForcedLOD(1);
+                S->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                S->SetCastShadow(true);
+                S->SetWorldLocationAndRotation(Base,FRotator(0,Shot%2 ? -40. : -57.,0));
+                S->SetAnimInstanceClass(USailingCrowdMotion::StaticClass());
+                CastChecked<USailingCrowdMotion>(S->GetAnimInstance())->Perform(*Clip,false,1.f,.10f,0.f);
+                const FVector Aim=Base+FVector(0,0,StreetPeople[Shot].Frame ? 149. : 161.);
+                const FVector Eye=Aim+FVector(78,70,4);
+                Camera->SetActorLocationAndRotation(Eye,(Aim-Eye).Rotation());
+                PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+            }
+            // Let the first shot finish streaming after the island tour.
+            if (++Frame==(Shot==0 ? 56 : 26))
+            {
+                if (!Folder.IsEmpty()) { Pending=true; FScreenshotRequest::RequestScreenshot(false); }
+                Frame=0;
+                ++Shot;
+            }
+            return false;
+        }
         if (Shot==PerformanceCount)
         {
             Test.TestTrue(TEXT("Live skinned hands move through every action"),HandTravel>120.);
-            if (!Folder.IsEmpty()) Test.TestEqual(TEXT("All rendered frames saved"),Writes,PerformanceCount*FramesPerShot);
+            if (!Folder.IsEmpty()) Test.TestEqual(TEXT("All rendered frames saved"),Writes,bWalkReel ? WalkFrames : PerformanceCount*FramesPerShot);
             Finish();return true;
         }
         if (Frame==0)
         {
+            PC->PlayerCameraManager->SetGameCameraCutThisFrame();
             for (int32 I=0;I<2;++I)
             {
-                const int32 Rig=(Shot+2*I)%FullPerformanceCast;
+                const int32 Rig=Shot==0 ? 4+I : (Shot*2+I)%StreetPersonCount;
                 auto* S=Players[I]->GetSkeletalMeshComponent();
                 S->SetSkeletalMeshAsset(LoadObject<USkeletalMesh>(nullptr,*ResidentMeshPath(Rig)));
+                S->PrestreamTextures(4.f,false);
                 S->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                S->SetCastShadow(true);
+                S->SetCastContactShadow(true);
+                S->SetForcedLOD(1);
                 S->SetAnimInstanceClass(USailingCrowdMotion::StaticClass());
-                S->SetWorldLocationAndRotation(Base+FVector(I ? 88. : -88.,I ? -18. : 0.,-S->GetSkeletalMeshAsset()->GetBounds().GetBox().Min.Z),
-                    FRotator(0,I ? 10. : -13.,0));
+                const FRotator Facing(0,Shot==0 ? 0. : -49.,0);
+                const FVector Start(I ? 88. : -88.,I ? -18. : 0.,-S->GetSkeletalMeshAsset()->GetBounds().GetBox().Min.Z);
+                S->SetWorldLocationAndRotation(Base+Facing.RotateVector(Start),
+                    FRotator(0,Facing.Yaw+(bWalkReel && Shot==0 ? 0. : (I ? 10. : -13.)),0));
                 S->VisibilityBasedAnimTickOption=EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
-                // Include the narrow, crossing stride in the rendered walk test.
                 const int32 Take=Shot==0 && I==0 ? 6 : (Shot*3+I*9)%TakesFor(EPerformance(Shot));
                 auto* Clip=Performance(Rig,EPerformance(Shot),Take);
                 if (!Test.TestNotNull(TEXT("Preview uses an authored performance"),Clip)) { Finish();return true; }
-                CastChecked<USailingCrowdMotion>(S->GetAnimInstance())->Perform(*Clip,Shot==0,1.15f,.08f,.18f);
+                auto* Animator=CastChecked<USailingCrowdMotion>(S->GetAnimInstance());
+                // Neighbours don't hit the same gesture or heel strike together.
+                const float Phase=I==0 ? .04f : Shot==int32(EPerformance::Welcome) ? .18f : .45f;
+                Animator->Perform(*Clip,Shot==0,1.15f,Phase,0.f);
+                if (Shot==0) Animator->Attend(I ? 19.f : -19.f,2.f,0.f,.3f);
             }
             LastHand=Players[0]->GetSkeletalMeshComponent()->GetSocketLocation(TEXT("hand_L"));
+        }
+        for (int32 I=0;I<2;++I)
+        {
+            const int32 Actor=Shot*2+I;
+            auto* S=Players[I]->GetSkeletalMeshComponent();
+            S->SetMorphTarget(TEXT("Blink"),BlinkWeight((Frame+11)/30.+Actor*1.72,Actor));
         }
         if (Shot==int32(EPerformance::Walk))
         {
@@ -311,13 +475,24 @@ public:
                     Next.Z+=Ground.ImpactPoint.Z-Base.Z;
                 S->SetWorldLocation(Next);
             }
-            const auto Aim=Base+FVector(0,115.*Frame/30.,91);
-            const auto Eye=Aim+(Frame<FramesPerShot/2 ? FVector(65,495,51) : FVector(-410,245,28));
+            // Parallel tracks keep the actors apart on the extended walk.
+            // Track the current sand height as the beach rises inland.
+            FVector Aim=Base+FVector(0,115.*Frame/30.,91);
+            if (bWalkReel)
+            {
+                double Floor=0.;
+                for (auto P : Players)
+                    Floor+=.5*P->GetSkeletalMeshComponent()->GetSocketLocation(TEXT("hips")).Z;
+                CameraHeight=Frame==0 ? Floor : FMath::Lerp(CameraHeight,Floor,.12);
+                Aim.Z=CameraHeight;
+            }
+            if (Frame==WalkFrames/2) PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+            const auto Eye=Aim+(Frame<WalkFrames/2 ? FVector(65,495,51) : bWalkReel ? FVector(335,435,42) : FVector(410,245,28));
             Camera->SetActorLocationAndRotation(Eye,(Aim-Eye).Rotation());
         }
         else if (Frame==0)
         {
-            const auto Eye=Base+FVector(65,495,142);
+            const auto Eye=Base+FVector(380,330,142);
             Camera->SetActorLocationAndRotation(Eye,(Base+FVector(0,0,91)-Eye).Rotation());
         }
         auto* Mesh=Players[0]->GetSkeletalMeshComponent();
@@ -329,9 +504,9 @@ public:
             const float H=Mesh->GetSocketLocation(TEXT("head")).Z-Mesh->GetSocketLocation(TEXT("foot_L")).Z;
             Test.TestTrue(TEXT("Recorded pose remains upright at human scale"),H>75 && H<220);
         }
-        if (!Folder.IsEmpty()) { Pending=true; FScreenshotRequest::RequestScreenshot(false); }
+        if (!Folder.IsEmpty() && (!bWalkReel || Shot==0)) { Pending=true; FScreenshotRequest::RequestScreenshot(false); }
         ++Frame;
-        if (Frame==FramesPerShot) { Frame=0;++Shot; }
+        if (Frame==(Shot==0 ? WalkFrames : FramesPerShot)) { Frame=0;++Shot; }
         NextFrame=World->GetTimeSeconds()+1./30.-.0001;
         return false;
     }

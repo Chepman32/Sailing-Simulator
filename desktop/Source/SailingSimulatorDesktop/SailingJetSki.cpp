@@ -14,6 +14,7 @@
 #include "Engine/World.h"
 #include "SailingTrial.h"
 #include "SailingExplorer.h"
+#include "SailingMegaIsland.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -281,8 +282,8 @@ void ASailingJetSki::Advance(ASailingYachtPawn& Yacht, float Dt)
                 Motion.YawRad=FMath::UnwindRadians(Motion.YawRad+Motion.YawRate*StepSeconds);
                 Motion.VelocityMps=Motion.Bow()*Surge;
             }
-            else if (bMotoryacht) Motion.Advance(Throttle*.74,Steering*.58,StepSeconds);
-            else Motion.Advance(Throttle, Steering, StepSeconds);
+            else if (bMotoryacht) Motion.Advance(Throttle*MotoryachtThrust,Steering*.58,StepSeconds);
+            else Motion.Advance(Throttle,Steering,StepSeconds,bLaunch && Yacht.Meridian() && Yacht.Meridian()->Tuned(3) ? 1.15 : 1.);
             if (!bRidden) Motion.VelocityMps *= FMath::Exp(-3.8 * StepSeconds);
             FVector2D Next = PositionM + Motion.VelocityMps * StepSeconds;
             const bool bTurning=!FMath::IsNearlyEqual(Motion.YawRad,PreviousYaw,1.e-6);

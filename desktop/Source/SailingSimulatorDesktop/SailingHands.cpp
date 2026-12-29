@@ -1,5 +1,8 @@
 #include "SailingHands.h"
 #include "ProceduralMeshComponent.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/MemoryReader.h"
 
 namespace Sailing::Hands
 {
@@ -31,23 +34,6 @@ void FSurface::Rod(FVector A,FVector B,double Radius,FVector Across)
     const FRing RodRings[]={{A,Radius,Radius},{B,Radius,Radius}};
     Loft(RodRings,Across,12);
 }
-void FSurface::Rounded(TConstArrayView<FRing> Shape,FVector Across,int32 Sides)
-{
-    TArray<FRing,TInlineAllocator<24>> Smooth;
-    for (int32 I=1; I<Shape.Num(); ++I)
-    {
-        const auto& A=Shape[I-1];
-        const auto& B=Shape[I];
-        const FVector ADir=(B.Center-Shape[FMath::Max(0,I-2)].Center)*.5;
-        const FVector BDir=(Shape[FMath::Min(I+1,Shape.Num()-1)].Center-A.Center)*.5;
-        for (double U : {0.,.33,.67})
-            Smooth.Add({FMath::CubicInterp(A.Center,ADir,B.Center,BDir,U),
-                FMath::Lerp(A.Width,B.Width,U),FMath::Lerp(A.Depth,B.Depth,U),
-                FMath::Lerp(A.Dye.ReinterpretAsLinear(),B.Dye.ReinterpretAsLinear(),float(U)).ToFColor(false)});
-    }
-    Smooth.Add(Shape.Last());
-    Loft(Smooth,Across,Sides);
-}
 void FSurface::Apply(UProceduralMeshComponent& Mesh,int32 Slot,bool bCollide) const
 {
     if (Mesh.GetProcMeshSection(Slot))
@@ -57,19 +43,68 @@ void FSurface::Apply(UProceduralMeshComponent& Mesh,int32 Slot,bool bCollide) co
 
 namespace
 {
-const FColor Jacket(47,75,86,54), Welting(180,126,68,54), Stitch(215,171,111,90);
+const FColor Jacket(47,75,86,54), Welting(180,126,68,54);
 const FColor Neoprene(39,49,57,68), Binding(26,33,40,100), Webbing(62,73,77,88);
-const FColor Leather(111,80,59,130), Suede(138,100,70,130);
-const FColor Skin(194,136,104,234), Blush(196,118,91,234), Fold(155,88,68,234);
-
-FColor Blend(FColor A,FColor B,double T)
+// Local inverse-bind coordinates from prepare_skipper_hands.py. Corners
+// either side of a UV seam refer to a single, smoothly shaded skin point.
+struct FPoint
 {
-    auto Mix=[T](uint8 X,uint8 Y){return uint8(FMath::Lerp(double(X),double(Y),T));};
-    return {Mix(A.R,B.R),Mix(A.G,B.G),Mix(A.B,B.B),A.A};
-}
+    uint8 Bone[4];
+    uint32 Nail;
+    FVector4f Offset[4];
+};
+struct FCorner { int32 Point; float U,V; };
+static_assert(sizeof(FVector4f)==16 && sizeof(FCorner)==12);
+
+struct FGripSkin
+{
+    TArray<FPoint> Points;
+    TArray<FCorner> Corners;
+    TArray<int32> Triangles;
+    // One directed edge per incident face at the thumb web.
+    TArray<FIntPoint> WebEdges;
+    TArray<int32> WebPoints;
+    FGripSkin()
+    {
+        TArray<uint8> Bytes;
+        const FString File=FPaths::ProjectContentDir()/TEXT("Coastal/Hands/Digits.bin");
+        if (!FFileHelper::LoadFileToArray(Bytes,*File) || Bytes.Num()<16)
+            UE_LOG(LogTemp,Fatal,TEXT("Missing skipper hand mesh %s"),*File);
+        FMemoryReader Data(Bytes);
+        int32 Version=0,N=0,M=0,K=0;
+        Data << Version << N << M << K;
+        if (Version!=0x32444e48 || N<1 || N>65000 || M<N || M>100000 || K<3 || K%3 || K>390000 ||
+            Bytes.Num()!=16+72*N+12*M+4*K)
+            UE_LOG(LogTemp,Fatal,TEXT("Invalid skipper hand mesh %s"),*File);
+        Points.SetNumUninitialized(N);
+        for (auto& P : Points)
+        {
+            Data.Serialize(P.Bone,4);
+            Data << P.Nail;
+            Data.Serialize(P.Offset,64);
+            for (const uint8 B : P.Bone) if (B>20) UE_LOG(LogTemp,Fatal,TEXT("Invalid hand bone index"));
+        }
+        Corners.SetNumUninitialized(M);
+        Data.Serialize(Corners.GetData(),M*sizeof(FCorner));
+        Triangles.SetNumUninitialized(K);
+        Data.Serialize(Triangles.GetData(),K*sizeof(int32));
+        for (const auto& C : Corners) if (!Points.IsValidIndex(C.Point)) UE_LOG(LogTemp,Fatal,TEXT("Invalid hand point"));
+        for (int32 I : Triangles) if (!Corners.IsValidIndex(I)) UE_LOG(LogTemp,Fatal,TEXT("Invalid hand corner"));
+        TBitArray<> Web(false,N);
+        for (int32 I=0; I<N; ++I)
+            for (int32 B : Points[I].Bone)
+                if (B==13 || B==14) { Web[I]=true; WebPoints.Add(I); break; }
+        for (int32 I=0; I<K; ++I)
+        {
+            const int32 P=Corners[Triangles[I]].Point;
+            if (Web[P]) WebEdges.Emplace(P,Corners[Triangles[I%3==2 ? I-2 : I+1]].Point);
+        }
+    }
+};
 }
 
-void FSurface::Arm(FVector Shoulder,FVector Elbow,FVector Wrist,FVector Across,TConstArrayView<FRing> Palm)
+void FSurface::Arm(FVector Shoulder,FVector Elbow,FVector Wrist,FVector Across,
+                   const FDigit (&Pose)[5],int32 Side,bool bPhone)
 {
     const FVector Fore=(Wrist-Elbow).GetSafeNormal();
     const auto At=[&](double D){return Wrist-Fore*D;};
@@ -79,8 +114,8 @@ void FSurface::Arm(FVector Shoulder,FVector Elbow,FVector Wrist,FVector Across,T
         {Elbow,6.4,6.2,Jacket},{Elbow+Fore*4.,6.2,5.8,Jacket},{At(12),5.35,4.8,Jacket},
         {At(10.6),5.06,4.6,Jacket},{At(10),5.25,4.84,Jacket},{At(9.6),5.03,4.61,Binding},
         {At(9.45),5.08,4.62,Welting},{At(8.3),4.93,4.53,Welting},{At(8.15),4.8,4.3,Binding},
-        {At(8),4.2,3.7,Fold},{At(7.5),4.1,3.55,Skin},{At(6),3.8,3.18,Skin},
-        {At(4.2),3.51,2.85,Skin},{At(3.45),3.44,2.8,Blush},{At(3.25),3.43,2.78,Binding},
+        {At(8),4.68,4.14,Neoprene},{At(6),4.14,3.54,Neoprene},
+        {At(4.2),3.79,3.17,Neoprene},{At(3.25),3.65,2.95,Binding},
         {At(3.2),3.66,2.97,Binding},{At(3.09),3.74,3.01,Neoprene},{At(2.93),3.75,3.02,Webbing},
         {At(2.81),3.77,3.04,Binding},{At(2.72),3.8,3.06,Welting},{At(2.64),3.8,3.06,Welting},
         {At(2.56),3.77,3.03,Binding},{At(2.49),3.77,3.02,Webbing},{At(.84),3.66,2.86,Neoprene},
@@ -88,99 +123,205 @@ void FSurface::Arm(FVector Shoulder,FVector Elbow,FVector Wrist,FVector Across,T
         {At(.49),3.65,2.86,Binding},{At(.32),3.65,2.85,Webbing},{At(-.14),3.54,2.74,Binding},
         {At(-.26),3.18,2.44,Binding}};
     Loft(Sleeve,Across,40);
-    Glove=Vertices.Num();
-    TArray<FRing,TInlineAllocator<12>> PalmRings;
-    PalmRings.Add({At(.75),3.31,2.61,Neoprene});
-    for (int32 I=0; I<Palm.Num(); ++I)
-    {
-        const auto& Ring=Palm[I];
-        PalmRings.Add({Ring.Center,Ring.Width,Ring.Depth,I==1 ? Suede : Leather});
-    }
-    Rounded(PalmRings,Across,32);
     Fingers=Vertices.Num();
-}
-
-// Anatomical landmarks are the knuckle, the two bends and the pad tip.
-// A single continuous surface runs from the short leather finger to the nail.
-void FSurface::Digit(FVector Base,FVector Proximal,FVector Distal,FVector Tip,FVector Across,int32 Dorsal,double Scale,bool bThumb)
-{
-    if (bThumb) Thumb=Vertices.Num();
-    const FVector A=Proximal-Base,B=Distal-Proximal,C=Tip-Distal;
-    const auto Joint=[&](double T)
-    {
-        if (T<1.) return FMath::CubicInterp(Base,A,Proximal,(A+B)*.5,T);
-        if (T<2.) return FMath::CubicInterp(Proximal,(A+B)*.5,Distal,(B+C)*.5,T-1.);
-        return FMath::CubicInterp(Distal,(B+C)*.5,Tip,C,T-2.);
-    };
-    struct FSection { double T,Width,Depth; FColor Color; };
-    const FSection Profile[]={
-        {0,1.08,1.10,Leather},{.32,1.04,1.05,Suede},{.56,1.,1.,Leather},
-        {.59,1.02,1.02,Binding},{.65,1.04,1.03,Neoprene},{.68,1.05,1.04,Stitch},
-        {.71,1.04,1.03,Neoprene},{.75,1.01,1.,Binding},{.77,.90,.89,Fold},
-        {.82,.91,.89,Skin},{.93,.92,.9,Blush},{1.,.92,.9,Skin},{1.07,.9,.89,Skin},
-        {1.1,.88,.85,Blush},{1.13,.89,.87,Skin},{1.38,.85,.83,Skin},{1.66,.81,.8,Skin},
-        {1.87,.81,.79,Blush},{1.92,.8,.78,Skin},{1.96,.79,.765,Blush},{2.,.795,.74,Fold},
-        {2.025,.8,.765,Skin},{2.08,.79,.765,Blush},{2.11,.785,.75,Skin},{2.15,.778,.74,Blush},
-        {2.22,.76,.72,Skin},{2.28,.75,.71,Skin},{2.34,.74,.7,Skin},{2.45,.73,.7,Skin},
-        {2.65,.715,.68,Blush},{2.76,.68,.63,Blush},{2.82,.635,.58,Blush},
-        {2.86,.582,.524,Blush},{2.91,.49,.44,Skin},{2.96,.35,.31,Skin},{2.99,.18,.15,Skin},
-        {3.,.001,.001,Skin}};
-    constexpr int32 Sides=28;
-    const int32 Start=Vertices.Num();
-    TArray<FRing,TInlineAllocator<40>> Path;
-    for (const auto& P : Profile)
-        Path.Add({Joint(P.T),P.Width*Scale,P.Depth*Scale,P.Color});
-    Loft(Path,Across,Sides);
-    for (int32 I=0; I<Path.Num(); ++I)
-    {
-        const double T=Profile[I].T;
-        for (int32 J=0; J<Sides; ++J)
+    if (bPhone)
+        for (auto& V : Vertices)
         {
-            const int32 K=Start+I*Sides+J;
-            const double D=Dorsal*FMath::Sin(UE_TWO_PI*J/Sides);
-            if (T<.76) continue;
-            if (D<0. && T>=1.92 && T<=2.15)
-                Colors[K]=Blend(Colors[K],Blush,-D*.74);
-            const double Edge=(1.-D)*(bThumb ? 1.9 : 2.4);
-            const double Nail=FMath::Max((2.55-T)/.30,(T-2.55)/.35);
-            if (Nail*Nail+Edge<1.)
+            const double Gap=FMath::Max(FMath::Abs(V.X)-3.72,FMath::Abs(V.Z)-8.12);
+            V.Y=FMath::Lerp(FMath::Min(-.95,V.Y),V.Y,FMath::SmoothStep(0.,1.1,Gap));
+        }
+
+    struct FBasis
+    {
+        FVector Origin,Length,Width,Back;
+        FVector Map(FVector4f P) const { return (Origin+Length*P.X+Width*P.Y+Back*P.Z)*P.W; }
+    };
+    FBasis Bones[21];
+    const auto Set=[&](int32 Index,FVector A,FVector B,FVector Width,double Scale=1.)
+    {
+        const FVector Axis=(B-A).GetSafeNormal();
+        const FVector Normal=FVector::CrossProduct(Axis,Width).GetSafeNormal(UE_SMALL_NUMBER,FVector::UpVector);
+        Bones[Index]={A,B-A,FVector::CrossProduct(Normal,Axis)*Scale,Normal*(-Side*Scale)};
+    };
+    const FVector Center=(Pose[0].A+Pose[1].A+Pose[2].A+Pose[3].A)*.25;
+    const FVector Span=Pose[0].A-Pose[3].A;
+    Set(0,Wrist,Center,Span);
+    Set(20,Wrist,Wrist-Fore,-Across);
+    for (int32 D=0; D<5; ++D)
+    {
+        const auto& F=Pose[D];
+        if (D!=4) Set(16+D,Wrist,F.A,Span);
+        const double Scale=bPhone && D!=4 ? 1.025 : 1.;
+        Set(1+D*3,F.A,F.B,F.Across,Scale);
+        Set(2+D*3,F.B,F.C,F.Across,Scale);
+        Set(3+D*3,F.C,F.D,F.Across,Scale);
+    }
+    static const FGripSkin Skin;
+    TArray<FVector> P,N;
+    P.Reserve(Skin.Points.Num());
+    N.SetNumZeroed(Skin.Points.Num());
+    const double Opposition=bPhone ? FMath::SmoothStep(-1.35,.55,Pose[4].A.Y) : 0.;
+    const FVector Out=FVector::CrossProduct(FVector::RightVector,Pose[4].B-Pose[4].A).GetSafeNormal();
+    for (const auto& Point : Skin.Points)
+    {
+        FVector V=FVector::ZeroVector;
+        double Pad=0.,Palm=0.,Root=0.;
+        for (int32 J=0; J<4 && Point.Offset[J].W>0; ++J)
+        {
+            const int32 Index=Point.Bone[J];
+            V+=Bones[Index].Map(Point.Offset[J]);
+            if (Index==14 || Index==15) Pad+=Point.Offset[J].W;
+            if (Index==13) Root+=Point.Offset[J].W;
+            if (Index==0 || Index>=16) Palm+=Point.Offset[J].W;
+        }
+        if (bPhone)
+        {
+            // Use the continuous skin weights around the web and the pad.
+            // A hard choice of one bone tears the contour at the glass edge.
+            const double Gap=FMath::Max(FMath::Abs(V.X)-3.72,FMath::Abs(V.Z)-8.12);
+            const double Cover=1.-FMath::SmoothStep(-.18,1.,Gap);
+            V.Y+=Cover*(Pad*FMath::Max(.04-V.Y,0.)-Palm*FMath::Max(V.Y+.92,0.));
+            // Roll the web around the right rail as the CMC comes forward.
+            // The heel is behind the case, the two distal links are above it.
+            if (Root+Pad>0.)
             {
-                const FColor Bed(210,141,122,246), Moon(222,164,144,246), Rim(224,179,152,246);
-                Colors[K]=T>2.81 ? Rim : T<2.34 ? Moon : Bed;
-                Vertices[K]+=Normals[K]*.029;
+                const double Web=Opposition*FMath::SmoothStep(0.,.67,Root+Pad);
+                V.Y+=Web*FMath::Max(.12-V.Y,0.);
+                const double Border=4.13;
+                V.X+=FMath::Max(Border-V.X,0.)*4.*Web*(1.-Web)*Opposition;
+                const double Radius=(V-Pose[4].A).Dot(Out);
+                // Let the first metacarpal draw the web with it. Constrain
+                // the outer fold softly where the thumb crosses the case.
+                const double Over=Radius-1.10;
+                const double Arc=.5*(Over+FMath::Sqrt(Over*Over+.11));
+                V-=Out*Arc*Opposition*FMath::SmoothStep(0.,.20,Root+Pad);
+            }
+        }
+        P.Add(V);
+    }
+    if (Opposition>0.)
+    {
+        // Relax the stretched web across adjacent faces, preserving the
+        // crease at the next joint and sharing positions across UV cuts.
+        TArray<FVector4f> Sum;
+        Sum.SetNumUninitialized(P.Num());
+        for (int32 Pass=0; Pass<4; ++Pass)
+        {
+            for (int32 I : Skin.WebPoints) Sum[I]=FVector4f(0.f,0.f,0.f,0.f);
+            for (const auto& Edge : Skin.WebEdges)
+                Sum[Edge.X]+=FVector4f(FVector3f(P[Edge.Y]),1.f);
+            for (int32 I : Skin.WebPoints)
+            {
+                const double Blend=1.-FMath::SmoothStep(2.5,4.7,FVector::Distance(P[I],Pose[4].A));
+                if (Blend>0. && Sum[I].W>0.f)
+                    P[I]=FMath::Lerp(P[I],FVector(FVector3f(Sum[I]))/Sum[I].W,.75*Blend*Opposition);
             }
         }
     }
-    // Include the changing radius in the normal at the nail, joint folds and rounded tip.
-    for (int32 I=1; I<Path.Num()-1; ++I)
-        for (int32 J=0; J<Sides; ++J)
-        {
-            const int32 K=Start+I*Sides+J;
-            const FVector Along=Vertices[K+Sides]-Vertices[K-Sides];
-            const FVector Around=Vertices[K+(J==Sides-1 ? 1-Sides : 1)]-Vertices[K+(J==0 ? Sides-1 : -1)];
-            Normals[K]=FVector::CrossProduct(Around,Along).GetSafeNormal();
-        }
-    for (int32 J=0; J<Sides; ++J) Normals[Normals.Num()-1-J]=C.GetSafeNormal();
+    Faces.Reserve(Faces.Num()+Skin.Triangles.Num());
+    for (int32 I=0; I<Skin.Triangles.Num(); I+=3)
+    {
+        const int32 A=Skin.Triangles[I],B=Skin.Triangles[I+(Side>0 ? 1 : 2)],C=Skin.Triangles[I+(Side>0 ? 2 : 1)];
+        const int32 IA=Skin.Corners[A].Point,IB=Skin.Corners[B].Point,IC=Skin.Corners[C].Point;
+        const FVector Normal=FVector::CrossProduct(P[IC]-P[IA],P[IB]-P[IA]);
+        N[IA]+=Normal; N[IB]+=Normal; N[IC]+=Normal;
+        Faces.Add(Fingers+A); Faces.Add(Fingers+B); Faces.Add(Fingers+C);
+    }
+    for (const auto& C : Skin.Corners)
+    {
+        Vertices.Add(P[C.Point]);
+        Normals.Add(N[C.Point].GetSafeNormal(UE_SMALL_NUMBER,Bones[0].Back));
+        UV.Emplace(C.U,C.V);
+        const uint32 Nail=Skin.Points[C.Point].Nail;
+        Colors.Emplace(255,255,255,Nail ? 245+Nail : 234);
+    }
 }
 
-void FSurface::PhoneGrip()
+// The CMC sits at the root of the thumb. Its opposition and the slide of
+// the whole grasp provide the extra reach. Link lengths are fixed, in cm.
+FThumbPose PhoneThumb(FVector Contact,double Reach)
 {
-    // Local origin on the display. +Y points towards the reader and +Z towards the earpiece.
-    const FVector Wrist(4.52,-.36,-9.75), Across(.83,0,.56);
-    const FRing Palm[]={{Wrist,3.22,2.55},{{3.4,-1.45,-7.49},4.1,2.26},
-        {{1.59,-2.42,-5.15},4.63,1.55},{{.05,-2.6,-3.55},4.12,1.4},{{-.66,-2.52,-3.13},3.77,.36}};
-    Arm({20,26,-32},{16,6,-32},Wrist,Across,Palm);
-    // The index, middle and ring fingers wrap the far rail. The little finger
-    // carries the bottom edge. The thumb rests clear of the active glass.
-    Digit({1,-2.56,-.82},{-2.50,-1.98,.75},{-4.64,-.18,1.26},{-3.45,.87,.75},
-        FVector::UpVector,-1,.96,false);
-    Digit({.38,-2.82,-2.67},{-2.85,-1.99,-1.34},{-4.87,-.14,-1.12},{-3.31,.92,-1.16},
-        FVector::UpVector,-1,1.,false);
-    Digit({-.04,-2.81,-4.61},{-2.65,-1.93,-3.49},{-4.60,-.13,-3.28},{-3.45,.84,-3.60},
-        FVector::UpVector,-1,.92,false);
-    Digit({.09,-2.71,-6.44},{-.84,-1.55,-8.72},{-2.37,-.35,-8.61},{-3.55,.12,-8.51},
-        FVector::UpVector,1,.84,false);
-    Digit({4.1,-1.6,-6.72},{5.26,-.15,-4.22},{5.08,.56,-1.64},{4.16,.72,.36},
-        FVector(1.,-.51,0.),1,1.19,true);
+    constexpr double Metacarpal=4.12,Proximal=3.18,ToPad=2.14;
+    const double Across=FMath::SmoothStep(2.,7.4,4.35-Contact.X);
+    const double Arch=FMath::Sin(UE_PI*Reach);
+    FThumbPose Pose;
+    Pose.Pad=FMath::Lerp(FVector(4.19,.96,.20),Contact,Reach)+FVector(.34,1.32,.19)*Arch;
+    // Keep margin for a bent IP joint even on the opposite top corner.
+    const double Turn=Across*Reach;
+    Pose.Base=FVector(4.43-.13*Turn,-1.38+2.10*Turn,-7.24-.72*(1.-Reach));
+    const double Radius=Metacarpal+Proximal+ToPad-.26;
+    const double MaxHeight=FMath::Sqrt(FMath::Max(.01,Radius*Radius-FVector::DistSquaredXY(Pose.Pad,Pose.Base)));
+    const double Shift=FMath::Max(Pose.Pad.Z-Pose.Base.Z-MaxHeight,
+        Reach*FMath::Clamp(Contact.Z+.2+Across*1.1,-.72,7.6));
+    Pose.Slide=FMath::Min(6.48,Shift*.83);
+    Pose.Base.Z+=Shift;
+
+    const FVector Chord=Pose.Pad-Pose.Base;
+    const double D=Chord.Size();
+    const FVector Aim=Chord/D;
+    // Project the preferred knuckle position onto the reachable cone of the
+    // two shorter links. The thumb swings out from the rail before flexing.
+    const FVector Preferred=FVector(.24+.09*Reach-.88*Turn,.44+.29*Reach,.97-.06*Reach-.48*Turn).GetSafeNormal();
+    const auto Pole=[](FVector Direction,FVector Hint)
+    {
+        return (Hint-Direction*Hint.Dot(Direction)).GetSafeNormal(UE_SMALL_NUMBER,FVector::UpVector);
+    };
+    const double MinSpan=FMath::Lerp(5.15,3.8,Reach), MaxSpan=Proximal+ToPad-.09;
+    const double Span=FMath::Clamp((Chord-Preferred*Metacarpal).Size(),MinSpan,MaxSpan);
+    const double Along=(D*D+Metacarpal*Metacarpal-Span*Span)/(2.*D);
+    Pose.Knuckle=Pose.Base+Along*Aim+Pole(Aim,Preferred)*FMath::Sqrt(FMath::Max(0.,Metacarpal*Metacarpal-Along*Along));
+    const FVector Axis=(Pose.Pad-Pose.Knuckle).GetSafeNormal();
+    const double Run=(Span*Span+Proximal*Proximal-ToPad*ToPad)/(2.*Span);
+    const FVector Hinge=Pole(Axis,FVector(.48,.83,.44));
+    Pose.Joint=Pose.Knuckle+Run*Axis+Hinge*FMath::Sqrt(FMath::Max(0.,Proximal*Proximal-Run*Run));
+    Pose.Tip=Pose.Pad+(Pose.Pad-Pose.Joint)*(.55/ToPad);
+    return Pose;
+}
+
+void FSurface::PhoneGrip(FVector Contact,double Reach,double Flex)
+{
+    Vertices.Reset(); Normals.Reset(); Colors.Reset(); UV.Reset(); Faces.Reset();
+    Vertices.Reserve(29000); Normals.Reserve(29000); UV.Reserve(29000);
+    Colors.Reserve(29000); Faces.Reserve(166000);
+    const auto Pose=PhoneThumb(Contact,Reach);
+    const double Slide=Pose.Slide,Roll=FMath::SmoothStep(0.,6.,Slide);
+    const FVector Wrist(4.52-.57*Roll,-2.36-1.52*Roll,-9.75+.86*Slide);
+    const FVector Across(.83,0,.56);
+    FDigit Grip[5];
+
+    // Stagger the fingers as they roll onto the far rail. The little finger
+    // moves from the bottom support to the side when the palm rides up.
+    const auto Curl=[&](int32 I,FVector Root,FVector P,FVector Q,FVector End)
+    {
+        const double Lag=FMath::Sin(UE_PI*Reach)*(.20-.13*I);
+        const FVector Delta(0.,0.,Slide+Lag);
+        Root.Z+=Slide;
+        P+=Delta; Q+=Delta; End+=Delta;
+        // Release the top fingertip first, then squeeze the case from below.
+        const double Unload=FMath::Sin(UE_PI*Reach)*(.14-.032*I);
+        Q.X-=Unload;
+        Q.Y+=Flex*.065;
+        End.Y+=Unload-.055*Flex;
+        End.Z+=Flex*(.068-.052*I);
+        End.X+=.12*Reach;
+        End.Z-=.11*Reach*(I-1);
+        Grip[I]={Root,P,Q,End,FVector(.044*(I-1),.25-.19*I,1.)};
+    };
+    Curl(0,{1,-2.56,-.82},{-2.47,-1.89,.43},{-5.01,.12,1.25},{-3.38,.88,.57});
+    Curl(1,{.38,-2.82,-2.67},{-2.91,-2.,-1.53},{-5.22,.19,-1.05},{-3.22,.93,-1.08});
+    Curl(2,{-.04,-2.81,-4.61},{-2.73,-1.91,-3.55},{-4.93,.11,-3.31},{-3.35,.86,-3.84});
+    const double Swap=FMath::SmoothStep(.25,3.75,Slide);
+    const FVector Lift(0,0,Slide);
+    Grip[3]={FVector(.09,-2.71,-6.44)+Lift,
+        FMath::Lerp(FVector(-.95,-1.64,-8.12),FVector(-2.01,-2.1,-6.18)+Lift,Swap),
+        FMath::Lerp(FVector(-1.48,-.10,-8.88),FVector(-4.42,-.33,-5.75)+Lift,Swap)+FVector(-1.35,0.,-.56)*FMath::Sin(Swap*UE_PI),
+        FMath::Lerp(FVector(-3.08,.56,-8.36),FVector(-3.59,.66,-5.85)+Lift,Swap)+FVector(-1.01,0.,-.4)*FMath::Sin(Swap*UE_PI),
+        FVector(.1,-.38-FMath::Sin(UE_PI*Swap),2.*Swap-1.)};
+
+    const FVector Direction=(Pose.Tip-Pose.Joint).GetSafeNormal();
+    const FVector NailFacing=FVector(-.42,.91,.12);
+    const FVector ThumbWidth=FVector::CrossProduct(NailFacing,Direction).GetSafeNormal();
+    Grip[4]={Pose.Base,Pose.Knuckle,Pose.Joint,Pose.Tip,-ThumbWidth};
+    Arm({20,26,-32},{13,5,-32},Wrist,Across,Grip,1,true);
 }
 }

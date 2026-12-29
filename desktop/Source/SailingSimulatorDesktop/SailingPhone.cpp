@@ -26,7 +26,7 @@ constexpr FOrder Orders[]={
     {TEXT("Lev"),TEXT("Send 2 pieces of sea glass"),TEXT("Look for glass on sandy beaches."),EItem::SeaGlass,2,700},
     {TEXT("Ina"),TEXT("Send a piece of nacre"),TEXT("Look for finds among coral and rocks."),EItem::Nacre,1,900}
 };
-enum { PhonePrice=3500, SonarPrice=6000, LaunchPrice=9500 };
+enum { PhonePrice=3500, SonarPrice=6000, LaunchPrice=Sailing::Phone::LaunchPrice };
 
 struct FPhoneNote
 {
@@ -234,4 +234,57 @@ FString ASailingMegaIsland::PhoneAction(int32 Page,int32 Index,USailingWallet& W
     return commit(Index==0 ? *Loc::String(TEXT("Survey Phone ready. Send field reports in Orders.")) :
                   Index==1 ? *Loc::String(TEXT("Sonar fitted. Open Q and dive at a yellow sonar contact.")) :
                   TEXT("Launch ready. Pick it up at the Shipwright Cay pier."));
+}
+
+FString ASailingMegaIsland::PhoneTransaction(const Sailing::Phone::FState& Order,ASailingYachtPawn& Yacht,USailingWallet& Wallet)
+{
+    using namespace Sailing::Phone;
+    LoadEconomy(Wallet);
+    auto& P=Economy->State;
+    const auto Deal=Order.Pending;
+    const auto Offer=PhoneOffer(Deal);
+    if (Offer.bSold) return TEXT("Already owned.");
+    // The tower has its own influence checks, project construction and save rollback.
+    if (Deal>=EDeal::Stake && Deal<=EDeal::Penthouse)
+        return ServiceAction(EMeridianService::Tower,3+int32(Deal)-int32(EDeal::Stake),Yacht,Wallet);
+    if (Deal==EDeal::Launch && !Offer.bUpgrade) return PhoneAction(2,2,Wallet);
+    const auto Before=P;
+    const int32 Amount=Deal<=EDeal::Send ? Order.Amount : Offer.Price;
+    if (Amount<=0) return TEXT("Enter an amount");
+    const bool bWithdraw=Deal==EDeal::Withdraw;
+    if (bWithdraw)
+    {
+        if (P.Savings<Amount) return TEXT("Not enough credits.");
+        if (!Wallet.Credit(Amount)) return TEXT("Wallet limit reached.");
+        P.Savings-=Amount;
+    }
+    else
+    {
+        if (Deal==EDeal::Send && (Order.Recipient<0 || Order.Recipient>=ContactCount)) return {};
+        if ((Deal==EDeal::Deposit && P.Savings>MAX_int64-Amount) ||
+            (Deal==EDeal::Send && P.ContactTransfers.IsValidIndex(Order.Recipient) &&
+             P.ContactTransfers[Order.Recipient]>MAX_int64-Amount)) return TEXT("Wallet limit reached.");
+        if (!Wallet.Spend(Amount)) return TEXT("Not enough credits.");
+        if (Deal==EDeal::Deposit) P.Savings+=Amount;
+        else if (Deal==EDeal::Send)
+        {
+            P.ContactTransfers.SetNumZeroed(ContactCount);
+            P.ContactTransfers[Order.Recipient]+=Amount;
+        }
+        else if (Deal==EDeal::Tank) P.bExtendedTank=true;
+        else if (Offer.bUpgrade) P.EngineKits|=1<<(int32(Deal)-int32(EDeal::Car));
+        else if (Deal==EDeal::Car) P.bCar=true;
+        else if (Deal==EDeal::Buggy) P.bBuggy=true;
+        else if (Deal==EDeal::Offroad) P.bOffroad=true;
+    }
+    if (!SaveEconomy(Wallet))
+    {
+        P=Before;
+        if (bWithdraw) Wallet.Spend(Amount);
+        else Wallet.Credit(Amount);
+        return TEXT("Could not save. Nothing was spent or taken.");
+    }
+    if (Deal<=EDeal::Send) return TEXT("Transfer complete");
+    if (Deal==EDeal::Tank) return TEXT("Tank fitted · 50% more air");
+    return Offer.bUpgrade ? TEXT("Engine tuned · +15%") : TEXT("Registered · Collect at the garage");
 }

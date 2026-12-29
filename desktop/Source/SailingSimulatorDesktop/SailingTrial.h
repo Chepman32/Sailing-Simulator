@@ -181,6 +181,7 @@ private:
     float HandsetLift = 0.f;
     EYachtView View = EYachtView::Chase;
     float ViewPitch = 0;
+    float ReadingYaw = 0, ReadingPitch = -3;
     float ViewYaw = 0;
     float ChaseSpeed = 0;
     float ChaseTurn = 0;
@@ -247,6 +248,8 @@ public:
     void DrawHUD() override;
     void Tick(float DeltaSeconds) override;
     double ThrottleAt(double ScreenY) const;
+    FName NavigatePhone(FName From, FVector2D Direction) const;
+    bool PhoneTarget(FName Name, FVector2D& UV) const;
     float InputScale() const { return UIScale; }
 
 private:
@@ -255,7 +258,8 @@ private:
     UPROPERTY() TObjectPtr<UTexture2D> PhoneAtlas;
     UPROPERTY() TObjectPtr<UTexture2D> PhoneWallpaper;
     UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> PhoneDisplay;
-    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> PhoneGlass;
+    UPROPERTY() TObjectPtr<UMaterialInterface> PhoneFinish;
+    UPROPERTY() TObjectPtr<UMaterialInterface> PhoneLayer;
     TSharedPtr<struct FPhoneProjection> PhoneProjection;
     bool DrawDeckPanel(const ASailingPlayerController& Player, const ASailingYachtPawn& Yacht, FVector2D Size);
     UPROPERTY() TObjectPtr<ASailingWeather> Weather;

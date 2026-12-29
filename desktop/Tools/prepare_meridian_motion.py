@@ -197,7 +197,107 @@ class Rig:
         for sa,sb in [('Hips','LowerBack'),('Spine1','Neck1')]:
             self.child[self.by_source[sa]]=self.by_source[sb]
 
-    def retarget(self,capture,start,end,walk,contacts,travel_limit=29.,plant_soles=False):
+    def fit_locomotion(self, world, walk, role):
+        """Constrain marker noise and retarget in each resident's anatomical frame.
+
+        The mocap rest pose has horizontal shoulders and forward wrists. The
+        residents include T poses, A poses and fitted scans. Transport the
+        actual limb axes, without copying the capture rig's axial twist.
+        Units are centimetres and radians, with component +Y facing forward.
+        """
+        def delta(name):
+            return world[name] @ self.restrot[name].T
+
+        def segment(name, child):
+            return apply(delta(name), self.rest[child]-self.rest[name])
+
+        def bounded(name, limits, neutral=(0,0,0)):
+            # Relative intrinsic XYZ rotations with a soft limit at each end.
+            d = delta(name)
+            angles = np.stack((np.arctan2(d[:,2,1],d[:,2,2]),
+                               np.arcsin(np.clip(-d[:,2,0],-1.,1.)),
+                               np.arctan2(d[:,1,0],d[:,0,0])), axis=0)
+            limit = np.radians(limits)[:,None]
+            x,y,z = limit*np.tanh(angles/limit) + np.radians(neutral)[:,None]
+            return axial(2,z) @ axial(1,y) @ axial(0,x)
+
+        def aim(name, child, pitch, out):
+            # Aim the bind segment down first, then recover the captured
+            # forward swing. Flexion takes place in the plane of travel.
+            down = align(self.rest[child]-self.rest[name],np.array([0.,0.,-1.]))
+            return axial(1,-out) @ axial(0,pitch) @ down
+
+        feet = {}
+        for suffix in ('_L','_R'):
+            feet[suffix] = segment('thigh'+suffix,'calf'+suffix)+segment('calf'+suffix,'foot'+suffix)
+        stride = np.clip((feet['_L'][:,1]-feet['_R'][:,1])/61.,-1.,1.) if walk else 0.
+        for n,limits in [('hips',(6,5,11)),('spine',(6,4,10)),('spine1',(6,4,10)),
+                         ('chest',(6,4,11)),('neck',(6,4,12)),('head',(9,5,19))]:
+            # Remove the fixed marker offset from the upper body while
+            # retaining cadence, weight transfer and small changes of gaze.
+            rot = bounded(n,limits)
+            if n in ('chest','spine1'):
+                rot = axial(2,-.038*stride) @ rot
+            world[n] = rot @ self.restrot[n]
+
+        for suffix,sign in [('_L',1),('_R',-1)]:
+            thigh,shin,foot,toe = [name+suffix for name in ('thigh','calf','foot','toe')]
+            shoulder,arm,fore,hand = [name+suffix for name in ('shoulder','upperarm','forearm','hand')]
+            if walk:
+                up,lo = segment(thigh,shin),segment(shin,foot)
+                flex = np.arctan2(up[:,1],-up[:,2])
+                bend = np.arctan2(lo[:,1],-lo[:,2])
+                # Keep the swing ankle in its lane. Use the same lateral
+                # angle for the femur and tibia so the knee follows the toe.
+                separation = self.rest[thigh][0]*sign
+                stance = 8.7 + 2.5*np.tanh((feet[suffix][:,0]*sign+3.)/8.)
+                out = sign*(stance-separation)/np.maximum(50.,-up[:,2]-lo[:,2])
+                world[thigh] = aim(thigh,shin,flex,out) @ self.restrot[thigh]
+                world[shin] = aim(shin,foot,np.minimum(bend,flex-.035),out) @ self.restrot[shin]
+                for n in (foot,toe):
+                    world[n] = bounded(n,(65,7,10),(0,0,-sign*3.)) @ self.restrot[n]
+            else:
+                # The capture actor may lean on a rail or stand cross-legged.
+                # Keep small weight shifts but settle onto two planted feet.
+                up,lo = segment(thigh,shin),segment(shin,foot)
+                out = sign*(10.-sign*self.rest[thigh][0])/np.maximum(50.,-up[:,2]-lo[:,2])
+                shift = .075*np.tanh((up[:,1]+lo[:,1])/14.)
+                bend = .055 + .035*np.tanh((up[:,1]-lo[:,1])/16.)
+                world[thigh] = aim(thigh,shin,shift+bend,out) @ self.restrot[thigh]
+                world[shin] = aim(shin,foot,shift-bend,out) @ self.restrot[shin]
+                for n in (foot,toe):
+                    world[n] = bounded(n,(4,4,8),(0,0,-sign*4.)) @ self.restrot[n]
+
+            # Preserve the different captured swings. The hand on the same
+            # side trails the forward foot, and the elbow never hyperextends.
+            upper,lower = segment(arm,fore),segment(fore,hand)
+            pitch = np.arctan2(upper[:,1],-upper[:,2])
+            elbow = np.arctan2(lower[:,1],-lower[:,2])-pitch
+            if walk:
+                # A fitted coat can place the shoulder behind the hip.
+                # Centre swing around its wearer rather than the marker origin.
+                centre = -.10 + np.clip((self.rest['hips'][1]-self.rest[arm][1])*.012,-.08,.12)
+                swing = centre+.137*np.tanh((pitch-pitch.mean())/.30)-.238*sign*stride
+                flexion = .375+.105*np.tanh((elbow-.32)/.26)+.04*np.sin(swing)
+            else:
+                swing = -.10+.09*np.tanh((pitch+.10)/.25)
+                flexion = .23+.065*np.tanh((elbow-.23)/.25)
+            # Width of the coat and trousers varies between scans. Keep
+            # the palms clear of the hip instead of drawing them through it.
+            clearance = np.clip(23.-sign*self.rest[arm][0],3.7,9.5)
+            spread = sign*(clearance/np.linalg.norm(self.rest[fore]-self.rest[arm])+
+                           .028*np.tanh(upper[:,0]*sign/6.))
+            clavicle = delta('chest')
+            world[shoulder] = clavicle @ self.restrot[shoulder]
+            world[arm] = aim(arm,fore,swing,spread) @ self.restrot[arm]
+            reach = aim(fore,hand,swing+flexion,sign*.025)
+            world[fore] = reach @ self.restrot[fore]
+            # The cap scan was photographed with the wrists turned back.
+            # Its fingertip axis is offset from the line of the forearm.
+            rest_angle = .59 if role=='StreetScan' else -.16
+            world[hand] = axial(0,rest_angle) @ reach @ self.restrot[hand]
+
+    def retarget(self,capture,start,end,walk,contacts,travel_limit=29.,plant_soles=False,fit_body=None):
         ref,sp,sr,side,front,dt=capture
         sl=slice(start,end+1)
         frames=end+1-start
@@ -225,6 +325,10 @@ class Rig:
                 a=b=np.array([0.,0.,1.])
             correction=align(a,b) if min(np.linalg.norm(a),np.linalg.norm(b))>.01 else IDENTITY
             world[n]=yaw@sr[src][sl]@correction@resting
+        if fit_body:
+            self.fit_locomotion(world,walk,fit_body)
+        for n,(p,*_) in self.bones.items():
+            if n not in self.mapping:continue
             local=np.swapaxes(world.get(p,IDENTITY),-2,-1)@world[n]
             loc[n]=quaternion(local)
         hips=self.by_source['Hips']
@@ -244,8 +348,19 @@ class Rig:
             for bone,qs in loc.items():
                 target=qs[0] if qs[-1]@qs[0]>0 else -qs[0]
                 loc[bone]=unit(qs+ramp*(target-qs[-1]))
+        if fit_body:
+            # Smooth two frames either side of every key, including the loop
+            # seam. Keep the final key identical to the first, with continuous
+            # quaternion signs, without altering contact times or cycle length.
+            for bone,qs in loc.items():
+                samples=qs[:-1].copy()
+                if not walk:
+                    ramp=np.clip((xf[:-1]-.78)/.22,0.,1.)
+                    samples+=ramp*ramp*(3.-2.*ramp)*(qs[0]-samples)
+                filtered=unit(sum(np.roll(samples,i,axis=0)*w for i,w in enumerate((1,4,6,4,1),-2)))
+                loc[bone]=np.vstack([filtered,filtered[0]])
         for n,(p,t,q,s) in self.bones.items():
-            if plant_soles and walk and n in loc:
+            if plant_soles and (walk or fit_body) and n in loc:
                 world[n]=world.get(p,IDENTITY)@qmatrix(loc[n])
             positions[n]=positions.get(p,0.)+self.scale.get(p,1.)*apply(world.get(p,IDENTITY),np.asarray(t))
         heels=[]
@@ -273,7 +388,7 @@ class Rig:
         raw_height=np.min(source_heels,axis=0)
         lift=np.clip((raw_height-np.percentile(raw_height,8)) *factor,0.,22.)
         offset[:,2]=np.clip(-ground+(0. if plant_soles else lift),-48.,36.)
-        if walk:
+        if walk or fit_body:
             offset-=xf*(offset[-1]-offset[0])
         parent=self.bones[hips][0]
         trans=np.asarray(self.bones[hips][1])+apply(self.restrot.get(parent,IDENTITY).T,offset)/self.scale.get(parent,1.)

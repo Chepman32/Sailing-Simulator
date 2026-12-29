@@ -75,6 +75,12 @@ AStaticMeshActor* USailingMarineTraffic::FirstShip() const
     return Ships.Num() ? Ships[0].Get() : nullptr;
 }
 
+TOptional<FVector> USailingMarineTraffic::EnginePosition(int32 Index) const
+{
+    if (!Ships.IsValidIndex(Index) || !IsValid(Ships[Index])) return {};
+    return Ships[Index]->GetActorTransform().TransformPosition(FVector(-32.*Lanes[Index].Length,0.,365.));
+}
+
 void USailingMarineTraffic::Advance(const ASailingYachtPawn& Yacht,float Time)
 {
     if (!TrackMap) return;

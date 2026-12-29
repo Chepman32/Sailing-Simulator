@@ -2653,21 +2653,51 @@ def aircraft_paint(name):
     return save(asset)
 
 
+def hand_texture(asset):
+    skin = unreal.load_asset("/Game/Coastal/Textures/T_SkipperDermis")
+    return expression(asset, unreal.MaterialExpressionTextureSample, texture=skin,
+                      sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+
+
+HAND_ALBEDO = """
+    float skin=smoothstep(.71,.86,Layer);
+    float2 p=UV*float2(450.,240.);
+    float weave=.5+.3*sin(p.x+p.y)*cos(p.y)+.16*cos(1.91*p.y-2.41*p.x);
+    float filter=1.-smoothstep(.8,3.4,length(fwidth(p)));
+    float3 fabric=Tint*(1.+(weave-.5)*.15*filter);
+    float3 skinTone=Albedo*Tint;
+    return lerp(fabric,skinTone,skin);
+"""
+
+
+def hand_colour(asset, paint, uv, detail):
+    albedo=expression(asset,unreal.MaterialExpressionTextureSample,
+                      texture=unreal.load_asset("/Game/Coastal/Textures/T_SkipperSkin"),
+                      sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    return shader(asset,HAND_ALBEDO,{"Tint":paint,"Layer":(paint,"A"),"UV":uv,
+                  "Albedo":albedo},OUTPUT.CMOT_FLOAT3)
+
+
 def climbing_hands(name):
     asset=material(name)
     paint=expression(asset,unreal.MaterialExpressionVertexColor)
     uv=expression(asset,unreal.MaterialExpressionTextureCoordinate)
-    color=shader(asset,"""
-        float2 p=UV*float2(118.,34.);
-        float weave=.50+.23*sin(p.x+p.y)*cos(p.y)+.16*cos(1.91*p.y-2.41*p.x);
-        float detail=1.-smoothstep(.8,3.4,length(fwidth(p)));
-        float skin=smoothstep(.52,.88,Layer);
-        float3 tint=pow(max(Pigment,.001),2.15);
-        return tint*lerp(1.+(weave-.52)*.31*detail,.89+.13*weave,skin);
-        """,{"Pigment":paint,"Layer":(paint,"A"),"UV":uv},OUTPUT.CMOT_FLOAT3)
-    assign(color,PROP.MP_BASE_COLOR)
-    assign(shader(asset,"return lerp(.79,.56,Layer);",{"Layer":(paint,"A")},OUTPUT.CMOT_FLOAT1),PROP.MP_ROUGHNESS)
-    assign(number(asset,.27),PROP.MP_SPECULAR)
+    detail=hand_texture(asset)
+    # The world pass needs linear reflectance. The phone capture handles
+    # its display-space palette in its own lighting calculation.
+    colour=hand_colour(asset, paint, uv, detail)
+    assign(shader(asset,"return pow(saturate(Pigment),2.15);",
+                  {"Pigment":colour},OUTPUT.CMOT_FLOAT3),PROP.MP_BASE_COLOR)
+    assign(shader(asset,"""
+        float skin=smoothstep(.71,.86,Layer);
+        float nail=smoothstep(.941,.96,Layer);
+        return lerp(.76,lerp(clamp(.22+D.b*.75,.45,.82),.39,nail),skin);
+        """,{"Layer":(paint,"A"),"D":detail},OUTPUT.CMOT_FLOAT1),PROP.MP_ROUGHNESS)
+    assign(shader(asset,"""
+        float strength=smoothstep(.71,.86,Layer)*(1.-.91*smoothstep(.941,.96,Layer));
+        return normalize(float3((D.rg-.5)*1.95*strength,1.));
+        """,{"Layer":(paint,"A"),"D":detail},OUTPUT.CMOT_FLOAT3),PROP.MP_NORMAL)
+    assign(number(asset,.31),PROP.MP_SPECULAR)
     return save(asset)
 
 

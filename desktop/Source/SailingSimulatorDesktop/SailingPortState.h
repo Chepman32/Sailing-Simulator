@@ -37,6 +37,10 @@ struct FSailingPortProgress
     // Keep the serialized name for existing profiles. Driftwood shares the site ledger.
     UPROPERTY() TArray<FIntVector> CollectedArtifactSites;
     UPROPERTY() bool bSurveyPhone=false;
+    UPROPERTY() int64 Savings=0;
+    UPROPERTY() TArray<int64> ContactTransfers;
+    UPROPERTY() bool bExtendedTank=false;
+    UPROPERTY() uint8 EngineKits=0; // sport, buggy, 4x4, harbour launch
     UPROPERTY() int32 ManualRoutes=0;
     UPROPERTY() int32 LicensedRoutes=0;
     UPROPERTY() int32 Runs=0;

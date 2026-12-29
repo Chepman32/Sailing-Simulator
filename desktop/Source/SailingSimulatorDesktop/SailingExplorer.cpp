@@ -1,6 +1,7 @@
 #include "SailingExplorer.h"
 #include "SailingBodyCollision.h"
 #include "SailingMegaIsland.h"
+#include "SailingPortState.h"
 #include "SailingMeridianAudio.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
@@ -93,12 +94,18 @@ FVector SweepBody(UWorld& World,FVector Position,FVector& Velocity,double Dt,
     }
     return Position;
 }
+} // namespace
 
-USailingExplorer::EFootSurface GroundFootSurface(const FHitResult& Hit, double WaterDepthCm)
+USailingExplorer::EFootSurface USailingExplorer::GroundFootSurface(const FHitResult& Hit, double WaterDepthCm)
 {
     using ESurface = USailingExplorer::EFootSurface;
     if (WaterDepthCm > WadeStepDepthCm) return ESurface::Water;
-    if (const UPhysicalMaterial* PM=Hit.PhysMaterial.Get())
+    const auto* Component=Hit.GetComponent();
+    const UPhysicalMaterial* PM=Hit.PhysMaterial.Get();
+    // A newly streamed shape can report a default hit before its material is in the physics scene.
+    if (Component && (!PM || PM->SurfaceType==SurfaceType_Default))
+        if (const auto* Body=Component->GetBodyInstance()) PM=Body->GetPhysMaterialOverride();
+    if (PM)
     {
         switch (PM->SurfaceType)
         {
@@ -119,7 +126,6 @@ USailingExplorer::EFootSurface GroundFootSurface(const FHitResult& Hit, double W
     }
     const auto* Actor = Hit.GetActor();
     if (Actor && Actor->ActorHasTag(TEXT("SailingPirate"))) return ESurface::Wood;
-    const auto* Component = Hit.GetComponent();
     int32 Section = INDEX_NONE;
     const UMaterialInterface* Material = Component && Hit.FaceIndex != INDEX_NONE
         ? Component->GetMaterialFromCollisionFaceIndex(Hit.FaceIndex, Section) : nullptr;
@@ -136,14 +142,13 @@ USailingExplorer::EFootSurface GroundFootSurface(const FHitResult& Hit, double W
     if (Name==Asphalt || Name==Paving || Name==Concrete || Name==TEXT("M_Roadway") ||
         Name==TEXT("M_Sidewalk") || Name==TEXT("M_StreetKerb")) return ESurface::Asphalt;
     if (Name==TEXT("M_Steel") || Name==TEXT("M_Rail")) return ESurface::Metal;
-    if (Name == Boulder || Name == TidalRock || Name == Volcano || Name == Quay || Name == Masonry ||
-        Name == Asphalt || Name == Paving || Name == Concrete || Name == Marble)
+    if (Name==TEXT("M_DuneGrass") || Name==TEXT("M_LawnBlades")) return ESurface::Grass;
+    if (Name == Boulder || Name == TidalRock || Name == Volcano || Name == Quay || Name == Masonry)
         return ESurface::Rock;
     if ((Name == Ground || Name == CityGround) && Hit.ImpactPoint.Z > 310.)
         return Hit.ImpactNormal.Z < .74 ? ESurface::Rock : ESurface::Grass;
     return WaterDepthCm > -35. ? ESurface::WetSand : ESurface::Sand;
 }
-} // namespace
 
 USailingExplorer::USailingExplorer()
 {
@@ -264,8 +269,11 @@ void USailingExplorer::Look(float YawDelta, float PitchDelta)
     if (State==ESkipperMode::Leap && (YawDelta!=0.f || PitchDelta!=0.f)) bLeapFreeLook=true;
     if (Ride.IsValid() || State==ESkipperMode::SurveyCraft || State==ESkipperMode::RoadCar)
     {
+        const float OldYaw=Yaw, OldPitch=Pitch;
         Yaw = FMath::Clamp(Yaw + YawDelta * LookDegreesPerCount, -122.f, 122.f);
         Pitch = FMath::Clamp(Pitch + PitchDelta * LookDegreesPerCount, -66.f, 44.f);
+        // A panel can freeze Advance while the camera still accepts free look.
+        if (bFrozen) SetWorldRotation(GetComponentRotation()+FRotator(Pitch-OldPitch,Yaw-OldYaw,0.));
         // Advance updates the camera after the interpolated hull pose.
         return;
     }
@@ -485,6 +493,7 @@ void USailingExplorer::StepSwim(const ASailingYachtPawn& Yacht, float Dt)
         if (StrokePhase>=1.f)
         {
             StrokePhase-=1.f;
+            bFastStroke=bSprint && Progress/Dt>280.;
             ++SwimStrokes;
         }
     }
@@ -811,7 +820,7 @@ void USailingExplorer::Advance(ASailingYachtPawn& Yacht, float Dt)
         }
     }
     Depth = bSwimming ? FMath::Max(0., WaterM-Eye.Z*.01) : 0.;
-    Air = FMath::Clamp(Air + Dt * (Depth > .5f ? -AirConsumptionAtDepth(Depth) : .085f), 0.f, 1.f);
+    Air = FMath::Clamp(Air + Dt * (Depth > .5f ? -AirConsumptionAtDepth(Depth)/TankScale() : .085f), 0.f, 1.f);
     if (bSwimming && Depth>.5f && Air<=0.f) Injure(.25f*Dt);
     if (bSwimming && Depth > .9f && Air > 0.)
     {
@@ -905,11 +914,18 @@ bool USailingExplorer::TorchOn() const
 }
 
 void USailingExplorer::EatRation() { RationTime = Sailing::Cargo::RationSeconds; }
-void USailingExplorer::UseReserveAir() { Air = FMath::Min(1.f, Air + Sailing::Cargo::FlaskAir); }
+float USailingExplorer::TankScale() const
+{
+    const auto* Yacht=Cast<ASailingYachtPawn>(GetOwner());
+    return Yacht && Yacht->Meridian() && Yacht->Meridian()->PhoneAccount().bExtendedTank ? 1.5f : 1.f;
+}
+
+float USailingExplorer::ReserveFraction() const { return Sailing::Cargo::FlaskAir/TankScale(); }
+void USailingExplorer::UseReserveAir() { Air=FMath::Min(1.f,Air+ReserveFraction()); }
 
 float USailingExplorer::AirSecondsAtDepth() const
 {
-    return Air / AirConsumptionAtDepth(Depth);
+    return Air * TankScale() / AirConsumptionAtDepth(Depth);
 }
 
 bool USailingExplorer::AtLadder(const ASailingYachtPawn& Yacht) const

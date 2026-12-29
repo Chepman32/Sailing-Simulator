@@ -3,6 +3,8 @@
 #include "SailingMegaIsland.h"
 #include "SailingMeridianAudio.h"
 #include "SailingTrial.h"
+#include "SailingPlayerController.h"
+#include "SailingVoyageSound.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
@@ -55,22 +57,36 @@ void DrawArm(FSurface& Surface,const FVector& Eye,const FVector& GripCenter,int3
     const double Span=FMath::Clamp(Distance,Upper-Lower+.01,Upper+Lower-.01);
     const double Along=(Upper*Upper-Lower*Lower+Span*Span)/(2.*Span);
     const FVector Elbow=Shoulder+Axis*Along+Pole*FMath::Sqrt(FMath::Max(0.,Upper*Upper-Along*Along));
-    const FVector Fore=(Wrist-Elbow).GetSafeNormal();
-    const FVector Across=bLedge ? GripFrame.GetAxisY() : GripFrame.GetAxisZ();
-    const FRing Palm[]={{Wrist,3.18,2.45},{Hand(-5.,3.,-2.),3.65,2.81},
-        {Hand(-2.6,4.,1.8),4.13,1.62},{Hand(-1.4,4.1,4.),2.62,1.0}};
-    Surface.Arm(Shoulder,Elbow,Wrist,Across,Palm);
+    const FVector Across=Hand(0.,0.,1.)-GripCenter;
+    FSurface::FDigit Pose[5];
     for (int32 Finger=0; Finger<4; ++Finger)
     {
         const double Z=4.2-Finger*1.91;
-        constexpr double Lengths[]={.93,1.00,.95,.77};
+        constexpr double Lengths[]={.94,1.00,.955,.805};
         const double L=Lengths[Finger];
-        Surface.Digit(Hand(-1.65,3.7,Z),Hand(1.36*L,FMath::Lerp(4.45,4.0,Closure),Z+.12),
-            Hand(3.31*L,FMath::Lerp(5.18,1.05,Closure),Z+.06),Hand(5.25*L,FMath::Lerp(5.69,-1.64,Closure),Z-.21),
-            Across,Side,.84+.16*L,false);
+        const double Delay=.048*(3-Finger);
+        const double Curl=FMath::SmoothStep(Delay,.98,Closure);
+        const double Load=FMath::SmoothStep(.3+Delay,1.,Closure);
+        const double Spread=(1.5-Finger)*(.068-.05*Curl);
+        const auto Segment=[&](double Length,double Degrees)
+        {
+            const double R=FMath::DegreesToRadians(Degrees);
+            return FVector(FMath::Cos(R),FMath::Sin(R),Spread).GetSafeNormal()*(Length*L);
+        };
+        const FVector A(-1.65,3.7,Z);
+        const FVector B=A+Segment(3.43,bLedge ? -9.*Curl : 14.-8.*Curl);
+        const FVector C=B+Segment(2.49,bLedge ? -13.*Curl : 6.-61.*Curl);
+        const FVector D=C+Segment(2.24,bLedge ? -19.*Load : -9.-84.*Load);
+        const auto At=[&](FVector Point){return Hand(Point.X,Point.Y,Point.Z);};
+        Pose[Finger]={At(A),At(B),At(C),At(D),Across};
     }
-    Surface.Digit(Hand(-4.8,1.4,-1.),Hand(-3.,-2.9,1.4),Hand(.5,-4.2,2.2),Hand(2.2,-3.9,1.8),
-        Across,-Side,1.2,true);
+    const double Opposition=FMath::SmoothStep(.16,.96,Closure);
+    const FVector Root=Hand(-4.98,1.3,-1.12);
+    const FVector Base=Root+(Hand(-3.,-2.9,1.4)-Root).GetSafeNormal()*4.12;
+    const FVector Knuckle=Base+(Hand(.5,-4.2-1.6*(1.-Opposition),2.2)-Base).GetSafeNormal()*3.18;
+    const FVector Tip=Knuckle+(Hand(2.35,-3.45-2.2*(1.-Opposition),1.85)-Knuckle).GetSafeNormal()*2.69;
+    Pose[4]={Root,Base,Knuckle,Tip,-Across};
+    Surface.Arm(Shoulder,Elbow,Wrist,Across,Pose,Side);
 }
 
 FTransform NoScale(const USceneComponent& Component)
@@ -355,15 +371,19 @@ void USailingExplorer::StepPierClimb(const ASailingYachtPawn& Yacht,float Dt)
     {
         const double Delay=Side>0 ? .038 : 0.;
         const double Angle=UE_HALF_PI*FMath::SmoothStep(.68+Delay,.81+Delay,T)*(1.-Over);
+        const double Beats=FMath::Max(0.,(FMath::Clamp((T-.14)/.59,0.,1.)*Pulls-(Side>0 ? .59 : 0.))*.5);
+        const double Phase=FMath::Frac(Beats);
+        const double Relax=FMath::SmoothStep(.02,.14,Phase)*(1.-FMath::SmoothStep(.33,.47,Phase));
         DrawArm(Arms,Local,RailGrip(T,Side,Local,InitialGrip,Pulls),Side,
-            FMath::SmoothStep(.06+Delay,.16+Delay,T)*(1.-Over),Angle);
+            FMath::SmoothStep(.06+Delay,.16+Delay,T)*(1.-Over)*(1.-.65*Relax),Angle);
     }
     ClimbingArms->SetWorldTransform(Frame);
     Arms.Apply(*ClimbingArms,0);
     if (auto* City=Yacht.Meridian())
     {
         auto* Audio=City->IslandAudio();
-        if (Before<.10 && T>=.10) Audio->Event(TEXT("Move_SwimStroke"),Frame.TransformPosition({-54.,0.,ClimbStartEye.Z-43.}),.27f);
+        if (Before<.10 && T>=.10)
+            if (auto* Player=Cast<ASailingPlayerController>(Yacht.GetController())) Player->Sound().Cue(ESailingCue::LiftWater);
         for (int32 I=0; I<Pulls; ++I)
         {
             const double Beat=.17+.56*(I+.27)/Pulls;
@@ -589,7 +609,8 @@ void USailingExplorer::StepMantle(const ASailingYachtPawn& Yacht,float Dt)
     if (auto* City=Yacht.Meridian(); City && !bFromShore)
     {
         auto* Audio=City->IslandAudio();
-        if (Before<.08 && T>=.08) Audio->Event(TEXT("Move_SwimStroke"),Frame.TransformPosition({-52.,0.,-37.}),.36f);
+        if (Before<.08 && T>=.08)
+            if (auto* Player=Cast<ASailingPlayerController>(Yacht.GetController())) Player->Sound().Cue(ESailingCue::LiftWater);
         if (Before<.23 && T>=.23) Audio->Event(TEXT("Step_WoodPier"),Frame.TransformPosition({4.,-26.,0.}),.23f);
         if (Before<.72 && T>=.72) Audio->Event(TEXT("Step_WoodPier"),Frame.TransformPosition({51.,13.,0.}),.43f);
     }

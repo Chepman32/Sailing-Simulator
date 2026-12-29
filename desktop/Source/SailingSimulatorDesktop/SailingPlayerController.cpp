@@ -1,4 +1,5 @@
 #include "SailingPlayerController.h"
+#include "SailingPhonePhotos.h"
 #include "SailingMeridianAudio.h"
 #include "SailingMegaIsland.h"
 
@@ -184,6 +185,7 @@ void ASailingPlayerController::EndPlay(const EEndPlayReason::Type Reason)
     if (GameKeyboard && FSlateApplication::IsInitialized())
         FSlateApplication::Get().UnregisterInputPreProcessor(GameKeyboard);
     GameKeyboard.Reset();
+    if (PhonePhotos) PhonePhotos->Stop();
     CloseMarkerName();
     if (SettingsWidget.IsValid() && GetWorld()->GetGameViewport())
         GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(SettingsWidget.ToSharedRef());
@@ -477,7 +479,7 @@ void ASailingPlayerController::ToggleWorld()
 
 void ASailingPlayerController::UpdatePointerMode()
 {
-    const bool bLook = Panel == ESailingPanel::None;
+    const bool bLook = Panel == ESailingPanel::None || Panel == ESailingPanel::Phone;
     bShowMouseCursor = !bLook;
     auto* Viewport = GetWorld()->GetGameViewport();
     if (!Viewport) return;
@@ -613,6 +615,12 @@ void ASailingPlayerController::FlushPressedKeys()
 
 void ASailingPlayerController::OpenPanel(ESailingPanel Next)
 {
+    if (Next==ESailingPanel::Phone)
+        if (auto* Boat=GetPawn<ASailingYachtPawn>(); !Boat || FPhonePhotos::Submerged(*this,*Boat))
+        {
+            if (Panel==ESailingPanel::None) Notice(Sailing::Localization::String(TEXT("Phone unavailable underwater")));
+            Next=ESailingPanel::None;
+        }
     CloseMarkerName();
     const bool bReturning = Panel == ESailingPanel::Gear && Next == GearReturn;
     const bool bPause = Next == ESailingPanel::Pause;
@@ -630,6 +638,11 @@ void ASailingPlayerController::OpenPanel(ESailingPanel Next)
         if (!bReturning) Handset.Open(Sailing::Phone::EApp::Home);
     }
     if (Panel==ESailingPanel::Phone && Next!=ESailingPanel::Gear) Handset.Open(Sailing::Phone::EApp::Home);
+    if (Panel==ESailingPanel::Phone && Next!=Panel)
+    {
+        if (PhonePhotos) PhonePhotos->Stop();
+        Touch={};
+    }
     Panel = Next;
     if (Viewport && (Panel == ESailingPanel::World || Panel == ESailingPanel::Pause))
     {
@@ -702,69 +715,6 @@ FString ASailingPlayerController::CollectionHint() const
     const auto Sets=Sailing::Collection::Sets();
     return Sailing::Localization::String(Sets.IsValidIndex(SelectedHabitat) ? Sets[SelectedHabitat].Hint :
         TEXT("Select a collection for a habitat hint."));
-}
-
-void ASailingPlayerController::SelectApp(Sailing::Phone::EApp App)
-{
-    if (App==Sailing::Phone::EApp::Map)
-        if (auto* Yacht=GetPawn<ASailingYachtPawn>()) Chart.Open(*GetWorld(),*Yacht);
-    Handset.Open(App);
-}
-
-void ASailingPlayerController::PhoneBack()
-{
-    using namespace Sailing::Phone;
-    if (Handset.bCalling) { Handset.bCalling=false; Handset.Number.Reset(); }
-    else if (Handset.App==EApp::Home) ClosePanel();
-    else Handset.Open(EApp::Home);
-}
-
-bool ASailingPlayerController::PhoneKey(FKey Key)
-{
-    using namespace Sailing::Phone;
-    const FKey KeysByDigit[]={EKeys::Zero,EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,
-        EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
-    const FKey NumPad[]={EKeys::NumPadZero,EKeys::NumPadOne,EKeys::NumPadTwo,EKeys::NumPadThree,
-        EKeys::NumPadFour,EKeys::NumPadFive,EKeys::NumPadSix,EKeys::NumPadSeven,EKeys::NumPadEight,EKeys::NumPadNine};
-    int32 Digit=INDEX_NONE;
-    for (int32 I=0; I<10; ++I) if (Key==KeysByDigit[I] || Key==NumPad[I]) Digit=I;
-    if (Key==EKeys::Home) Handset.Open(EApp::Home);
-    else if (Key==EKeys::BackSpace && (Handset.App!=EApp::Dialler || Handset.Number.IsEmpty() || Handset.bCalling))
-        PhoneBack();
-    else if (Handset.App==EApp::Dialler)
-    {
-        if (Key==EKeys::Enter && Handset.bCalling) PhoneBack();
-        else Handset.Dial(Key==EKeys::BackSpace ? 12 : Key==EKeys::Enter ? 13 : Digit);
-    }
-    else if (Digit>=1 && Digit<=(Handset.App==EApp::Home ? 8 : 3)) SelectApp(EApp(Digit-1));
-    else if (Digit>=4 && Digit<=7) UsePhone(Digit-4);
-    return true;
-}
-
-void ASailingPlayerController::UsePhone(int32 Index)
-{
-    if (Panel!=ESailingPanel::Phone) return;
-    using namespace Sailing::Phone;
-    if (Handset.App==EApp::Guide)
-    {
-        if (Sailing::Collection::Sets().IsValidIndex(Index)) Handset.Habitat=Index;
-        return;
-    }
-    if (Handset.App==EApp::Tasks)
-    {
-        Handset.Open(EApp::Messages);
-        return;
-    }
-    if (Handset.App>EApp::Store) return;
-    if (Handset.App==EApp::Collection)
-    {
-        if (Sailing::Collection::Sets().IsValidIndex(Index)) SelectedHabitat=Index;
-        return;
-    }
-    auto* Yacht=GetPawn<ASailingYachtPawn>();
-    auto* Purse=GetGameInstance()->GetSubsystem<USailingWallet>();
-    if (Yacht && Yacht->Meridian() && Purse)
-        Notice(Sailing::Localization::String(Yacht->Meridian()->PhoneAction(GetPhonePage(),Index,*Purse)));
 }
 
 void ASailingPlayerController::OpenMeridian(EMeridianService Service)
@@ -931,7 +881,8 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
         Yacht->SetRearLook(bRearLook);
         return true;
     }
-    if (Panel==ESailingPanel::None && Params.Event==IE_Axis && (Key==EKeys::MouseX || Key==EKeys::MouseY))
+    if ((Panel==ESailingPanel::None || Panel==ESailingPanel::Phone) &&
+        Params.Event==IE_Axis && (Key==EKeys::MouseX || Key==EKeys::MouseY))
     {
         if (bRearLook) return true;
         // Ignore cursor re-centering while the loading screen owns the view.
@@ -948,8 +899,12 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
         else Yacht->OrbitView({Motion.X,-Motion.Y});
         return true;
     }
+    // Phone actions come exclusively from PhoneKey. Keep the captured axes above.
+    if (Panel==ESailingPanel::Phone && (Key.IsMouseButton() || Key==EKeys::MouseWheelAxis ||
+        Key==EKeys::MouseScrollUp || Key==EKeys::MouseScrollDown)) return true;
     if (Key == EKeys::LeftMouseButton)
     {
+        if (Panel==ESailingPanel::None && Yacht->PhoneLift()>0.f) return true;
         if (Explorer.Away() && Panel==ESailingPanel::None)
         {
             // Panel changes clear the preceding tap, so a menu click cannot
@@ -1247,6 +1202,7 @@ void ASailingPlayerController::PostProcessInput(float DeltaTime, bool bGamePause
         if (GetMousePosition(Mouse.X, Mouse.Y)) MovePointer(Mouse, *Yacht, Cast<ASailingTrialHUD>(GetHUD()));
     }
     if (bGamePaused) return;
+    if (Panel==ESailingPanel::Phone) AdvancePhone(DeltaTime,*Yacht);
     USailingExplorer& Explorer = Yacht->Explorer();
     const auto& Entry = Explorer.LastWaterEntry();
     if (LastWaterEntry != Entry.Sequence)
@@ -1255,7 +1211,6 @@ void ASailingPlayerController::PostProcessInput(float DeltaTime, bool bGamePause
         const float Force = FMath::Clamp(Entry.ImpactCmS/650.f,.08f,1.f);
         Yacht->DisturbSurface(Entry.ContactCm,.34f*Force);
         if (Weather) Weather->SkipperSplash(*Yacht,Entry.ContactCm,Entry.VelocityCmS,Force,true);
-        if (Entry.ImpactCmS >= 260.f) VoyageSound->Cue(ESailingCue::Splash);
     }
     const auto& Step = Explorer.LastFootfall();
     if (LastSplashingStep != Step.Sequence)
@@ -1310,27 +1265,6 @@ void ASailingPlayerController::PostProcessInput(float DeltaTime, bool bGamePause
 bool ASailingPlayerController::PanelButton(FName Name, ASailingYachtPawn& Yacht, const ASailingTrialHUD& HUD)
 {
     if (Name == TEXT("Close")) ClosePanel();
-    else if (Panel==ESailingPanel::Phone)
-    {
-        using namespace Sailing::Phone;
-        const int32 I=Name.GetNumber()-1;
-        const FString Button=Name.GetPlainNameString();
-        if (Name==TEXT("PhoneBack") || Name==TEXT("HangUp")) PhoneBack();
-        else if (Name==TEXT("PhoneWeather")) SelectApp(EApp::Weather);
-        else if (Name==TEXT("PhoneZoom")) Handset.bLocalMap=!Handset.bLocalMap;
-        else if (Name==TEXT("ChartPage")) OpenPanel(ESailingPanel::Chart);
-        else if (Button==TEXT("PhonePage") && I>=0 && I<=int32(EApp::Recent)) SelectApp(EApp(I));
-        else if (Button==TEXT("PhoneAction")) UsePhone(I);
-        else if (Handset.App==EApp::Dialler)
-        {
-            if (Button==TEXT("Dial")) Handset.Dial(I);
-            else if (Button==TEXT("Contact") && I>=0 && I<ContactCount)
-            {
-                Handset.Number=FString::FromInt(FirstNumber+I);
-                Handset.bCalling=true;
-            }
-        }
-    }
     else if (Panel==ESailingPanel::Meridian && Name.GetNumber()>0 && Name.GetPlainNameString()==TEXT("MeridianAction"))
         MeridianAction(Yacht,Name.GetNumber()-1);
     else if (Name == TEXT("GearPage")) ToggleInventory();
@@ -1364,7 +1298,7 @@ void ASailingPlayerController::PressPointer(FVector2D Position, ASailingYachtPaw
     Drag = EDrag::None;
     // A click on the descending handset must not pick up a find behind it.
     if ((Panel==ESailingPanel::None && Yacht.PhoneLift()>0.f) ||
-        (Panel==ESailingPanel::Phone && Yacht.PhoneLift()<1.f)) return;
+        Panel==ESailingPanel::Phone) return;
     PressPosition = LastPosition = Position;
     const FHUDHitBox* Box =
         HUD && HUD->bShowHUD && !Yacht.IsCinematic() ? HUD->GetHitBoxAtCoordinates(Position) : nullptr;

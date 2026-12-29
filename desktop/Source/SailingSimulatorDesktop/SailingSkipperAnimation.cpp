@@ -129,12 +129,11 @@ void USailingExplorer::UpdateSkipperBody(const ASailingYachtPawn& Yacht)
     }
     if (!SkipperBody)
     {
-        using namespace Sailing::Meridian;
-        constexpr int32 Role=2;
-        auto* Mesh=LoadObject<USkeletalMesh>(nullptr,*ResidentMeshPath(Role));
+        // Collapse and recovery are bound to the skipper's original skeleton.
+        auto* Mesh=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/MegaIsland/People/Street/SK_StreetBase"));
         if (!Mesh) return;
-        ShadowWalk=LoadObject<UAnimSequence>(nullptr,*ResidentClipPath(Role,EPerformance::Walk,0));
-        ShadowIdle=LoadObject<UAnimSequence>(nullptr,*ResidentClipPath(Role,EPerformance::Wait,0));
+        ShadowWalk=LoadObject<UAnimSequence>(nullptr,TEXT("/Game/MegaIsland/People/Motion/StreetBase/Walk/A_Walk_01"));
+        ShadowIdle=LoadObject<UAnimSequence>(nullptr,TEXT("/Game/MegaIsland/People/Motion/StreetBase/Wait/A_Wait_01"));
         FallAnimation=LoadObject<UAnimSequence>(nullptr,TEXT("/Game/MegaIsland/People/Skipper/A_Collapse"));
         StandAnimation=LoadObject<UAnimSequence>(nullptr,TEXT("/Game/MegaIsland/People/Skipper/A_Stand"));
         SkipperBody=NewObject<USkeletalMeshComponent>(GetOwner());

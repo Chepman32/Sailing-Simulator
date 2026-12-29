@@ -44,7 +44,7 @@ bool ReachesPedestrian(FVector From,FVector To,FVector Feet)
 void ASailingMegaIsland::StreamPerformances()
 {
     TArray<FSoftObjectPath> ClipPaths;
-    for (int32 Role=0;Role<FullPerformanceCast;++Role)
+    for (int32 Role=0;Role<ResidentFrameCount;++Role)
         for (int32 Action=0;Action<PerformanceCount;++Action)
         {
             const auto Family=EPerformance(Action);
@@ -192,16 +192,19 @@ void ASailingMegaIsland::BuildLife()
     StreamPerformances();
 }
 
-void ASailingMegaIsland::AnimateResident(FResident& R,FWalker& Agent,bool bWalk)
+void ASailingMegaIsland::AnimateResident(FResident& R,FWalker& Agent,double TravelSpeed)
 {
+    const bool bInStride=R.Playing && Agent.Action==EPerformance::Walk;
+    const bool bWalk=TravelSpeed>(bInStride ? .21 : .33);
     const EPerformance Action=bWalk ? EPerformance::Walk :
         Agent.GreetingUntil>CityTime ? EPerformance::Welcome :
+        Agent.TalkUntil>CityTime || Agent.SpeakingUntil>CityTime ? EPerformance::Converse :
         Agent.Job==EPerformance::Workshop || Agent.Job==EPerformance::Counter ? Agent.Job : EPerformance::Wait;
     const bool bNewAction=Agent.Action!=Action;
-    const bool bReselect=bNewAction || (R.Role<FullPerformanceCast && Action==EPerformance::Walk && Agent.NextPhrase<=CityTime);
+    const bool bReselect=bNewAction || Agent.NextPhrase<=CityTime;
     if (bReselect)
     {
-        Agent.Take=Action==EPerformance::Wait ? 0 : NextPerformance(R.Agent,Action,Agent.Repertoire[int32(Action)]++);
+        Agent.Take=NextPerformance(R.Agent,Action,Agent.Repertoire[int32(Action)]++);
         Agent.Action=Action;
     }
     const int32 Index=PerformanceIndex(R.Role,Action,Agent.Take);
@@ -210,7 +213,7 @@ void ASailingMegaIsland::AnimateResident(FResident& R,FWalker& Agent,bool bWalk)
     if (!Clip) return;
     auto* Animator=Cast<USailingCrowdMotion>(R.Mesh->GetAnimInstance());
     if (!Animator) return;
-    const float Rate=bWalk ? FMath::Max(.28,Agent.Pace) : 1.;
+    const float Rate=bWalk ? float(TravelSpeed) : 1.f;
     if (!bReselect && R.Playing==Clip)
     {
         if (bWalk) Animator->Montage_SetPlayRate(nullptr,Rate);
@@ -218,7 +221,7 @@ void ASailingMegaIsland::AnimateResident(FResident& R,FWalker& Agent,bool bWalk)
     }
     const double Duration=Clip->GetPlayLength()/FMath::Max(.01,(bWalk ? Agent.Speed : 1.)*Clip->RateScale);
     float Phase=0.f;
-    if (bReselect || R.Playing==R.Walk || R.Playing==R.Idle)
+    if (bReselect || R.Playing)
     {
         if (bWalk && !bNewAction && R.Playing)
             Phase=Animator->WalkPhase(*R.Playing);
@@ -329,7 +332,10 @@ void ASailingMegaIsland::MovePedestrian(int32 Index,double Dt,const TOptional<FV
 
     const FVector Travel=(Goal-Agent.Position).GetClampedToMaxSize(Dt*FMath::Max(1.15,Agent.Speed*1.4));
     const FVector Look=Travel.SizeSquared2D()>.00001 ? Travel.GetSafeNormal2D() : Agent.Direction;
-    Agent.Direction=Look;
+    // Ease steering into detours without forcing an instantaneous 90 degree
+    // change in the foot trajectory used for the next turn.
+    const double BodyYaw=FMath::FixedTurn(Agent.Direction.Rotation().Yaw,Look.Rotation().Yaw,Dt*176.);
+    Agent.Direction=FRotator(0.,BodyYaw,0.).Vector();
     Agent.Position+=Travel;
     Agent.Offset=FVector::DotProduct(Agent.Position-Centre,Out);
     if (!bPassing && !bMustStop && Agent.Partner==INDEX_NONE && Phase!=Agent.Phase && CityTime>=Agent.ChangeRouteAfter)
@@ -444,6 +450,11 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
                 R.Body->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
             }
             const double Range=FVector::DistSquared(Focus,R.Mesh->GetComponentLocation());
+            // The face occupies only part of the full-body sheet. Keep the four
+            // maps sharp at talking distance and release them as we walk away.
+            if (Quality>=2 && Range<FMath::Square(620.) &&
+                (!R.Mesh->IsVisible() || FMath::FloorToInt(CityTime)!=FMath::FloorToInt(CityTime-Step)))
+                R.Mesh->PrestreamTextures(2.5f,false);
             R.FloorOffset=0.;
             if (Range<FMath::Square(5000.))
             {
@@ -481,12 +492,14 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
                 const auto& Partner=Walkers[Agent.Partner];
                 const int32 Lead=FMath::Min(R.Agent,Agent.Partner);
                 const double Exchange=FMath::Fmod(CityTime+Lead*.773,9.7);
-                const bool Speaking=(Exchange<3.5 && !Agent.bFollower) || (Exchange>4.2 && Exchange<7.2 && Agent.bFollower);
+                const bool bVoiced=Agent.SpeakingUntil>CityTime || Partner.SpeakingUntil>CityTime;
+                const bool Speaking=bVoiced ? Agent.SpeakingUntil>CityTime :
+                    (Exchange<3.5 && !Agent.bFollower) || (Exchange>4.2 && Exchange<7.2 && Agent.bFollower);
                 const FVector To=Partner.Position-Agent.Position;
-                if (To.SizeSquared2D()<FMath::Square(3.0) && Exchange<8.)
+                if (To.SizeSquared2D()<FMath::Square(3.0) && (bVoiced || Exchange<8.))
                 {
                     const double LookAt=FMath::FindDeltaAngleDegrees(Facing.Rotation().Yaw,To.Rotation().Yaw);
-                    const double Engagement=FMath::SmoothStep(.0,.45,Exchange)*(1.-FMath::SmoothStep(7.1,7.9,Exchange));
+                    const double Engagement=bVoiced ? 1. : FMath::SmoothStep(.0,.45,Exchange)*(1.-FMath::SmoothStep(7.1,7.9,Exchange));
                     Yaw=float(FMath::Lerp(double(Yaw),FMath::Clamp(LookAt,-46.,46.),Engagement*.79));
                     const double Beat=FMath::Max(0.,FMath::Sin(Exchange*3.4));
                     Nod=float((Speaking ? 2.9 : 5.4)*Beat*Engagement);
@@ -506,6 +519,12 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
                 else Yaw*=.4f;
             }
             Motion->Attend(bNear ? Yaw : 0.f,bNear ? Nod : 0.f,bNear ? Gesture : 0.f,Dt);
+            // Shift the blink cycle for each walker. Fade facial animation before
+            // the first distance LOD and clear it when a pool slot changes owner.
+            const double FaceWeight=1.-FMath::SmoothStep(800.,1350.,FVector::Distance(Focus,Goal));
+            R.Mesh->SetMorphTarget(TEXT("Blink"),float(FaceWeight)*BlinkWeight(Elapsed,R.Agent));
+            const float Jaw=FaceWeight>0. && Audio ? Audio->JawOpening(R.Agent) : 0.f;
+            R.Mesh->SetMorphTarget(TEXT("Speak"),float(FaceWeight)*Jaw);
         }
         const FVector Old=R.Mesh->GetComponentLocation(), Next=FMath::VInterpTo(Old,Goal,Dt,20.);
         const FVector FootOffset(0,0,R.FootOffset);
@@ -516,7 +535,10 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
                     FVector::DistSquared(Old,Other.Mesh->GetComponentLocation())<FMath::Square(200.) &&
                     ReachesPedestrian(Old-FootOffset,Next-FootOffset,Other.Mesh->GetComponentLocation()-FVector(0,0,Other.FootOffset));
             });
-        AnimateResident(R,Agent,!bHeld && Agent.Pace>.28);
+        // The clip advances in metres. Include lateral travel and braking, but
+        // never turn a ground-height correction into an extra stride.
+        const double TravelSpeed=Dt>0. && !bHeld ? FVector::Dist2D(Old,Next)/(100.*Dt) : 0.;
+        AnimateResident(R,Agent,FMath::Min(TravelSpeed,Agent.Speed*1.4));
         const int32 Detail=FVector::DistSquared(Focus,Old)<FMath::Square(3200.) ? 1 : 0;
         if (R.Mesh->GetForcedLOD()!=Detail) R.Mesh->SetForcedLOD(Detail);
         R.Mesh->SetWorldLocationAndRotation(bHeld ? Old : Next,
@@ -642,7 +664,7 @@ void ASailingMegaIsland::AdvanceCar(ASailingYachtPawn& Yacht, float Dt)
 {
     const float Step=FMath::Min(.045f,Dt);
     const double Gas=CarInput.X;
-    CarSpeed=FMath::FInterpConstantTo(CarSpeed,Gas>=0 ? Gas*CarMaxSpeed : Gas*2.8,Step,Gas==0 ? 3.3 : 5.0);
+    CarSpeed=FMath::FInterpConstantTo(CarSpeed,Gas>=0 ? Gas*CarMaxSpeed : Gas*2.8,Step,Gas==0 ? 3.3 : Gas>0 && Tuned(DrivenModel) ? 5.75 : 5.0);
     CarYaw=FRotator::NormalizeAxis(CarYaw+CarInput.Y*FMath::Clamp(CarSpeed*8.,-37.,68.)*Step);
     FVector Next=CarPosition+FRotator(0,CarYaw,0).Vector()*CarSpeed*100.*Step;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(MeridianRoadCar),true,&Yacht);
@@ -684,14 +706,8 @@ FMeridianSoundLevels ASailingMegaIsland::SoundAt(FVector WorldCm) const
     FMeridianSoundLevels Sound;
     const FVector Eye(LocalXY(WorldCm),WorldCm.Z*.01);
     if (Eye.Z<-.5) return Sound;
-    const auto Near=[&](const FVector& Source,double Range) {
-        return float(1.-FMath::SmoothStep(Range*.09,Range,FVector::Dist(Eye,Source)));
-    };
     Sound.Enclosure=UnderRoof(WorldCm) ? 1.f : 0.f;
     const float Outdoor=1.f-.76f*Sound.Enclosure;
-    for (const auto& Person : Residents)
-        if (Person.Agent>=0) Sound.Crowd+=Near(Walkers[Person.Agent].Position,16.)*.105f;
-    Sound.Crowd=FMath::Min(1.f,Sound.Crowd);
     Sound.Rain=Weather.IsValid() ? Weather->Rainfall()*(.27f+.73f*Outdoor) : 0.f;
     return Sound;
 }

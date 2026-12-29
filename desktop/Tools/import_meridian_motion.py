@@ -11,6 +11,9 @@ roles=json.loads((source/'animations/cmu/rigs.json').read_text())
 street=source/'characters/meridian/rigs.json'
 if street.is_file():
     roles.update(json.loads(street.read_text()))
+island=Path(__file__).resolve().parents[1]/'Saved/IslandCast/rigs.json'
+island_rigs=json.loads(island.read_text()) if island.is_file() else {}
+roles.update(island_rigs)
 tools=u.AssetToolsHelpers.get_asset_tools()
 lib=u.EditorAssetLibrary
 animation=u.AnimationLibrary
@@ -30,13 +33,15 @@ for file in sorted(directory.glob('*/*/*.mtn')):
         factory=u.AnimSequenceFactory()
         path=target+'/'+file.stem
         folder='People/Street' if role.startswith('Street') else 'People'
+        if role in island_rigs:
+            folder='People/Island'
         skeleton=lib.load_asset(f'/Game/MegaIsland/{folder}/SK_{role}_Skeleton')
         if not skeleton:
             raise ValueError(f'Missing skeleton for {role}')
         factory.set_editor_property('target_skeleton',skeleton)
         sequence=lib.load_asset(path) if lib.does_asset_exist(path) else tools.create_asset(file.stem,target,u.AnimSequence,factory)
         controller=sequence.get_editor_property('controller')
-        known={str(n) for n in animation.get_animation_track_names(sequence)}
+        known={str(n).casefold() for n in animation.get_animation_track_names(sequence)}
         controller.open_bracket('Bake optical performance',False)
         controller.set_frame_rate(u.FrameRate(30,1),False)
         controller.set_number_of_frames(u.FrameNumber(frames-1),False)
@@ -45,7 +50,7 @@ for file in sorted(directory.glob('*/*/*.mtn')):
             rot=[u.Quat(*q) for q in struct.iter_unpack('<4f',stream.read(frames*16))]
             _,rest,_,scale=roles[role][name]
             pos=[u.Vector(*p) for p in struct.iter_unpack('<3f',stream.read(frames*12))] if hip else [u.Vector(*rest)]*frames
-            if name not in known:
+            if name.casefold() not in known:
                 controller.add_bone_curve(name,False)
             if not controller.set_bone_track_keys(name,pos,rot,[u.Vector(*scale)]*frames,False):
                 raise ValueError((file,name))

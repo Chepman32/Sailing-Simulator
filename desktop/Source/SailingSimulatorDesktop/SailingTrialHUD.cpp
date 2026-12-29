@@ -1,4 +1,6 @@
 #include "SailingTrial.h"
+#include "Materials/MaterialInterface.h"
+#include "SailingPhonePhotos.h"
 
 #include "Engine/Canvas.h"
 #include "Engine/StaticMesh.h"
@@ -102,6 +104,10 @@ ASailingTrialHUD::ASailingTrialHUD()
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Handset(TEXT("/Game/Coastal/Meshes/SM_Durianphone"));
     static ConstructorHelpers::FObjectFinder<UTexture2D> Icons(TEXT("/Game/Coastal/Interface/PhoneAtlas"));
     static ConstructorHelpers::FObjectFinder<UTexture2D> Horizon(TEXT("/Game/Coastal/Interface/PhoneHorizon"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Finish(TEXT("/Game/Coastal/Materials/M_PhoneFinish"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Layer(TEXT("/Game/Coastal/Materials/M_PhoneLayer"));
+    PhoneFinish=Finish.Object;
+    PhoneLayer=Layer.Object;
     PhoneModel=Handset.Object;
     PhoneAtlas=Icons.Object;
     PhoneWallpaper=Horizon.Object;
@@ -165,6 +171,7 @@ void ASailingTrialHUD::DrawHUD()
 
     const ESailingPanel Open = Player->GetPanel();
     const USailingExplorer& Explorer = Yacht->Explorer();
+    if (Player->Photos() && Player->Photos()->Capturing()) return;
     DrawDamageVignette(*Canvas,{ScreenWidth,ScreenHeight},Explorer.DamageVignette());
     const auto* City=Yacht->Meridian();
     if (City && (Open==ESailingPanel::Phone || (Open==ESailingPanel::None && Yacht->PhoneLift()>0.f)))

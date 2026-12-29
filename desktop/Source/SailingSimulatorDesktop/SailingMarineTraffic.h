@@ -21,6 +21,8 @@ public:
     void EndPlay(const EEndPlayReason::Type Reason) override;
     const Sailing::FTrafficWater& Field() const { return Wakes; }
     AStaticMeshActor* FirstShip() const;
+    int32 ShipCount() const { return Ships.Num(); }
+    TOptional<FVector> EnginePosition(int32 Index) const;
 private:
     UPROPERTY() TObjectPtr<UStaticMesh> Hulls[2];
     UPROPERTY(Transient) TArray<TObjectPtr<AStaticMeshActor>> Ships;

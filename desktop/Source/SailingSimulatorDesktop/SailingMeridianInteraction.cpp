@@ -277,6 +277,7 @@ bool ASailingMegaIsland::ExplorerAction(ASailingYachtPawn& Yacht, USailingWallet
         CarPosition=Economy->State.CarLandingCm;
         CarYaw=Economy->State.LandedYaw;
         PlayerCarSize={4.58,1.99,2.01};
+        DrivenModel=2;
         CarMaxSpeed=13.*.7; CarSlope=.55;
         CarSpeed=0; RoadCheckpoint=INDEX_NONE; bDriving=true;
         Explorer.DriveView(CarPosition,CarYaw);
@@ -341,27 +342,23 @@ bool ASailingMegaIsland::ExplorerAction(ASailingYachtPawn& Yacht, USailingWallet
             return true;
         case EUse::Service:
             LoadEconomy(Wallet);
-            for (auto& Clerk : Walkers)
+            for (int32 ClerkIndex=0; ClerkIndex<Walkers.Num(); ++ClerkIndex)
+            {
+                auto& Clerk=Walkers[ClerkIndex];
                 if (Clerk.Path==INDEX_NONE && (Clerk.Job==EPerformance::Counter || Clerk.Job==EPerformance::Workshop) &&
                     FVector::DistSquared2D(At(Clerk.Position),Yacht.WorldFocus())<FMath::Square(900.))
                 {
-                    Clerk.GreetingUntil=CityTime+2.45;
-                    Clerk.TalkUntil=CityTime+5.;
-                    Audio->Event(TEXT("NPC_Greet"),At(Clerk.Position)+FVector(0,0,148),.37f);
+                    Audio->Greet(*this,ClerkIndex,true);
                     break;
                 }
+            }
             if (auto* Controller=Cast<ASailingPlayerController>(Yacht.GetController())) Controller->OpenMeridian(Point.Service);
             return true;
         }
     }
     if (const int32 I=NearbyResident(Explorer); I!=INDEX_NONE)
     {
-        if (Walkers[I].TalkUntil<=CityTime) Walkers[I].GreetingUntil=CityTime+2.45;
-        Audio->Event(Walkers[I].TalkUntil>CityTime ? TEXT("NPC_Acknowledge") : TEXT("NPC_Greet"),At(Walkers[I].Position)+FVector(0,0,152.),.43f);
-        Walkers[I].TalkUntil=CityTime+4.;
-        const TCHAR* Sayings[]={TEXT("The harbour office has work for visiting crews."),TEXT("Look for a wooden landing to trade ashore."),
-            TEXT("You can see Signal Cay by its tall spire."),TEXT("The boatyard can fit a sonar for the outer cays.")};
-        Notice=Sayings[I%UE_ARRAY_COUNT(Sayings)];
+        Notice=Audio->Greet(*this,I,false);
         return true;
     }
     return false;

@@ -10,7 +10,7 @@
 #include "SailingMegaIsland.generated.h"
 
 namespace Sailing { class FShoreMap; }
-namespace Sailing::Phone { struct FTask; }
+namespace Sailing::Phone { struct FTask; struct FOffer; struct FState; enum class EDeal : uint8; }
 class ASailingYachtPawn;
 class ASailingJetSki;
 class UAnimSequence;
@@ -37,6 +37,7 @@ class ASailingMegaIsland final : public AActor
 
 public:
     ASailingMegaIsland();
+    TConstArrayView<TObjectPtr<UStaticMeshComponent>> RouteBoats() const { return TradeBoats; }
     class USailingMeridianAudio* IslandAudio() const { return Audio; }
     void EndPlay(EEndPlayReason::Type Reason) override;
     void Build();
@@ -64,6 +65,10 @@ public:
     Sailing::Phone::FTask PhoneTask(int32 Index,const USailingWallet& Wallet) const;
     FString PhoneContact(int32 Index) const;
     FString PhoneReply(int32 Index, const USailingWallet& Wallet) const;
+    const struct FSailingPortProgress& PhoneAccount() const;
+    Sailing::Phone::FOffer PhoneOffer(Sailing::Phone::EDeal Deal) const;
+    FString PhoneTransaction(const Sailing::Phone::FState& Order, ASailingYachtPawn& Yacht, USailingWallet& Wallet);
+    bool Tuned(int32 Vehicle) const;
     FString PhoneHeading(int32 Page) const;
     TArray<FString> PhoneRows(int32 Page, const USailingWallet& Wallet, bool bIncludeSender=true) const;
     FString PhoneAction(int32 Page, int32 Index, USailingWallet& Wallet);
@@ -92,9 +97,11 @@ private:
     friend class FMeridianCharacterCollision;
     friend class FMeridianGlassLift;
     friend class FMeridianStreetLifeTest;
+    friend class FSailingResidentSpeechTest;
     friend class FMeridianTrafficTest;
     friend class FPirateDiscoveryTest;
     friend class FSailingPhoneTest;
+    friend class FSailingPhoneBankTest;
     friend class FSailingFieldWalk;
 #endif
     friend class USailingMeridianAudio;
@@ -172,6 +179,7 @@ private:
         FVector Position=FVector::ZeroVector;
         FVector Direction=FVector::ForwardVector;
         double TalkUntil=0;
+        double SpeakingUntil=0.;
         bool bWaiting=false;
         Sailing::Meridian::EPerformance Job=Sailing::Meridian::EPerformance::Wait;
         Sailing::Meridian::EPerformance Action=Sailing::Meridian::EPerformance::Count;
@@ -273,7 +281,7 @@ private:
     void AdvanceFauna(const ASailingYachtPawn& Yacht,float Dt);
     void ConnectFootpaths(int32 Count);
     void StreamPerformances();
-    void AnimateResident(FResident& Resident,FWalker& Agent,bool bWalk);
+    void AnimateResident(FResident& Resident,FWalker& Agent,double TravelSpeed);
     void MovePedestrian(int32 Index,double Dt,const TOptional<FVector>& PlayerFeet,bool bNear);
     void StreamDistricts();
     void AdvanceLife(ASailingYachtPawn& Yacht, float Seconds);
@@ -384,6 +392,7 @@ private:
     FVector SurveyBase=FVector::ZeroVector, SurveyPosition=FVector::ZeroVector, SurveyVelocity=FVector::ZeroVector;
     double SurveyHeading=0;
     FVector PlayerCarSize=FVector(4.47,1.94,1.33);
+    int32 DrivenModel=INDEX_NONE;
     double CarMaxSpeed=14.5*.7, CarSlope=.76;
     FVector CarPosition = FVector::ZeroVector;
     double CarYaw=0, CarSpeed=0, CityTime=0, NextLifeUpdate=0, NextLightUpdate=0, SaveElapsed=0;

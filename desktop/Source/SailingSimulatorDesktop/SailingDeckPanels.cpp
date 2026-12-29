@@ -148,7 +148,7 @@ FString PrimaryAction(EItem Item, bool bBrowse, const USailingExplorer& Diver)
     case EItem::GreenFlare: return TEXT("Launch green flare");
     case EItem::EmptyFlask: return Loc::Format(TEXT("Refill · {0}"), {RefillPrice});
     case EItem::FullFlask:
-        if (Diver.AirFraction()>1.f-FlaskAir && Diver.AirFraction()<.999f)
+        if (Diver.AirFraction()>1.f-Diver.ReserveFraction() && Diver.AirFraction()<.999f)
             return Loc::Format(TEXT("Use entire cylinder · +{0}%"),{FMath::CeilToInt((1.f-Diver.AirFraction())*100)});
         return TEXT("Breathe reserve air");
     case EItem::Ration: return TEXT("Eat ration");
@@ -177,11 +177,15 @@ void DrawDetail(const FDeckPainter& P, const ASailingPlayerController& Player, c
     P.Rect(X, Y, 96, 96, Base);
     P.Icon(Item, X + 5, Y + 5, 86);
     P.Text(RarityName(Entry.Rarity), X + 115, Y + 2, 14, Tint, true);
-    P.Paragraph(Entry.Name, X + 115, Y + 26, W - 116, 25, Ink, true);
+    const bool Extended=Diver.TankScale()>1.f;
+    P.Paragraph(Extended && Item==EItem::Tank ? TEXT("Extended dive tank") : Entry.Name, X + 115, Y + 26, W - 116, 25, Ink, true);
     Y += 116;
     P.Line({X,Y}, {X+W,Y}, LineInk);
     P.Text(SourceName(Entry.Source), X, Y + 13, 15, Tint, true);
-    Y = P.Paragraph(Entry.Use, X, Y + 43, W, 16, Ink) + 13;
+    const FString Use=Extended && Item==EItem::FullFlask ?
+        Loc::Format(TEXT("Adds {0}% of the extended tank underwater. The empty cylinder stays with you."),
+            {FMath::RoundToInt(100.f*Diver.ReserveFraction())}) : FString(Entry.Use);
+    Y = P.Paragraph(Use, X, Y + 43, W, 16, Ink) + 13;
     if (const FRecipe* Recipe = RecipeFor(Item))
         Y = P.Paragraph(Ingredients(*Recipe), X, Y, W, 14, Muted) + 9;
     if (IsGear(Item))
@@ -266,8 +270,8 @@ void DrawDetail(const FDeckPainter& P, const ASailingPlayerController& Player, c
     else if (!Browse && Item == EItem::Ration && Diver.RationRemaining() > 0)
         Hint = Loc::Format(TEXT("Swim boost · {0} s"), {FMath::CeilToInt(Diver.RationRemaining())});
     else if (!Browse && Item == EItem::FullFlask)
-        Hint = Player.CanActivateInventory(Yacht) && Diver.AirFraction()>1.f-FlaskAir ?
-            TEXT("Unused air will be lost. Wait until 65% to use the full reserve.") :
+        Hint = Player.CanActivateInventory(Yacht) && Diver.AirFraction()>1.f-Diver.ReserveFraction() ?
+            Loc::Format(TEXT("Unused air will be lost. Wait until {0}% to use the full reserve."),{FMath::FloorToInt(100.f*(1.f-Diver.ReserveFraction()))}) :
             TEXT("Use underwater when your tank needs air.");
     else if (!Browse && Item == EItem::Buoy) Hint = TEXT("Place from the helm, jet ski or water. Return alongside to recover it.");
     if (!Hint.IsEmpty()) P.Paragraph(Hint, X, Y + 4, W, 14, Muted);

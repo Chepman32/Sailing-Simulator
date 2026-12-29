@@ -398,7 +398,7 @@ void FSailingChart::DrawLand(UCanvas& Canvas,TFunctionRef<FVector2D(FVector2D)> 
     Canvas.K2_DrawTriangle(nullptr, MoveTemp(Faces));
 }
 
-void FSailingChart::DrawPhoneMap(UCanvas& Canvas,FVector2D TopLeft,double Size,FVector2D Position) const
+void FSailingChart::DrawPhoneMap(UCanvas& Canvas,FVector2D TopLeft,double Size,FVector2D Position,double Zoom,FVector2D Heading) const
 {
     // Keep the full chart's zoom, pan and follow mode intact.
     FBox2D Bounds(ForceInit);
@@ -406,23 +406,33 @@ void FSailingChart::DrawPhoneMap(UCanvas& Canvas,FVector2D TopLeft,double Size,F
     if (Waypoint) Bounds+=*Waypoint;
     for (const auto& Island : Land)
         for (const auto& Point : Island.Shoal) Bounds+=Point;
-    const double Scale=(Size-38.)/FMath::Max(1.,Bounds.GetSize().GetMax());
-    const auto XY=[&](FVector2D Point){return TopLeft+FVector2D(Size*.5)+OnPaper(Point-Bounds.GetCenter())*Scale;};
+    const double T=FMath::SmoothStep(0.,1.,Zoom);
+    const double Full=(Size-38.)/FMath::Max(1.,Bounds.GetSize().GetMax());
+    const double Scale=Full*FMath::Pow(Size/192.5/Full,T);
+    const FVector2D Middle=TopLeft+FVector2D(Size*.5);
+    // Interpolate the player's position in screen space, so it remains visible throughout.
+    const FVector2D Marker=Middle+OnPaper(Position-Bounds.GetCenter())*(Full*(1.-T));
+    const auto XY=[&](FVector2D Point){return Marker+OnPaper(Point-Position)*Scale;};
     FCanvasTileItem Background(TopLeft,FVector2D(Size),FLinearColor(.095,.405,.65));
     Canvas.DrawItem(Background);
     DrawLand(Canvas,XY,FLinearColor(.32,.73,.4),FLinearColor(.93,.91,.65));
-    const auto Mark=[&](FVector2D Point,FLinearColor Color)
+    const auto Line=[&](FVector2D A,FVector2D B,FLinearColor Ink)
     {
-        const FVector2D P=XY(Point);
-        Canvas.K2_DrawPolygon(nullptr,P,FVector2D(8),24,FLinearColor::White);
-        Canvas.K2_DrawPolygon(nullptr,P,FVector2D(6),24,Color);
+        A-=Middle; B-=Middle;
+        if (ClipChartLine(A,B,Size*.5-1.)) Canvas.K2_DrawLine(Middle+A,Middle+B,2,Ink);
     };
+    if (T>.5)
+        for (const auto& Cay : Sailing::Islands::Cays())
+            if (Cay.HasPier()) Line(XY(Cay.Pier()+Sailing::Meridian::OriginM),
+                XY(Cay.Rim(-UE_HALF_PI)+Sailing::Meridian::OriginM),FLinearColor(.98,.64,.21));
     if (Waypoint)
     {
-        Canvas.K2_DrawLine(XY(Position),XY(*Waypoint),2,FLinearColor::White);
-        Mark(*Waypoint,FLinearColor(1,.15,.07));
+        Line(Marker,XY(*Waypoint),FLinearColor::White);
+        Canvas.K2_DrawPolygon(nullptr,XY(*Waypoint),FVector2D(7),24,FLinearColor(1,.15,.07));
     }
-    Mark(Position,FLinearColor(.03,.1,.95));
+    Line(Marker,Marker+OnPaper(Heading.GetSafeNormal())*16.,FLinearColor::White);
+    Canvas.K2_DrawPolygon(nullptr,Marker,FVector2D(8),24,FLinearColor::White);
+    Canvas.K2_DrawPolygon(nullptr,Marker,FVector2D(6),24,FLinearColor(.03,.1,.95));
 }
 
 void FSailingChart::Draw(AHUD& HUD, UCanvas& Canvas, UFont& Font, FVector2D Size, const ASailingYachtPawn& Yacht) const

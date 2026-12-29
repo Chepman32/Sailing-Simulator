@@ -40,6 +40,8 @@ public:
     ESailingPanel GetPanel() const { return Panel; }
     FString CollectionHint() const;
     int32 GetPhonePage() const { return int32(Handset.App); }
+    const Sailing::Phone::FTouch& PhoneTouch() const { return Touch; }
+    const struct FPhonePhotos* Photos() const { return PhonePhotos.Get(); }
     const Sailing::Phone::FState& Phone() const { return Handset; }
     ESailingGear SelectedGear() const;
     bool InCatalogue() const { return bCatalogue; }
@@ -145,6 +147,11 @@ private:
     float LastFlareTime = -10;
     ESailingPanel Panel = ESailingPanel::None;
     Sailing::Phone::FState Handset;
+    Sailing::Phone::FTouch Touch;
+    TSharedPtr<struct FPhonePhotos> PhonePhotos;
+    void AdvancePhone(float Dt,ASailingYachtPawn& Yacht);
+    void TouchPhone(FName Name,FVector2D UV);
+    void ActivatePhone(FName Name,ASailingYachtPawn& Yacht);
     void PhoneBack();
     void SelectApp(Sailing::Phone::EApp App);
     bool PhoneKey(FKey Key);

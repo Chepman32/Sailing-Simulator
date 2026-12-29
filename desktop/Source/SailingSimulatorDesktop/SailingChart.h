@@ -34,7 +34,7 @@ struct FSailingChart
     FVector2D WorldAt(FVector2D Cursor, const FBox2D& Area) const;
     static FBox2D Plot(FVector2D Size);
     void Draw(AHUD& HUD, UCanvas& Canvas, UFont& Font, FVector2D Size, const ASailingYachtPawn& Yacht) const;
-    void DrawPhoneMap(UCanvas& Canvas,FVector2D TopLeft,double Size,FVector2D Position) const;
+    void DrawPhoneMap(UCanvas& Canvas,FVector2D TopLeft,double Size,FVector2D Position,double Zoom,FVector2D Heading) const;
     static void DrawMeridianInset(UCanvas& Canvas,FVector2D TopLeft,double Size,FVector2D WorldM,
         FVector2D Heading);
     int32 IslandCount() const { return Land.Num(); }

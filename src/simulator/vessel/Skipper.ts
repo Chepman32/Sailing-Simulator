@@ -73,7 +73,7 @@ function random(seed: number): number {
  * shorts flutter in the apparent wind. One skinned mesh, one draw call.
  */
 export class Skipper {
-  readonly figure = new HumanFigure();
+  readonly figure = new HumanFigure(undefined, true);
   private readonly lean: LeanState = { lean: 0, velocity: 0 };
   private readonly scale: number;
   private readonly target = new THREE.Vector3();
@@ -286,6 +286,7 @@ export class Skipper {
         handTilt = gestureWeight;
       }
       figure.solveTwoBone(`upperArm${side}`, `forearm${side}`, UPPER_ARM_LENGTH * this.scale, FOREARM_LENGTH * this.scale, this.target, this.pole);
+      figure.openHand(side, handTilt * (gesture?.kind === "cap" ? 0.52 : 1));
       figure.bone(`hand${side}`).rotation.set(0.3 - handTilt * 1.2, 0, sign * (0.4 - handTilt * 0.3));
     }
   }
@@ -349,6 +350,7 @@ export class Skipper {
       this.pole.set(sign * 0.6, 1.0, -0.45);
       mesh.localToWorld(this.pole);
       figure.solveTwoBone(`upperArm${side}`, `forearm${side}`, UPPER_ARM_LENGTH * this.scale, FOREARM_LENGTH * this.scale, this.target, this.pole);
+      figure.openHand(side, pose.release * (0.62 + 0.28 * Math.max(0, swing)));
       figure.bone(`hand${side}`).rotation.set(0.3 - Math.max(0, swing) * 0.6, 0, sign * 0.4);
     }
     mesh.updateMatrixWorld(true);

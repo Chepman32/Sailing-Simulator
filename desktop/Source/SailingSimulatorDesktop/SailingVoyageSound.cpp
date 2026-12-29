@@ -15,6 +15,8 @@
 #include "SailingExplorer.h"
 #include "SailingJetSki.h"
 #include "SailingMegaIsland.h"
+#include "SailingMarineTraffic.h"
+#include "Components/StaticMeshComponent.h"
 #include "SailingMusicLibrary.h"
 #include "SailingPlayerController.h"
 #include "SailingTrial.h"
@@ -23,6 +25,15 @@
 
 namespace
 {
+// Indexed by the surface of the actual contact, in USailingExplorer::EFootSurface order.
+constexpr struct FStepSound { const TCHAR* Name; float Gain, LowPass; } StepSounds[] = {
+    {TEXT("Deck"),    .16f, 6900.f}, {TEXT("Wood"),    .18f, 7400.f},
+    {TEXT("Sand"),    .16f, 5400.f}, {TEXT("WetSand"), .16f, 4600.f},
+    {TEXT("Grass"),   .15f, 6200.f}, {TEXT("Rock"),    .16f, 7200.f},
+    {TEXT("Water"),   .17f, 5800.f}, {TEXT("Asphalt"), .16f, 7500.f},
+    {TEXT("Tile"),    .14f, 7200.f}, {TEXT("Metal"),   .14f, 8100.f}
+};
+static_assert(UE_ARRAY_COUNT(StepSounds) == int32(USailingExplorer::EFootSurface::Count));
 constexpr int Rate = 24000, Block = 1024;
 constexpr int BufferedBlocks = 5;
 constexpr float RadioGain = .43f;
@@ -57,41 +68,55 @@ USailingVoyageSound::USailingVoyageSound()
     static ConstructorHelpers::FObjectFinder<USoundWave> WhaleHaunting(TEXT("/Game/Coastal/Audio/UnderwaterWhaleHaunting"));
     static ConstructorHelpers::FObjectFinder<USoundWave> WhaleCreepy(TEXT("/Game/Coastal/Audio/UnderwaterWhaleCreepy"));
     static ConstructorHelpers::FObjectFinder<USoundWave> JetSki(TEXT("/Game/Coastal/Audio/JetSkiEngine"));
-    static ConstructorHelpers::FObjectFinder<USoundWave> Flyby(TEXT("/Game/Coastal/Audio/LightAircraftFlyby"));
+    static ConstructorHelpers::FObjectFinder<USoundWave> Banner(TEXT("/Game/Coastal/Audio/BannerEngine"));
+    static ConstructorHelpers::FObjectFinder<USoundWave> Stunt(TEXT("/Game/Coastal/Audio/AerobaticEngine"));
+    static ConstructorHelpers::FObjectFinder<USoundWave> Outboard(TEXT("/Game/Coastal/Audio/Outboard"));
+    static ConstructorHelpers::FObjectFinder<USoundWave> Fluke(TEXT("/Game/Coastal/Audio/Fluke"));
+    static ConstructorHelpers::FObjectFinder<USoundWave> Spout(TEXT("/Game/Coastal/Audio/Spout"));
     DieselRecording = Motor.Object;
     HornRecording = Typhon.Object;
     BellRecording = Chime.Object;
     WhaleRecording = Splash.Object;
     UnderwaterRecording = Ambience.Object;
     JetSkiRecording = JetSki.Object;
-    AircraftRecording = Flyby.Object;
+    BannerRecording=Banner.Object;
+    StuntRecording=Stunt.Object;
+    OutboardRecording=Outboard.Object;
+    FlukeRecording=Fluke.Object;
+    SpoutRecording=Spout.Object;
     for (USoundWave* Call : {WhaleSong.Object, WhaleHaunting.Object, WhaleCreepy.Object})
         if (Call) UnderwaterCalls.Add(Call);
-    const struct { const TCHAR* Prefix; int32 Count; } Banks[] = {
-        {TEXT("/Game/Audio/MegaIsland/Footsteps/SW_Step_WoodPier_"), 6},
-        {TEXT("/Game/Audio/MegaIsland/Footsteps/SW_Step_Asphalt_"), 6},
-        {TEXT("/Game/Coastal/Audio/FootstepWater"), 8},
-        {TEXT("/Game/Audio/MegaIsland/Footsteps/SW_Step_Sand_"), 6},
-        {TEXT("/Game/Audio/MegaIsland/Footsteps/SW_Step_Grass_"), 6},
-        {TEXT("/Game/Audio/MegaIsland/Footsteps/SW_Step_InteriorTile_"), 6},
-        {TEXT("/Game/Audio/MegaIsland/Footsteps/SW_Step_Metal_"), 6},
-        {TEXT("/Game/Audio/MegaIsland/Footsteps/SW_Move_SwimStroke_"), 6}
-    };
-    static_assert(UE_ARRAY_COUNT(Banks) == int32(EFootstepSample::Count));
-    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Banks); ++Index)
+    const auto LoadBank = [this](FFootstepBank& Bank, const FString& Prefix, int32 Count)
     {
-        FFootstepBank& Bank = FootstepBanks[Index];
         Bank.First = FootstepRecordings.Num();
-        for (int32 Variant = 1; Variant <= Banks[Index].Count; ++Variant)
+        for (int32 Variant = 1; Variant <= Count; ++Variant)
         {
-            const FString Number = Index==int32(EFootstepSample::Water)
-                ? FString::FromInt(Variant) : FString::Printf(TEXT("%02d"),Variant);
-            const FString AssetPath = FString(Banks[Index].Prefix) + Number;
-            const ConstructorHelpers::FObjectFinder<USoundWave> Step(*AssetPath);
+            const FString Path = Count == 1 ? Prefix : Prefix + FString::Printf(TEXT("%02d"), Variant);
+            const ConstructorHelpers::FObjectFinder<USoundWave> Step(*Path);
             if (Step.Object) FootstepRecordings.Add(Step.Object);
         }
         Bank.Count = FootstepRecordings.Num() - Bank.First;
+    };
+    for (const auto& Surface : StepSounds)
+    {
+        const FString Root = TEXT("/Game/Coastal/Audio/Footsteps/");
+        LoadBank(WalkBanks.AddDefaulted_GetRef(), Root + TEXT("Walk_") + Surface.Name + TEXT("_"), 6);
+        LoadBank(RunBanks.AddDefaulted_GetRef(), Root + TEXT("Run_") + Surface.Name + TEXT("_"), 6);
     }
+    // Residents share the recordings but never draw from the player's shuffle.
+    ResidentBanks = WalkBanks;
+    const struct { const TCHAR* Prefix; int32 Count; } Banks[] = {
+        {TEXT("/Game/Coastal/Audio/Swim_"), 6},
+        {TEXT("/Game/Coastal/Audio/Sprint_"), 6},
+        {TEXT("/Game/Coastal/Audio/Dive_"), 6},
+        {TEXT("/Game/Coastal/Audio/Kick_"), 6},
+        {TEXT("/Game/Coastal/Audio/WaterEntry"), 1},
+        {TEXT("/Game/Coastal/Audio/LiftWater"), 1},
+        {TEXT("/Game/Coastal/Audio/Exhale"), 1}
+    };
+    static_assert(UE_ARRAY_COUNT(Banks) == int32(EFootstepSample::Count));
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Banks); ++Index)
+        LoadBank(FootstepBanks[Index], Banks[Index].Prefix, Banks[Index].Count);
     FootstepRandom.GenerateNewSeed();
 }
 
@@ -139,14 +164,15 @@ void USailingVoyageSound::UpdateVoiceVolumes()
     const float World = Volume(ESailingAudioBus::World), Engine = Volume(ESailingAudioBus::Engine);
     const float Music = Volume(ESailingAudioBus::Music);
     if (GetWorld()) if (auto Device=GetWorld()->GetAudioDevice()) Device->SetTransientPrimaryVolume(ReadyToPlay() ? Volume(ESailingAudioBus::Master) : 0.f);
+    if (SurfaceWhale) SurfaceWhale->SetVolumeMultiplier(SurfaceGain*World);
     if (Horn) Horn->SetVolumeMultiplier(.50f * World);
     if (Bell) Bell->SetVolumeMultiplier(.68f * World);
     if (Whale) Whale->SetVolumeMultiplier(WhaleImpactVolume());
     for (int32 Index = 0; Index < FootstepVoices.Num(); ++Index)
-        FootstepVoices[Index]->SetVolumeMultiplier(FootstepPlayback[Index].Gain * World);
+        FootstepVoices[Index]->SetVolumeMultiplier(FootstepGains[Index] * World * Volume(ESailingAudioBus::Effects));
     const float WhaleMix = ImmersionGain * OffshoreWhaleGain * World;
-    if (UnderwaterBed) UnderwaterBed->SetVolumeMultiplier(.48f * WhaleMix);
-    if (UnderwaterWhale) UnderwaterWhale->SetVolumeMultiplier(.55f * WhaleMix);
+    if (UnderwaterBed) UnderwaterBed->SetVolumeMultiplier(.19f * WhaleMix);
+    if (UnderwaterWhale) UnderwaterWhale->SetVolumeMultiplier(.29f * WhaleMix);
     if (Diesel) Diesel->SetVolumeMultiplier(DieselGain * Engine);
     if (JetSkiVoice) JetSkiVoice->SetVolumeMultiplier(JetSkiGain * Engine);
     if (AircraftVoice) AircraftVoice->SetVolumeMultiplier(AircraftGain * World);
@@ -222,6 +248,8 @@ void USailingVoyageSound::StartPlayback()
     {
         LastFootfall=Yacht->Explorer().LastFootfall().Sequence;
         LastSwimStroke=Yacht->Explorer().SwimStrokeSequence();
+        LastEntry=Yacht->Explorer().LastWaterEntry().Sequence;
+        LastBreath=Yacht->Explorer().SwimBreathSequence();
     }
     StartSpeaker();
     UpdateVoiceVolumes();
@@ -253,11 +281,12 @@ void USailingVoyageSound::SetEnabled(bool bEnable)
         if (UnderwaterWhale) UnderwaterWhale->Stop();
         if (JetSkiVoice) JetSkiVoice->Stop();
         if (AircraftVoice) AircraftVoice->Stop();
-        PlayedAircraftPass = INDEX_NONE;
+        for (UAudioComponent* Voice : TrafficVoices) if (Voice) Voice->Stop();
+        if (SurfaceWhale) SurfaceWhale->Stop();
+        DieselLoad=CraftLoad=0.f;
         for (UAudioComponent* Voice : FootstepVoices)
             Voice->Stop();
-        for (auto& Playback : FootstepPlayback)
-            Playback = {};
+        for (float& Gain : FootstepGains) Gain = 0.f;
         ImmersionGain = 0;
         OffshoreWhaleGain = 0;
         bUnderwater = false;
@@ -378,8 +407,26 @@ void USailingVoyageSound::Cue(ESailingCue Kind)
         Horn->Play();
     else if (Kind == ESailingCue::Bell)
         Bell->Play();
+    else if (Kind==ESailingCue::LiftWater)
+        PlayFootstep(EFootstepSample::Lift,.21f,.96f,6700.f);
     else
         BurstStart = SampleIndex;
+}
+
+void USailingVoyageSound::WhaleSurface(FVector Position, bool bBlow, float Strength)
+{
+    if (!ReadyToPlay() || !Whale || bUnderwater) return;
+    if (!SurfaceWhale)
+    {
+        SurfaceWhale=MakeVoice(nullptr,TEXT("WhaleSurfaceVoice"));
+        SurfaceWhale->bAllowSpatialization=true;
+        SurfaceWhale->AdjustAttenuation(Whale->AttenuationOverrides);
+    }
+    SurfaceGain=bBlow ? .22f : .23f+.22f*Strength;
+    SurfaceWhale->SetSound(bBlow ? SpoutRecording.Get() : FlukeRecording.Get());
+    SurfaceWhale->SetWorldLocation(Position);
+    SurfaceWhale->SetVolumeMultiplier(SurfaceGain*Volume(ESailingAudioBus::World));
+    SurfaceWhale->Play();
 }
 
 void USailingVoyageSound::WhaleImpact(FVector Position, float Force)
@@ -392,7 +439,7 @@ void USailingVoyageSound::WhaleImpact(FVector Position, float Force)
     const double DistanceCm = FVector::Dist(Listener, Position);
     if (DistanceCm > Whale->AttenuationOverrides.GetMaxDimension()) return;
     Whale->SetWorldLocation(Position);
-    WhaleGain = FMath::Lerp(.68f, .96f, Force);
+    WhaleGain = FMath::Lerp(.55f, .82f, Force);
     Whale->SetVolumeMultiplier(WhaleImpactVolume());
     Whale->SetPitchMultiplier(FMath::Lerp(1.04f, .94f, Force));
     constexpr double SoundSpeedCmS = 34300.;
@@ -418,6 +465,7 @@ void USailingVoyageSound::UpdateUnderwater(const ASailingYachtPawn& Yacht, float
     const bool bEntering = bUnderwater && !bWasUnderwater;
     if (bEntering)
     {
+        if (SurfaceWhale) SurfaceWhale->Stop();
         if (!UnderwaterBed && UnderwaterRecording)
             UnderwaterBed = MakeVoice(UnderwaterRecording, TEXT("UnderwaterAmbienceVoice"));
         if (!UnderwaterWhale && !UnderwaterCalls.IsEmpty())
@@ -449,7 +497,7 @@ void USailingVoyageSound::UpdateUnderwater(const ASailingYachtPawn& Yacht, float
     const float WhaleMix = ImmersionGain * OffshoreWhaleGain * Volume(ESailingAudioBus::World);
     if (UnderwaterBed)
     {
-        UnderwaterBed->SetVolumeMultiplier(.48f * WhaleMix);
+        UnderwaterBed->SetVolumeMultiplier(.19f * WhaleMix);
         if (OffshoreWhaleGain <= 0.f && bWasOffshore)
             UnderwaterBed->SetPaused(true);
         else if (OffshoreWhaleGain > 0.f && bUnderwater && (bEntering || !bWasOffshore))
@@ -459,7 +507,7 @@ void USailingVoyageSound::UpdateUnderwater(const ASailingYachtPawn& Yacht, float
         }
     }
     if (!UnderwaterWhale) return;
-    UnderwaterWhale->SetVolumeMultiplier(.55f * WhaleMix);
+    UnderwaterWhale->SetVolumeMultiplier(.29f * WhaleMix);
     if (OffshoreWhaleGain <= 0.f)
     {
         if (UnderwaterWhale->IsPlaying()) UnderwaterWhale->Stop();
@@ -473,34 +521,129 @@ void USailingVoyageSound::UpdateUnderwater(const ASailingYachtPawn& Yacht, float
     UnderwaterWhale->SetSound(UnderwaterCalls[NextWhaleCall]);
     UnderwaterWhale->Play();
     NextWhaleCall = (NextWhaleCall + 1) % UnderwaterCalls.Num();
-    NextCallIn = 8.f;
+    NextCallIn = 13.f;
 }
 
-void USailingVoyageSound::UpdateJetSki(const ASailingJetSki* Ski)
+// Traffic can pass the listener offshore, outside every island audio zone.
+void USailingVoyageSound::UpdateTraffic(const ASailingYachtPawn& Yacht,FVector Ear,float Depth)
 {
-    if (!Ski || !bEngineAudible || !JetSkiRecording)
+    const auto& Traffic=Yacht.Traffic();
+    const auto Boats=Yacht.Meridian() ? Yacht.Meridian()->RouteBoats() : TConstArrayView<TObjectPtr<UStaticMeshComponent>>();
+    const int32 Count=Traffic.ShipCount()+Boats.Num();
+    if (TrafficVoices.Num()<Count) TrafficVoices.SetNum(Count);
+    const float Bus=Volume(ESailingAudioBus::Engine);
+    for (int32 I=0; I<TrafficVoices.Num(); ++I)
     {
-        if (JetSkiVoice && JetSkiVoice->IsPlaying()) JetSkiVoice->Stop();
+        const bool bShip=I<Traffic.ShipCount();
+        const int32 Slot=I-Traffic.ShipCount();
+        TOptional<FVector> Position;
+        if (bShip) Position=Traffic.EnginePosition(I);
+        else if (Boats.IsValidIndex(Slot) && IsValid(Boats[Slot]) && Boats[Slot]->IsVisible())
+            Position=Boats[Slot]->Bounds.Origin;
+        auto& Voice=TrafficVoices[I];
+        const float Range=bShip ? 880.f : 190.f;
+        const float Distance=Position ? FVector::Distance(Position.GetValue(),Ear)*.01 : Range;
+        if (!bEngineAudible || Bus<=0.f || Distance>=Range)
+        {
+            if (Voice && Voice->IsPlaying() && Voice->GetPlayState()!=EAudioComponentPlayState::FadingOut)
+                Voice->FadeOut(.18f,0.f);
+            continue;
+        }
+        if (!Voice)
+        {
+            Voice=MakeVoice(bShip ? DieselRecording.Get() : OutboardRecording.Get(),
+                FName(*FString::Printf(TEXT("TrafficMotor%d"),I)));
+            Voice->bAllowSpatialization=true;
+            FSoundAttenuationSettings Spatial;
+            Spatial.bSpatialize=true;
+            Spatial.bAttenuate=false; // distance envelope below, in metres
+            Spatial.NonSpatializedRadiusEnd=bShip ? 2000.f : 250.f;
+            Voice->AdjustAttenuation(Spatial);
+            Voice->SetLowPassFilterEnabled(true);
+            Voice->SetPitchMultiplier(bShip ? .62f+.068f*I : .81f+.046f*Slot);
+        }
+        const float Falloff=(1.f-FMath::SmoothStep(.67f*Range,Range,Distance))/
+            (1.f+FMath::Square(Distance/(bShip ? 194.f : 46.f)));
+        Voice->SetWorldLocation(*Position);
+        Voice->SetVolumeMultiplier(Bus*Falloff*(bShip ? .85f : .56f)/(1.f+.29f*Depth));
+        Voice->SetLowPassFilterFrequency((bShip ? 2500.f : 5000.f)/((1.f+1.6f*Depth)*(1.f+2.f*Distance/Range)));
+        if (!Voice->IsPlaying() || Voice->GetPlayState()==EAudioComponentPlayState::FadingOut)
+            Voice->FadeIn(.32f,1.f,I*.52f);
+    }
+}
+
+void USailingVoyageSound::UpdateMotors(const ASailingYachtPawn& Yacht, float Depth, float DeltaTime)
+{
+    const ASailingJetSki* Craft=Yacht.Explorer().MountedJetSki();
+    const auto& Helm=Yacht.ReadHelm();
+    const float Bus=Volume(ESailingAudioBus::Engine);
+    // Let revs build under load and ease back more slowly on throttle release.
+    const auto Rev=[DeltaTime](float& Load,float Input)
+    {
+        const float Target=FMath::Min(1.f,FMath::Abs(Input));
+        Load=FMath::Lerp(Load,Target,1.f-FMath::Exp(-DeltaTime*(Target>Load ? 5.8f : 3.4f)));
+    };
+    if (!Craft && Helm.bEngineOn && bEngineAudible)
+    {
+        Rev(DieselLoad,Helm.Throttle);
+        const float Distance=FVector::Distance(Yacht.WorldFocus(),Yacht.GetActorLocation())*.01;
+        DieselGain=(.34f+.38f*DieselLoad)/((1.f+.42f*Depth)*(1.f+FMath::Square(Distance/36.f)));
+        Diesel->SetLowPassFilterEnabled(true);
+        Diesel->SetLowPassFilterFrequency((2600.f+3500.f*DieselLoad)/(1.f+Depth*2.f));
+        Diesel->SetPitchMultiplier(.78f+.52f*DieselLoad);
+        Diesel->SetVolumeMultiplier(DieselGain*Bus);
+        if (!Diesel->IsPlaying() || Diesel->GetPlayState()==EAudioComponentPlayState::FadingOut) Diesel->FadeIn(.16f);
+    }
+    else
+    {
+        DieselLoad=0.f;
+        if (Diesel->IsPlaying() && Diesel->GetPlayState()!=EAudioComponentPlayState::FadingOut) Diesel->FadeOut(.18f,0.f);
+    }
+    if (!Craft || !bEngineAudible)
+    {
+        CraftLoad=0.f;
+        if (JetSkiVoice && JetSkiVoice->IsPlaying() && JetSkiVoice->GetPlayState()!=EAudioComponentPlayState::FadingOut)
+            JetSkiVoice->FadeOut(.15f,0.f);
         return;
     }
+    // The marina tender shares the motoryacht movement model, but uses an
+    // outboard. Select its equipment before checking the base hull class.
+    const bool bOutboard=Craft->IsTender() || Craft->IsHarbourLaunch();
+    const bool bHeavy=!bOutboard && (Craft->IsMotoryacht() || Craft->IsExpedition());
+    USoundWave* Engine=bHeavy ? DieselRecording.Get() : bOutboard ? OutboardRecording.Get() : JetSkiRecording.Get();
     if (!JetSkiVoice)
     {
-        JetSkiVoice = MakeVoice(JetSkiRecording, TEXT("JetSkiEngineVoice"));
+        JetSkiVoice=MakeVoice(Engine,TEXT("JetSkiEngineVoice"));
         JetSkiVoice->SetLowPassFilterEnabled(true);
     }
-    const float Power = FMath::Abs(Ski->Drive().Jet);
-    JetSkiVoice->SetPitchMultiplier(FMath::Lerp(.55f, 1.04f, Power));
-    JetSkiGain = FMath::Lerp(.21f, .75f, Power);
-    JetSkiVoice->SetVolumeMultiplier(JetSkiGain * Volume(ESailingAudioBus::Engine));
-    JetSkiVoice->SetLowPassFilterFrequency(FMath::Lerp(780.f, 10500.f, Power * Power));
-    if (!JetSkiVoice->IsPlaying()) JetSkiVoice->Play();
+    if (JetSkiVoice->GetSound()!=Engine)
+    {
+        JetSkiVoice->Stop();
+        JetSkiVoice->SetSound(Engine);
+        CraftLoad=0.f;
+    }
+    Rev(CraftLoad,Craft->EngineLoad());
+    const float Pitch=bHeavy ? .72f+.42f*CraftLoad : bOutboard ? .72f+.59f*CraftLoad : .61f+.49f*CraftLoad;
+    JetSkiVoice->SetPitchMultiplier(Pitch);
+    JetSkiGain=bHeavy ? .38f+.40f*CraftLoad : bOutboard ? .32f+.39f*CraftLoad : .22f+.30f*CraftLoad;
+    JetSkiVoice->SetVolumeMultiplier(JetSkiGain*Bus);
+    JetSkiVoice->SetLowPassFilterFrequency((bHeavy ? 2650.f : 3300.f)+4200.f*CraftLoad);
+    if (!JetSkiVoice->IsPlaying() || JetSkiVoice->GetPlayState()==EAudioComponentPlayState::FadingOut) JetSkiVoice->FadeIn(.12f);
 }
 
-void USailingVoyageSound::PlayFootstep(EFootstepSample Sample, float Gain, float Pitch,
-                                      float LowPass, float HighPass, float MaxSeconds)
+void USailingVoyageSound::PlayFootstep(EFootstepSample Sample, float Gain, float Pitch, float LowPass)
 {
-    FFootstepBank& Bank = FootstepBanks[int32(Sample)];
-    if (Bank.Count == 0 || Gain <= 0.f) return;
+    PlayContact(FootstepBanks[int32(Sample)], Gain, Pitch, LowPass);
+}
+
+USoundWave* USailingVoyageSound::ResidentFootstep(int32 Surface)
+{
+    return ResidentBanks.IsValidIndex(Surface) ? ChooseContact(ResidentBanks[Surface]) : nullptr;
+}
+
+USoundWave* USailingVoyageSound::ChooseContact(FFootstepBank& Bank)
+{
+    if (Bank.Count == 0) return nullptr;
     if (Bank.Remaining.IsEmpty())
     {
         for (int32 Index = 0; Index < Bank.Count; ++Index)
@@ -512,107 +655,72 @@ void USailingVoyageSound::PlayFootstep(EFootstepSample Sample, float Gain, float
     Bank.Last = Bank.Remaining[Choice];
     Bank.Remaining.RemoveAtSwap(Choice);
 
-    USoundWave* Clip = FootstepRecordings[Bank.Last];
+    return FootstepRecordings[Bank.Last];
+}
+
+void USailingVoyageSound::PlayContact(FFootstepBank& Bank, float Gain, float Pitch, float LowPass)
+{
+    USoundWave* Clip = ChooseContact(Bank);
+    if (!Clip || Gain <= 0.f) return;
     auto* Voice = FootstepVoices[NextFootstepVoice].Get();
-    auto& Playback = FootstepPlayback[NextFootstepVoice];
+    float& Level = FootstepGains[NextFootstepVoice];
     NextFootstepVoice = (NextFootstepVoice + 1) % FootstepVoices.Num();
     if (Voice->IsPlaying()) Voice->Stop();
-    Pitch *= FootstepRandom.FRandRange(.92f, 1.08f);
-    Playback = {};
-    const bool bSwimming=Sample==EFootstepSample::Swim;
-    Playback.Gain = Gain * (bSwimming ? 1.f : .5f) * FootstepRandom.FRandRange(.86f, 1.14f);
-    if (!bSwimming && Sample!=EFootstepSample::Water) LowPass=FMath::Min(LowPass,2300.f);
-    if (MaxSeconds > 0.f && MaxSeconds < Clip->GetDuration() / Pitch)
-    {
-        Playback.FadeSeconds = MaxSeconds * .1f;
-        Playback.FadeDelay = MaxSeconds - Playback.FadeSeconds;
-    }
+    Level = Gain * FootstepRandom.FRandRange(.95f, 1.05f);
     Voice->SetSound(Clip);
-    Voice->SetVolumeMultiplier(Playback.Gain * Volume(ESailingAudioBus::World));
-    Voice->SetPitchMultiplier(Pitch);
-    Voice->SetLowPassFilterEnabled(LowPass > 0.f);
-    if (LowPass > 0.f) Voice->SetLowPassFilterFrequency(LowPass);
-    Voice->SetHighPassFilterEnabled(HighPass > 0.f);
-    if (HighPass > 0.f) Voice->SetHighPassFilterFrequency(HighPass);
+    Voice->SetVolumeMultiplier(Level * Volume(ESailingAudioBus::World) * Volume(ESailingAudioBus::Effects));
+    Voice->SetPitchMultiplier(Pitch * FootstepRandom.FRandRange(.968f, 1.032f));
+    Voice->SetLowPassFilterEnabled(true);
+    Voice->SetLowPassFilterFrequency(LowPass);
     Voice->Play();
 }
 
-void USailingVoyageSound::UpdateFootsteps(const ASailingYachtPawn& Yacht, float DeltaTime)
+void USailingVoyageSound::UpdateFootsteps(const ASailingYachtPawn& Yacht)
 {
-    for (int32 Index = 0; Index < FootstepVoices.Num(); ++Index)
-    {
-        auto& Playback = FootstepPlayback[Index];
-        if (Playback.FadeDelay < 0.f) continue;
-        Playback.FadeDelay -= DeltaTime;
-        if (Playback.FadeDelay <= 0.f)
-        {
-            FootstepVoices[Index]->FadeOut(Playback.FadeSeconds, 0.f);
-            Playback.FadeDelay = -1.f;
-        }
-    }
     const auto& Explorer = Yacht.Explorer();
+    const auto& Entry=Explorer.LastWaterEntry();
+    if (Entry.Sequence!=LastEntry)
+    {
+        LastEntry=Entry.Sequence;
+        const float Force=FMath::SmoothStep(145.f,740.f,Entry.ImpactCmS);
+        if (Entry.ImpactCmS>=230.f) PlayFootstep(EFootstepSample::Entry,.26f+.27f*Force,1.08f-.15f*Force,9200.f);
+        else PlayFootstep(EFootstepSample::Lift,.18f,.89f,5300.f);
+    }
+    if (LastBreath!=Explorer.SwimBreathSequence() && bUnderwater)
+        PlayFootstep(EFootstepSample::Exhale,.108f,.97f,1460.f);
+    LastBreath=Explorer.SwimBreathSequence();
     const uint32 Stroke=Explorer.SwimStrokeSequence();
     if (LastSwimStroke!=Stroke && Explorer.Mode()==ESkipperMode::Swim)
     {
         const float Effort=Explorer.SwimEffort();
-        const float Depth=FMath::SmoothStep(.03f,1.2f,Explorer.DepthM());
-        PlayFootstep(EFootstepSample::Swim,FMath::Lerp(.30f,.47f,Effort),.97f+.11f*Effort,
-            FMath::Lerp(8800.f,1050.f,Depth),0.f,.51f);
+        const bool bFast=Explorer.FastStroke();
+        const auto Sample=bUnderwater ? (bFast ? EFootstepSample::Kick : EFootstepSample::Dive)
+                                     : (bFast ? EFootstepSample::Sprint : EFootstepSample::Swim);
+        PlayFootstep(Sample,(bUnderwater ? .19f : .225f)+.095f*Effort,.93f+.10f*Effort,
+            bUnderwater ? 1650.f : 7300.f);
     }
     LastSwimStroke=Stroke;
     const auto& Step = Explorer.LastFootfall();
     if (Step.Sequence == LastFootfall) return;
     LastFootfall = Step.Sequence;
     if (Explorer.Mode() != ESkipperMode::Shore && Explorer.Mode() != ESkipperMode::Deck) return;
-    using ESurface = USailingExplorer::EFootSurface;
-    const float Force = Step.Strength * (Step.bRunning ? 1.20f : 1.f);
-    const float Pace = Step.bRunning ? 1.07f : 1.f;
-    switch (Step.Surface)
-    {
-    case ESurface::Deck:
-    case ESurface::Wood:
-        PlayFootstep(EFootstepSample::Deck, .31f * Force, Pace, 6500.f, 85.f, .29f);
-        break;
-    case ESurface::Sand:
-        PlayFootstep(EFootstepSample::Sand, .36f * Force, .97f * Pace, 6200.f, 70.f, .33f);
-        break;
-    case ESurface::WetSand:
-        PlayFootstep(EFootstepSample::Sand, .37f * Force, .93f * Pace, 2700.f, 70.f, .32f);
-        break;
-    case ESurface::Grass:
-        PlayFootstep(EFootstepSample::Grass, .32f * Force, Pace, 6400.f, 75.f, .31f);
-        break;
-    case ESurface::Tile:
-        PlayFootstep(EFootstepSample::Tile, .27f * Force, Pace, 6500.f, 100.f, .26f);
-        break;
-    case ESurface::Metal:
-        PlayFootstep(EFootstepSample::Metal, .23f * Force, Pace, 6000.f, 100.f, .27f);
-        break;
-    case ESurface::Asphalt:
-    case ESurface::Rock:
-        PlayFootstep(EFootstepSample::Ground, .32f * Force, Pace, 7600.f, 75.f, .29f);
-        break;
-    case ESurface::Water:
-        {
-            // Blend a dull footfall at the waterline into the full slosh at knee depth.
-            const float Deep = FMath::SmoothStep(.06f, .45f, Step.WaterDepthM);
-            const float Gain = (.20f + .26f * Deep) * Force;
-            const float Pitch = (.93f + .07f * Deep) * (Step.bRunning ? 1.08f : 1.f);
-            const float LowPass = Deep > .92f ? 0.f : 1300.f + 5600.f * Deep * Deep;
-            const float Length = (.42f + .58f * Deep) * (Step.bRunning ? .8f : 1.2f);
-            PlayFootstep(EFootstepSample::Water, Gain, Pitch, LowPass, 0.f, Length);
-            break;
-        }
-    }
+    const int32 Surface = int32(Step.Surface);
+    auto& Bank = Step.bRunning ? RunBanks[Surface] : WalkBanks[Surface];
+    const auto& Profile = StepSounds[Surface];
+    // Preserve each take's attack and decay. Travel distance already sets the cadence.
+    const float Depth = Step.Surface == USailingExplorer::EFootSurface::Water
+        ? FMath::SmoothStep(.06f, .45f, Step.WaterDepthM) : 0.f;
+    PlayContact(Bank, (Profile.Gain + .07f * Depth) * Step.Strength, 1.f - .13f * Depth,
+                Profile.LowPass + 1900.f * Depth);
 }
 
 void USailingVoyageSound::FillBlock(float Speed, float Weather, float Depth)
 {
-    // Sea, wind, splashes and the onboard band share a short ambience queue.
+    // The ambient queue stays independent of the contact-driven water sounds.
     static constexpr int Notes[] = {9, 9, 9, 9, 9, 9, 9, 5, 2, 5,  9,  9,  7,  7, 7, 7, 7, 7, 7, 4, 0, 4,
                                     7, 7, 9, 9, 9, 9, 9, 9, 9, 10, 12, 14, 12, 9, 7, 4, 0, 2, 2, 2, 2, 2};
     const float Wet = FMath::Clamp(Depth / .8f, 0.f, 1.f);
-    const bool bCity=CityAudio.Machinery+CityAudio.Crowd+CityAudio.Tyres+CityAudio.Fire+CityAudio.Welding+CityAudio.Rain>.003f;
+    const bool bCity=CityAudio.Machinery+CityAudio.Tyres+CityAudio.Fire+CityAudio.Welding+CityAudio.Rain>.003f;
     for (int32 I = 0; I < Block; ++I, ++SampleIndex)
     {
         const double T = double(SampleIndex) / Rate;
@@ -621,7 +729,8 @@ void USailingVoyageSound::FillBlock(float Speed, float Weather, float Depth)
         LowNoise += (Noise - LowNoise) * .035f;
         SeaNoise += (LowNoise - SeaNoise) * .065f;
         const float Surf = .65f + .35f * SinTone(T * .19 + .18f * SinTone(T * .47));
-        float Sample = SeaNoise * (.45f + .25f * Weather) + LowNoise * (.22f + .13f * Speed) * Surf * (1 - .8f * Wet);
+        float Sample = SeaNoise * (.235f + .15f * Weather) + LowNoise * (.095f + .043f * Speed) * Surf;
+        Sample *= 1.f-.78f*Wet;
         const double Burst = double(SampleIndex - BurstStart) / Rate;
         if (Burst < .43) Sample += LowNoise * .85f * FMath::Exp(-7 * Burst);
         if (bCity)
@@ -633,7 +742,6 @@ void USailingVoyageSound::FillBlock(float Speed, float Weather, float Depth)
             Sample*=1.f-.68f*CityAudio.Enclosure;
             Sample+=CityAudio.Machinery*(.011f*SinTone(T*51.9)+.006f*SinTone(T*103.6)+.045f*SeaNoise);
             Sample+=CityAudio.Tyres*.18f*(LowNoise-.70f*SeaNoise)*(.74f+.26f*Surf);
-            Sample+=CityAudio.Crowd*.19f*(VoiceBand-.70f*LowNoise)*Breath;
             Sample+=CityAudio.Rain*(Noise-VoiceBand)*(.016f+.07f*Crackle);
             Sample+=CityAudio.Fire*(Crackle*(Noise+1.f)*.23f+LowNoise*.045f);
             Sample+=CityAudio.Welding*(.095f*(Noise-LowNoise)+.035f*SinTone(T*109.)*Breath);
@@ -658,24 +766,16 @@ void USailingVoyageSound::UpdateAircraft(const ASailingPlayerController& Player,
 {
     const auto* Weather = Player.WorldWeather();
     const auto* Flight = Weather && Weather->AircraftSound() ? &Weather->AircraftSound().GetValue() : nullptr;
-    if (!Flight || !AircraftRecording || Flight->ClosestRangeM >= 695.f)
+    if (!Flight)
     {
         if (AircraftVoice && AircraftVoice->IsPlaying()) AircraftVoice->Stop();
         return;
     }
-    // The rise, pitch change and recession are in the recording. Its loudest
-    // quarter-second starts at 2.0 s. Align the middle of that interval with the pass.
-    constexpr float RecordedPeakS = 2.125f;
-    const float Offset = RecordedPeakS + Flight->SecondsAfterClosest;
-    if (Offset < 0.f || Offset >= AircraftRecording->GetDuration())
-    {
-        if (AircraftVoice && AircraftVoice->IsPlaying()) AircraftVoice->Stop();
-        return;
-    }
+    USoundWave* Engine=Flight->bStunt ? StuntRecording.Get() : BannerRecording.Get();
     if (!AircraftVoice)
     {
         if (!GetWorld()->AllowAudioPlayback()) return;
-        AircraftVoice = MakeVoice(AircraftRecording, TEXT("PropellerVoice"));
+        AircraftVoice = MakeVoice(Engine, TEXT("PropellerVoice"));
         AircraftVoice->bAllowSpatialization = true;
         FSoundAttenuationSettings Attenuation;
         Attenuation.bSpatialize = true;
@@ -683,15 +783,20 @@ void USailingVoyageSound::UpdateAircraft(const ASailingPlayerController& Player,
         AircraftVoice->AdjustAttenuation(Attenuation);
         AircraftVoice->SetLowPassFilterEnabled(true);
     }
-    AircraftGain = .62f * (1.f - FMath::SmoothStep(100.f, 695.f, Flight->ClosestRangeM)) / (1.f + 4.f * Depth);
-    AircraftVoice->SetWorldLocation(Flight->PositionCm);
-    AircraftVoice->SetVolumeMultiplier(AircraftGain * Volume(ESailingAudioBus::World));
-    AircraftVoice->SetLowPassFilterFrequency(FMath::Lerp(14500.f, 650.f, FMath::SmoothStep(.07f, .9f, Depth)));
-    if (PlayedAircraftPass != Flight->Pass)
+    if (AircraftVoice->GetSound()!=Engine)
     {
-        PlayedAircraftPass = Flight->Pass;
-        AircraftVoice->Play(Offset);
+        AircraftVoice->Stop();
+        AircraftVoice->SetSound(Engine);
     }
+    const float Range=Flight->RangeM;
+    const float DistanceGain=1.f/FMath::Sqrt(1.f+FMath::Square(Range/118.f));
+    AircraftGain=(Flight->bStunt ? .54f : .47f)*Flight->Envelope*DistanceGain/(1.f+3.f*Depth);
+    AircraftVoice->SetWorldLocation(Flight->PositionCm);
+    AircraftVoice->SetVolumeMultiplier(AircraftGain*Volume(ESailingAudioBus::World));
+    AircraftVoice->SetPitchMultiplier(343.f/(343.f+FMath::Clamp(Flight->RecessionMps,-60.f,60.f)));
+    const float Air=FMath::Lerp(12800.f,3200.f,FMath::SmoothStep(80.f,600.f,Range));
+    AircraftVoice->SetLowPassFilterFrequency(FMath::Lerp(Air,650.f,FMath::SmoothStep(.07f,.9f,Depth)));
+    if (!AircraftVoice->IsPlaying()) AircraftVoice->Play();
 }
 
 void USailingVoyageSound::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTick)
@@ -733,23 +838,15 @@ void USailingVoyageSound::Update(const ASailingPlayerController& Player, const A
     { const float Enclosure=Target.Enclosure; Target={}; Target.Enclosure=Enclosure; }
     const float Blend=1.f-FMath::Exp(-DeltaTime*4.f);
     for (float FMeridianSoundLevels::* Level : {&FMeridianSoundLevels::Machinery,&FMeridianSoundLevels::Tyres,
-        &FMeridianSoundLevels::Crowd,&FMeridianSoundLevels::Fire,&FMeridianSoundLevels::Welding,&FMeridianSoundLevels::Rain,
+        &FMeridianSoundLevels::Fire,&FMeridianSoundLevels::Welding,&FMeridianSoundLevels::Rain,
         &FMeridianSoundLevels::Enclosure}) CityAudio.*Level=FMath::Lerp(CityAudio.*Level,Target.*Level,Blend);
     UpdateUnderwater(Yacht, Depth, DeltaTime);
-    UpdateFootsteps(Yacht, DeltaTime);
-    const ASailingJetSki* Ski = Yacht.Explorer().MountedJetSki();
-    UpdateJetSki(Ski);
-    const auto& Helm = Yacht.ReadHelm();
+    UpdateFootsteps(Yacht);
+    FVector Ear, Front, Right;
+    Player.GetAudioListenerPosition(Ear,Front,Right);
+    UpdateTraffic(Yacht,Ear,Depth);
+    UpdateMotors(Yacht, Depth, DeltaTime);
     UpdateAircraft(Player, Depth);
-    const float Engine = !Ski && Helm.bEngineOn && bEngineAudible ? .25f + .75f * FMath::Abs(Helm.Throttle) : 0;
-    if (Engine > 0)
-    {
-        Diesel->SetPitchMultiplier(.75f + Engine*.75f);
-        DieselGain = (.14f + .51f * Engine) / (1.f + .18f * Depth);
-        Diesel->SetVolumeMultiplier(DieselGain * Volume(ESailingAudioBus::Engine));
-        if (!Diesel->IsPlaying()) Diesel->Play();
-    }
-    else if (Diesel->IsPlaying()) Diesel->Stop();
     for (int I = 0; I < BufferedBlocks && Wave->GetAvailableAudioByteCount() < Block * BufferedBlocks * int(sizeof(int16)); ++I)
         FillBlock(Yacht.GetVelocity().Size2D() * .002, Yacht.SeaFrame().Scale, Depth);
 }
@@ -765,8 +862,9 @@ void USailingVoyageSound::EndPlay(const EEndPlayReason::Type Reason)
     if (Radio) Radio->Stop();
     for (UAudioComponent* Voice : FootstepVoices)
         Voice->DestroyComponent();
-    for (auto* Voice : {Diesel.Get(), Horn.Get(), Bell.Get(), Speaker.Get(), Whale.Get(), UnderwaterBed.Get(),
+    for (auto* Voice : {Diesel.Get(), Horn.Get(), Bell.Get(), Speaker.Get(), Whale.Get(), SurfaceWhale.Get(), UnderwaterBed.Get(),
                         UnderwaterWhale.Get(), JetSkiVoice.Get(), AircraftVoice.Get()})
         if (Voice) Voice->DestroyComponent();
+    for (UAudioComponent* Voice : TrafficVoices) if (Voice) Voice->DestroyComponent();
     Super::EndPlay(Reason);
 }

@@ -54,9 +54,10 @@ public:
     struct FAircraftSound
     {
         FVector PositionCm;
-        int32 Pass;
-        float SecondsAfterClosest;
-        float ClosestRangeM;
+        float RangeM;
+        float RecessionMps;
+        float Envelope;
+        bool bStunt;
     };
     const TOptional<FAircraftSound>& AircraftSound() const { return LowAircraft; }
     void WhaleSpray(FVector SourceM, FVector Course, Sailing::FSeaFrame Frame, bool bBlow, float Strength);
@@ -66,6 +67,7 @@ public:
 
 private:
     friend class FSailingLocalFlights;
+    friend class FSailingAircraftSoundTest;
     friend class FSailingVolcanoCadence;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> LavaBombs;
     TOptional<FVector> VolcanoVentCm;
@@ -80,7 +82,6 @@ private:
     FVector FlightOrigin=FVector::ZeroVector, FlightAxis=FVector::RightVector, FlightAcross=FVector::ForwardVector;
     int32 FlightNumber=INDEX_NONE;
     double FlightHeights[33]={};
-    FVector StuntStations[51];
     UPROPERTY() TObjectPtr<UStaticMeshComponent> PortWingLight;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> StarboardWingLight;
     TOptional<FAircraftSound> LowAircraft;

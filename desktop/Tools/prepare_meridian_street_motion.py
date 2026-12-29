@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from prepare_meridian_motion import FPS, SOURCE, Rig, read_capture, write_motion
+from prepare_meridian_motion import FPS, SOURCE, Rig, qmatrix, quaternion, read_capture, write_motion
 
 RIGS=SOURCE.parents[1]/'characters/meridian/rigs.json'
 
@@ -19,7 +19,9 @@ def main():
     parser.add_argument('destination',type=Path)
     parser.add_argument('roles',nargs='*',help='Street rig names to bake; defaults to the entire cast')
     parser.add_argument('--locomotion-only',action='store_true',help='Bake one walk and a neutral standing pose per rig')
+    parser.add_argument('--gaits',action='store_true',help='Rebuild the shipped walking and waiting banks only')
     args=parser.parse_args()
+    roster=json.loads(RIGS.with_name('meshes.json').read_text())
     sources=json.loads((SOURCE/'takes.json').read_text())['sources']
     archive=json.loads((SOURCE/'performances.json').read_text())
     references=json.loads(RIGS.read_text())
@@ -42,6 +44,8 @@ def main():
         index=entry['variant']-1
         if args.locomotion_only and (group not in ('Walk','Wait') or index!=0):
             continue
+        if args.gaits and group not in ('Walk','Wait'):
+            continue
         if index%stride:
             continue
         take=capture(entry['take'])
@@ -53,10 +57,18 @@ def main():
             calm=capture(support['take'])
             standing=round((support['start_s']-calm[-1])*FPS)
         for role,rig in rigs.items():
+            if roster[role.removeprefix('Street')].get('locomotion_only') and (index or group not in ('Walk','Wait')):
+                continue
             loc,trans,speed=rig.retarget(take,start,end,group=='Walk',contacts,64. if group=='Dance' else 29.,
-                                        plant_soles=group!='Dance')
+                                        plant_soles=group!='Dance',fit_body=role if group in ('Walk','Wait') else None)
             if support:
-                balance,trans,_=rig.retarget(calm,standing,standing+end-start,False,[],plant_soles=True)
+                balance,trans,_=rig.retarget(calm,standing,standing+end-start,False,[],plant_soles=True,
+                                                fit_body=role if group=='Wait' else None)
+                if group=='Wait':
+                    # Changing pelvic support must not tip the neck or shoulders.
+                    old_hips=qmatrix(loc['hips'])
+                    new_hips=qmatrix(balance['hips'])
+                    loc['spine']=quaternion(np.swapaxes(new_hips,-2,-1)@old_hips@qmatrix(loc['spine']))
                 for bone,source in rig.mapping.items():
                     if source=='Hips' or any(part in source for part in ('Leg','Foot','Toe')):
                         loc[bone]=balance[bone]

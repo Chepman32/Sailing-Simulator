@@ -18,7 +18,7 @@ class USoundWaveProcedural;
 class FSailingMusicLibrary;
 #endif
 
-enum class ESailingCue : uint8 { Horn, Bell, Flare, Splash };
+enum class ESailingCue : uint8 { Horn, Bell, Flare, LiftWater };
 enum class ESailingAudioBus : uint8 { Music, World, Engine, Master, Ambience, Effects, People, Interface, Count };
 
 UCLASS()
@@ -27,6 +27,7 @@ class USailingVoyageSound : public UActorComponent
     GENERATED_BODY()
 public:
     USailingVoyageSound();
+    USoundWave* ResidentFootstep(int32 Surface);
     void LoadPreferences();
     void SavePreferences() const;
     void SetEnabled(bool bEnable);
@@ -41,6 +42,7 @@ public:
 #endif
     void Tune(int Direction);
     void Cue(ESailingCue Kind);
+    void WhaleSurface(FVector Position, bool bBlow, float Strength);
     void WhaleImpact(FVector Position, float Force);
     void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTick) override;
     void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -54,19 +56,14 @@ public:
     int64 SamplesWritten() const { return SampleIndex; }
 
 private:
-    enum class EFootstepSample : uint8 { Deck, Ground, Water, Sand, Grass, Tile, Metal, Swim, Count };
+    friend class FSailingTrafficAudioTest;
+    enum class EFootstepSample : uint8 { Swim, Sprint, Dive, Kick, Entry, Lift, Exhale, Count };
     struct FFootstepBank
     {
         int32 First = 0;
         int32 Count = 0;
         int32 Last = INDEX_NONE;
         TArray<int32, TInlineAllocator<10>> Remaining;
-    };
-    struct FFootstepPlayback
-    {
-        float Gain = 0.f;
-        float FadeDelay = -1.f;
-        float FadeSeconds = 0.f;
     };
     static constexpr int32 FootstepVoiceCount = 6;
 
@@ -75,11 +72,13 @@ private:
     void Update(const ASailingPlayerController& Player, const ASailingYachtPawn& Yacht, float DeltaTime);
     void UpdateUnderwater(const ASailingYachtPawn& Yacht, float Depth, float DeltaTime);
     float WhaleImpactVolume() const;
-    void UpdateJetSki(const ASailingJetSki* Ski);
+    void UpdateMotors(const ASailingYachtPawn& Yacht, float Depth, float DeltaTime);
+    void UpdateTraffic(const ASailingYachtPawn& Yacht, FVector Ear, float Depth);
     void UpdateAircraft(const ASailingPlayerController& Player, float Depth);
-    void UpdateFootsteps(const ASailingYachtPawn& Yacht, float DeltaTime);
-    void PlayFootstep(EFootstepSample Sample, float Gain, float Pitch,
-                      float LowPass = 0.f, float HighPass = 0.f, float MaxSeconds = 0.f);
+    void UpdateFootsteps(const ASailingYachtPawn& Yacht);
+    USoundWave* ChooseContact(FFootstepBank& Bank);
+    void PlayFootstep(EFootstepSample Sample, float Gain, float Pitch, float LowPass);
+    void PlayContact(FFootstepBank& Bank, float Gain, float Pitch, float LowPass);
     void UpdateVoiceVolumes();
     void ApplyStation();
     void TryServer();
@@ -96,7 +95,12 @@ private:
     UPROPERTY() TObjectPtr<USoundWave> WhaleRecording;
     UPROPERTY() TObjectPtr<USoundWave> UnderwaterRecording;
     UPROPERTY() TObjectPtr<USoundWave> JetSkiRecording;
-    UPROPERTY() TObjectPtr<USoundWave> AircraftRecording;
+    UPROPERTY() TObjectPtr<USoundWave> OutboardRecording;
+    UPROPERTY() TObjectPtr<USoundWave> BannerRecording;
+    UPROPERTY() TObjectPtr<USoundWave> StuntRecording;
+    UPROPERTY() TObjectPtr<USoundWave> FlukeRecording;
+    UPROPERTY() TObjectPtr<USoundWave> SpoutRecording;
+    UPROPERTY() TObjectPtr<UAudioComponent> SurfaceWhale;
     UPROPERTY() TArray<TObjectPtr<USoundWave>> UnderwaterCalls;
     UPROPERTY() TArray<TObjectPtr<USoundWave>> FootstepRecordings;
     UPROPERTY() TObjectPtr<UAudioComponent> Diesel;
@@ -107,6 +111,7 @@ private:
     UPROPERTY() TObjectPtr<UAudioComponent> UnderwaterWhale;
     UPROPERTY() TObjectPtr<UAudioComponent> JetSkiVoice;
     UPROPERTY() TObjectPtr<UAudioComponent> AircraftVoice;
+    UPROPERTY() TArray<TObjectPtr<UAudioComponent>> TrafficVoices;
     UPROPERTY() TArray<TObjectPtr<UAudioComponent>> FootstepVoices;
 #if PLATFORM_MAC
     TSharedPtr<FSailingMusicLibrary> LocalMusic;
@@ -124,15 +129,16 @@ private:
     float Levels[int32(ESailingAudioBus::Count)] = {1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f};
     float DieselGain = 0, JetSkiGain = 0, WhaleGain = 0;
     float AircraftGain = 0;
-    int32 PlayedAircraftPass = INDEX_NONE;
+    float DieselLoad = 0, CraftLoad = 0, SurfaceGain = 0;
     int32 NextWhaleCall = 0;
     int32 NextFootstepVoice = 0;
     FRandomStream FootstepRandom;
     FFootstepBank FootstepBanks[int32(EFootstepSample::Count)];
-    FFootstepPlayback FootstepPlayback[FootstepVoiceCount];
+    TArray<FFootstepBank> WalkBanks, RunBanks, ResidentBanks;
+    float FootstepGains[FootstepVoiceCount] = {};
     uint32 NoiseSeed = 134597;
     uint32 LastFootfall = 0;
-    uint32 LastSwimStroke=0;
+    uint32 LastSwimStroke=0, LastEntry=0, LastBreath=0;
     bool bEnabled = false, bExhausted = false, bStreamStarted = false, bEngineAudible = true;
     bool bPlaybackStarted = false;
     bool bUnderwater = false;

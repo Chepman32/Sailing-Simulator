@@ -114,10 +114,10 @@ export const SKIPPER_OUTFIT: FigureOutfit = {
 };
 
 /** Surface kinds, for the shader (`region` attribute). */
-const REGION = { skin: 0, shirt: 1, shorts: 2, shoes: 3, hair: 4, cap: 5, glasses: 6, sole: 7, frame: 8, eye: 9, lace: 10 } as const;
+const REGION = { skin: 0, shirt: 1, shorts: 2, shoes: 3, hair: 4, cap: 5, glasses: 6, sole: 7, frame: 8, eye: 9, lace: 10, nail: 11 } as const;
 type Region = (typeof REGION)[keyof typeof REGION];
 
-type Influence = readonly [BoneName, number][];
+type Influence = readonly [BoneName | number, number][];
 
 /** One piece of the body under construction, in the figure's rest space. */
 type Piece = {
@@ -178,7 +178,7 @@ function pushVertex(piece: Piece, style: PieceStyle, x: number, y: number, z: nu
   const weights: [number, number, number, number] = [0, 0, 0, 0];
   let total = 0;
   influence.slice(0, 4).forEach(([bone, weight], slot) => {
-    bones[slot] = BONE_INDEX.get(bone)!;
+    bones[slot] = typeof bone === "number" ? bone : BONE_INDEX.get(bone)!;
     weights[slot] = weight;
     total += weight;
   });
@@ -322,7 +322,7 @@ function tube(
   points: readonly THREE.Vector3[],
   radius: (t: number) => [number, number],
   segments: number,
-  options: { closed?: boolean; caps?: boolean; up?: THREE.Vector3 } = {},
+  options: { closed?: boolean; caps?: boolean; up?: THREE.Vector3; styles?: PieceStyle[] } = {},
 ): void {
   const closed = options.closed ?? false;
   const count = points.length;
@@ -361,7 +361,7 @@ function tube(
       const s = Math.sin(angle);
       pushVertex(
         piece,
-        style,
+        options.styles?.[index] ?? style,
         point.x + normal.x * c * up + binormal.x * s * across,
         point.y + normal.y * c * up + binormal.y * s * across,
         point.z + normal.z * c * up + binormal.z * s * across,
@@ -386,7 +386,7 @@ function tube(
       const p = points[ring]!;
       tangentAt(ring, tangent);
       const [across] = radius(ring === 0 ? 0 : 1);
-      const centre = pushVertex(piece, style, p.x + tangent.x * across * (flip ? -0.4 : 0.4), p.y + tangent.y * across * (flip ? -0.4 : 0.4), p.z + tangent.z * across * (flip ? -0.4 : 0.4), 0);
+      const centre = pushVertex(piece, options.styles?.[ring] ?? style, p.x + tangent.x * across * (flip ? -0.4 : 0.4), p.y + tangent.y * across * (flip ? -0.4 : 0.4), p.z + tangent.z * across * (flip ? -0.4 : 0.4), 0);
       for (let step = 0; step < segments; step += 1) {
         const a = base + ring * segments + step;
         const b = base + ring * segments + ((step + 1) % segments);
@@ -638,7 +638,7 @@ function figureSurface(material: THREE.MeshStandardMaterial, uniforms: FigureUni
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
          float kind = floor(vRegion + 0.5);
-         roughnessFactor = kind < 0.5 ? 0.46 + figureNoise(vRest * 90.0) * 0.12 : kind < 2.5 ? 0.9 : kind < 3.5 ? 0.55 : kind < 4.5 ? 0.6 : kind < 5.5 ? 0.8 : kind < 6.5 ? 0.04 : kind < 7.5 ? 0.85 : kind < 8.5 ? 0.35 : kind < 9.5 ? 0.12 : 0.8;`,
+         roughnessFactor = kind < 0.5 ? 0.46 + figureNoise(vRest * 90.0) * 0.12 : kind < 2.5 ? 0.9 : kind < 3.5 ? 0.55 : kind < 4.5 ? 0.6 : kind < 5.5 ? 0.8 : kind < 6.5 ? 0.04 : kind < 7.5 ? 0.85 : kind < 8.5 ? 0.35 : kind < 9.5 ? 0.12 : kind < 10.5 ? 0.8 : 0.31;`,
       )
       .replace(
         "#include <normal_fragment_maps>",
@@ -703,6 +703,7 @@ export class HumanFigure {
   readonly mesh: THREE.SkinnedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   /** Drive these each frame: seconds, and 0…1 how hard the apparent wind tugs at the clothes. */
   readonly uniforms: FigureUniforms = { uFigureTime: { value: 0 }, uFigureWind: { value: 0.3 } };
+  private readonly digits: Record<"L" | "R", THREE.Bone[][]> = { L: [], R: [] };
   private readonly bones = new Map<BoneName, THREE.Bone>();
   private readonly scratchA = new THREE.Vector3();
   private readonly scratchB = new THREE.Vector3();
@@ -713,7 +714,7 @@ export class HumanFigure {
   private readonly meshQuaternionInverse = new THREE.Quaternion();
   private static readonly DOWN = new THREE.Vector3(0, -1, 0);
 
-  constructor(outfit: FigureOutfit = SKIPPER_OUTFIT) {
+  constructor(outfit: FigureOutfit = SKIPPER_OUTFIT, articulateHands = false) {
     const rest = new Map<BoneName, THREE.Vector3>();
     for (const definition of BONES) {
       const bone = new THREE.Bone();
@@ -725,7 +726,9 @@ export class HumanFigure {
       if (definition.parent) this.bones.get(definition.parent)!.add(bone);
     }
 
+    const skeleton = Array.from(this.bones.values());
     const colors: Record<Region, THREE.Color> = {
+      [REGION.nail]: new THREE.Color(outfit.skin).lerp(new THREE.Color(0xd89686), 0.58),
       [REGION.skin]: new THREE.Color(outfit.skin),
       [REGION.shirt]: new THREE.Color(outfit.shirt),
       [REGION.shorts]: new THREE.Color(outfit.shorts),
@@ -1291,6 +1294,58 @@ export class HumanFigure {
           false,
           true,
         );
+        // Only the playable skipper needs articulated fingers. Keep the static
+        // traders on the smaller skeleton and the same material and draw call.
+        const digit = (path: THREE.Vector3[], radius: (t: number) => [number, number], thumb = false) => {
+          if (!articulateHands) {
+            tube(piece, style, path, radius, 10);
+            return;
+          }
+          const first = skeleton.length;
+          const pivots = thumb ? [0, 4] : [0, 3, 6];
+          const joints: THREE.Bone[] = [];
+          let anchor = rest.get(`hand${side}`)!;
+          let parent = this.bone(`hand${side}`);
+          for (const ring of pivots) {
+            const joint = new THREE.Bone();
+            joint.name = `Digit_${side}_${this.digits[side].length}_${joints.length}`;
+            joint.position.subVectors(path[ring]!, anchor);
+            parent.add(joint);
+            anchor = path[ring]!;
+            parent = joint;
+            skeleton.push(joint);
+            joints.push(joint);
+          }
+          this.digits[side].push(joints);
+          const styles = path.map((_, ring): PieceStyle => {
+            const segment = Math.min(pivots.length - 1, Math.floor(ring / pivots[1]!));
+            const previous = segment ? first + segment - 1 : BONE_INDEX.get(`hand${side}`)!;
+            const weight = ring === pivots[segment] ? 0.5 : 1;
+            return { ...style, influence: () => [[first + segment, weight], [previous, 1 - weight]] };
+          });
+          tube(piece, style, path, radius, 10, { styles });
+          // Shallow plate on the dorsal surface, bound to the distal phalanx.
+          const end = path[path.length - 1]!;
+          const axis = end.clone().sub(path[path.length - 3]!).normalize();
+          const width = new THREE.Vector3(1, 0, 0);
+          const back = width.clone().cross(axis).normalize();
+          width.crossVectors(axis, back).normalize();
+          const [rx, rz] = radius(0.9);
+          const pale = new THREE.Color(0xe4c6a9);
+          sheet(piece, {
+            ...styles[styles.length - 1]!,
+            region: () => REGION.nail,
+            color: (_, x, y, z) => {
+              const along = (x - end.x) * axis.x + (y - end.y) * axis.y + (z - end.z) * axis.z;
+              return paint(REGION.nail).lerp(pale, 0.58 * smooth(-0.003, -0.001, along));
+            },
+          }, 6, 5, (u, v) => {
+            const across = u * 2 - 1;
+            return end.clone().addScaledVector(axis, rx * (1.52 * v - 1.65))
+              .addScaledVector(width, rx * across * (0.55 + 0.13 * Math.sin(Math.PI * v)))
+              .addScaledVector(back, rz * (1.04 + 0.09 * Math.sin(Math.PI * v) - 0.26 * across ** 2));
+          }, back);
+        };
         // Four fingers, three phalanges each, curled into a loose grip
         // (toward +Z, the palm's side).
         const fingers = [
@@ -1317,7 +1372,7 @@ export class HumanFigure {
             }
           });
           const r = finger.radius;
-          tube(piece, style, points, (t) => [r * (1 - 0.22 * t) * (1 + 0.08 * Math.sin(t * Math.PI * 3)), r * 0.86 * (1 - 0.25 * t)], 10, { up: new THREE.Vector3(0, 0, 1) });
+          digit(points, (t) => [r * (1 - 0.22 * t) * (1 + 0.08 * Math.sin(t * Math.PI * 3)), r * 0.86 * (1 - 0.25 * t)]);
           // The knuckle under the skin.
           sculpt(piece, style, start.clone().add(new THREE.Vector3(0, 0.002, -0.003)), () => r * 1.05, 8, 6);
         }
@@ -1334,7 +1389,7 @@ export class HumanFigure {
             ),
           );
         }
-        tube(piece, style, thumb, (t) => [0.0125 * (1 - 0.32 * t), 0.0105 * (1 - 0.3 * t)], 10, { up: new THREE.Vector3(0, 0, 1) });
+        digit(thumb, (t) => [0.0125 * (1 - 0.32 * t), 0.0105 * (1 - 0.3 * t)], true);
         // The ball of the thumb on the palm.
         sculpt(piece, style, new THREE.Vector3(x0 - sign * 0.017, wrist - 0.035, z0 + 0.012), (d) => 1 / Math.sqrt((d.x / 0.014) ** 2 + (d.y / 0.026) ** 2 + (d.z / 0.011) ** 2), 10, 8);
       });
@@ -1570,7 +1625,25 @@ export class HumanFigure {
     const root = this.bones.get("hips")!;
     this.mesh.add(root);
     this.mesh.updateMatrixWorld(true);
-    this.mesh.bind(new THREE.Skeleton(BONES.map((definition) => this.bones.get(definition.name)!)));
+    this.mesh.bind(new THREE.Skeleton(skeleton));
+  }
+
+  /** Open the grip with a short stagger from index to little finger. */
+  openHand(side: "L" | "R", amount: number): void {
+    const sign = side === "L" ? 1 : -1;
+    const chains = this.digits[side];
+    for (let i = 0; i < chains.length; i++) {
+      const joints = chains[i]!;
+      const t = smooth(i * 0.035, 1, amount);
+      if (joints.length === 2) {
+        joints[0]!.rotation.set(0.21 * t, 0, -sign * 0.48 * t);
+        joints[1]!.rotation.z = -sign * 0.18 * t;
+      } else {
+        joints[0]!.rotation.set(0.48 * t, 0, sign * (i - 1.5) * 0.075 * t);
+        joints[1]!.rotation.x = 0.72 * t;
+        joints[2]!.rotation.x = 0.56 * t;
+      }
+    }
   }
 
   bone(name: BoneName): THREE.Bone {
@@ -1579,7 +1652,7 @@ export class HumanFigure {
 
   /** Reset every joint to the neutral standing pose (rotations, and the hips' position). */
   resetPose(): void {
-    this.bones.forEach((bone) => bone.quaternion.identity());
+    for (const bone of this.mesh.skeleton.bones) bone.quaternion.identity();
     this.bones.get("hips")!.position.set(0, 0.96, 0);
   }
 

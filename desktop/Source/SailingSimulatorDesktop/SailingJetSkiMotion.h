@@ -17,7 +17,7 @@ struct FJetSkiMotion
     double SurgeMps() const { return FVector2D::DotProduct(VelocityMps, Bow()); }
     double Planing() const { return FMath::SmoothStep(4., 13., SurgeMps()); }
 
-    void Advance(double Throttle, double Steering, double Dt)
+    void Advance(double Throttle, double Steering, double Dt, double Thrust=1.)
     {
         Jet = FMath::FInterpTo(Jet, Throttle, Dt, 7.);
         const double PlaningLoad = Planing();
@@ -32,7 +32,7 @@ struct FJetSkiMotion
         const double Surge = FVector2D::DotProduct(VelocityMps, Ahead);
         const double Sway = FVector2D::DotProduct(VelocityMps, Beam);
         // The reverse bucket first slows forward motion and then backs up at low speed.
-        const double Acceleration = Jet * (Jet >= 0 ? 8.4 : Surge > .8 ? 11. : 3.6);
+        const double Acceleration = Jet * (Jet >= 0 ? 8.4*Thrust : Surge > .8 ? 11. : 3.6);
         const double Drag = .16 + .014 * FMath::Abs(Surge) + .13 * (1. - FMath::Abs(Jet));
         const double Forward = FMath::Clamp(Surge * FMath::Exp(-Drag * Dt) + Acceleration * Dt, -2.9, 22.);
         const double Across = Sway * FMath::Exp(-FMath::Lerp(5., 3.4, PlaningLoad) * Dt);

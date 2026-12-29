@@ -305,6 +305,20 @@ bool FMotoryachtHelmTest::RunTest(const FString&)
     for (int32 StepIndex=0;StepIndex<100;++StepIndex) Step();
     AddInfo(FString::Printf(TEXT("Berth departure: jet %.2f, speed %.2f m/s, travel %.2f m."),
         Craft->Drive().Jet,Craft->Drive().SpeedMps(),FVector::DistXY(Start,Craft->GetActorLocation())*.01));
+    if (World->AllowAudioPlayback() && PC->Sound().ReadyToPlay())
+    {
+        auto& Audio=PC->Sound();
+        Audio.TickComponent(.5f,LEVELTICK_All,nullptr);
+        UAudioComponent* Motor=nullptr;
+        for (auto* C : TInlineComponentArray<UAudioComponent*>(PC))
+            if (C->GetFName()==TEXT("JetSkiEngineVoice")) Motor=C;
+        const auto* Recording=Motor ? Cast<USoundWave>(Motor->GetSound()) : nullptr;
+        AddInfo(FString::Printf(TEXT("Helm motor %s, gain %.3f, pitch %.3f"),*GetNameSafe(Recording),
+            Motor ? Motor->VolumeMultiplier : 0.f,Motor ? Motor->PitchMultiplier : 0.f));
+        TestTrue(TEXT("Under power the mounted vessel has an audible looping MarineDiesel"),
+            Recording && Recording->GetFName()==TEXT("MarineDiesel") && Recording->bLooping &&
+            Motor->IsPlaying() && Motor->VolumeMultiplier>.52f*Audio.Volume(ESailingAudioBus::Engine));
+    }
     TestTrue(TEXT("W takes the selected hull clear of the berth"),
         Craft->HasLeftBerth() && FVector::DistSquaredXY(Start,Craft->GetActorLocation())>FMath::Square(330.) &&
         Craft->Drive().SpeedMps()>3.);

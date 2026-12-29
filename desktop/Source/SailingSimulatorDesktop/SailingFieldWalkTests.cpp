@@ -18,6 +18,9 @@
 #include "SailingFinds.h"
 #include "SailingIslandCoast.h"
 #include "SailingJetSki.h"
+#include "SailingVoyageSound.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundWave.h"
 #include "SailingMegaIsland.h"
 #include "SailingPlayerController.h"
 #include "SailingPortState.h"
@@ -985,6 +988,20 @@ bool FSailingVesselSideBoarding::RunTest(const FString&)
         Explorer.Advance(*Home,1.f/60.f);
     }
     Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W,IE_Released,0.f));
+    if (World->AllowAudioPlayback() && Player->Sound().ReadyToPlay())
+    {
+        auto& Audio=Player->Sound();
+        Audio.TickComponent(.5f,LEVELTICK_All,nullptr);
+        UAudioComponent* Motor=nullptr;
+        for (auto* C : TInlineComponentArray<UAudioComponent*>(Player))
+            if (C->GetFName()==TEXT("JetSkiEngineVoice")) Motor=C;
+        const auto* Recording=Motor ? Cast<USoundWave>(Motor->GetSound()) : nullptr;
+        AddInfo(FString::Printf(TEXT("Helm motor %s, gain %.3f, pitch %.3f"),*GetNameSafe(Recording),
+            Motor ? Motor->VolumeMultiplier : 0.f,Motor ? Motor->PitchMultiplier : 0.f));
+        TestTrue(TEXT("Under power the mounted vessel has an audible looping Outboard"),
+            Recording && Recording->GetFName()==TEXT("Outboard") && Recording->bLooping &&
+            Motor->IsPlaying() && Motor->VolumeMultiplier>.52f*Audio.Volume(ESailingAudioBus::Engine));
+    }
     TestTrue(TEXT("W drives the motorboat clear of the pier"),
         Tender->HasLeftBerth() && FVector::DistXY(Start,Tender->GetActorLocation())>330.);
     Tap(EKeys::E);

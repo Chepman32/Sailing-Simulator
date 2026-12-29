@@ -142,8 +142,6 @@ void ASailingWeather::UpdateAircraft(float Time, const FVector& Eye)
         // Climb for a nearby roof, then descend again once the course is clear.
         for (int32 I=1;I<UE_ARRAY_COUNT(FlightHeights);++I) FlightHeights[I]=FMath::Max(FlightHeights[I],FlightHeights[I-1]-15.);
         for (int32 I=UE_ARRAY_COUNT(FlightHeights)-2;I>=0;--I) FlightHeights[I]=FMath::Max(FlightHeights[I],FlightHeights[I+1]-15.);
-        if (Stunt)
-            for (int32 I=0; I<UE_ARRAY_COUNT(StuntStations); ++I) StuntStations[I]=FlightPosition(.5*I,true);
     }
     const bool Visible=Age<PassDuration;
     Floatplane->SetVisibility(Visible && !Stunt);
@@ -168,25 +166,13 @@ void ASailingWeather::UpdateAircraft(float Time, const FVector& Eye)
             PortWingLight->SetWorldLocation(P*100.-Tip);
             StarboardWingLight->SetWorldLocation(P*100.+Tip);
         }
-        // Project the listener onto the flight path. Account for the climbing turn
-        // as well as movement along the course since the plane appeared.
-        const FVector ListenerM = Eye * .01;
-        const double AbeamAge = ClosestApproach + FVector::DotProduct(ListenerM - FlightOrigin, FlightAxis) / FlightSpeed(Stunt);
-        double ClosestAge=AbeamAge;
-        if (Stunt)
-        {
-            // The flight path doubles back in the loop. Project onto each segment.
-            double Best=MAX_dbl;
-            for (int32 I=1; I<UE_ARRAY_COUNT(StuntStations); ++I)
-            {
-                const FVector A=StuntStations[I-1], AB=StuntStations[I]-A;
-                const double U=FMath::Clamp(FVector::DotProduct(ListenerM-A,AB)/FMath::Max(.01,AB.SizeSquared()),0.,1.);
-                const double D=FVector::DistSquared(ListenerM,A+U*AB);
-                if (D<Best) { Best=D;ClosestAge=(I-1+U)*.5; }
-            }
-        }
-        LowAircraft = FAircraftSound{P * 100., Pass, float(Age - ClosestAge),
-            float(FVector::Dist(ListenerM, FlightPosition(ClosestAge, Stunt)))};
+        // Follow the actual position through the loop. A nearest-point projection
+        // jumps between branches wherever the flight path doubles back.
+        const FVector Separation=P-Eye*.01;
+        const double RadialSpeed=FVector::DotProduct(Direction/.04,Separation.GetSafeNormal());
+        const double Edge=FMath::Min(Age,PassDuration-Age);
+        LowAircraft=FAircraftSound{P*100.,float(Separation.Size()),float(RadialSpeed),
+            float(FMath::SmoothStep(0.,1.4,Edge)),Stunt};
         if (Banner) UpdateBanner(Age);
         if (Stunt) UpdateSmoke(Age,Eye);
     }

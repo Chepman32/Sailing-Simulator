@@ -22,19 +22,25 @@ int32 PerformanceIndex(int32 Role,EPerformance Action,int32 Take)
     constexpr int32 BankSize=2*WalkAndWaitTakes+(PerformanceCount-2)*GestureTakes;
     const int32 A=int32(Action);
     const int32 Offset=A<2 ? A*WalkAndWaitTakes : 2*WalkAndWaitTakes+(A-2)*GestureTakes;
-    return Role*BankSize+Offset+Take;
+    return StreetPeople[Role].Frame*BankSize+Offset+Take;
 }
 
 FString ResidentMeshPath(int32 Person)
 {
-    return FString::Printf(TEXT("/Game/MegaIsland/People/Street/SK_%s"),StreetPeople[Person]);
+    return FString::Printf(TEXT("/Game/MegaIsland/People/Island/SK_%s"),StreetPeople[Person].Name);
 }
 
 FString ResidentClipPath(int32 Person,EPerformance Action,int32 Take)
 {
     const TCHAR* Family=PerformanceName(Action);
     const FString Name=FString::Printf(TEXT("A_%s_%02d"),Family,Take+1);
-    return FString::Printf(TEXT("/Game/MegaIsland/People/Motion/%s/%s/%s.%s"),StreetPeople[Person],Family,*Name,*Name);
+    return FString::Printf(TEXT("/Game/MegaIsland/People/Motion/%s/%s/%s.%s"),StreetPeople[StreetPeople[Person].Frame].Name,Family,*Name,*Name);
+}
+
+float BlinkWeight(double Elapsed,int32 Agent)
+{
+    const double T=FMath::Fmod(Elapsed,3.3+.217*(Agent%9));
+    return float(FMath::SmoothStep(.0,.075,T)*(1.-FMath::SmoothStep(.085,.205,T)));
 }
 
 uint8 NextPerformance(int32 Agent,EPerformance Action,uint16 Ordinal)
@@ -62,7 +68,7 @@ namespace
 // between takes obey the same constraint as an individual stride.
 struct FWalkingPose final : FAnimNode_ConvertLocalToComponentSpace
 {
-    FBoneReference Feet[2], Chest, Arms[2];
+    FBoneReference Feet[2];
     float Weight=0.f;
 
     void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override
@@ -70,13 +76,8 @@ struct FWalkingPose final : FAnimNode_ConvertLocalToComponentSpace
         FAnimNode_ConvertLocalToComponentSpace::CacheBones_AnyThread(Context);
         Feet[0].BoneName=TEXT("foot_L");
         Feet[1].BoneName=TEXT("foot_R");
-        Chest.BoneName=TEXT("chest");
-        Arms[0].BoneName=TEXT("upperarm_L");
-        Arms[1].BoneName=TEXT("upperarm_R");
         const auto& Bones=Context.AnimInstanceProxy->GetRequiredBones();
-        Chest.Initialize(Bones);
         for (auto& Foot : Feet) Foot.Initialize(Bones);
-        for (auto& Arm : Arms) Arm.Initialize(Bones);
     }
 
     void EvaluateComponentSpace_AnyThread(FComponentSpacePoseContext& Output) override
@@ -89,20 +90,8 @@ struct FWalkingPose final : FAnimNode_ConvertLocalToComponentSpace
         const FCompactPoseBoneIndex Ankles[]={Feet[0].GetCompactPoseIndex(Bones),Feet[1].GetCompactPoseIndex(Bones)};
         const FVector Left=Pose.GetComponentSpaceTransform(Ankles[0]).GetTranslation();
         const FVector Right=Pose.GetComponentSpaceTransform(Ankles[1]).GetTranslation();
-        // The opposite arm leads each step. Use the blended stride itself,
-        // so a speed change or a transition cannot put the swing out of phase.
-        const double Stride=Weight*FMath::Clamp((Left.Y-Right.Y)/55.,-1.,1.);
-        const auto Turn=[&](const FBoneReference& Bone,FVector Axis,double Degrees)
-        {
-            if (!Bone.IsValidToEvaluate(Bones)) return;
-            const auto Index=Bone.GetCompactPoseIndex(Bones);
-            auto Joint=Pose.GetComponentSpaceTransform(Index);
-            Joint.SetRotation(FQuat(Axis,FMath::DegreesToRadians(Degrees))*Joint.GetRotation());
-            Pose.SetComponentSpaceTransform(Index,Joint);
-        };
-        Turn(Chest,FVector::UpVector,-3.*Stride);
-        Turn(Arms[0],FVector::ForwardVector,-5.*Stride);
-        Turn(Arms[1],FVector::ForwardVector,5.*Stride);
+        // Shoulder counter-rotation and arm swing are in the individual
+        // captures. Only guard foot clearance during montage transitions.
         const double Spread=Weight*FMath::Max(0.,11.-(Left.X-Right.X));
         if (Spread<.01) return;
         // Move the swinging foot first. Preserve sole rotation, height and bone lengths.
@@ -186,6 +175,6 @@ float USailingCrowdMotion::WalkPhase(const UAnimSequence& Clip) const
 
 void USailingCrowdMotion::Attend(float Yaw,float Nod,float Gesture,float Dt)
 {
-    Head=FMath::RInterpTo(Head,FRotator(0.,Yaw,Nod),Dt,4.1f);
+    Head=FMath::RInterpTo(Head,FRotator(0.,FMath::Clamp(Yaw,-27.f,27.f),Nod*.67f),Dt,4.1f);
     Hand=FMath::FInterpTo(Hand,Gesture,Dt,5.2f);
 }

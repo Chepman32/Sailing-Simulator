@@ -1,9 +1,9 @@
-"""Import the prepared ship recordings and interface sprites into cooked Unreal packages."""
+"""Import the horn, bell and helm sprites. import_coastal_foley.py owns the motor loops."""
 from pathlib import Path
 import unreal
 
 source = Path(__file__).resolve().parents[1]/"Saved/CoastalSources"
-for name in ("MarineDiesel", "MarineHorn", "ShipBell", "HelmAtlas"):
+for name in ("MarineHorn", "ShipBell", "HelmAtlas"):
     ui = name == "HelmAtlas"
     task = unreal.AssetImportTask()
     task.filename = str(source/(name+(".png" if ui else ".wav")))
@@ -16,5 +16,5 @@ for name in ("MarineDiesel", "MarineHorn", "ShipBell", "HelmAtlas"):
         asset.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_EDITOR_ICON)
         asset.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
     else:
-        asset.set_editor_property("looping", name == "MarineDiesel")
+        asset.set_editor_property("looping", False)
     unreal.EditorAssetLibrary.save_loaded_asset(asset, only_if_is_dirty=False)

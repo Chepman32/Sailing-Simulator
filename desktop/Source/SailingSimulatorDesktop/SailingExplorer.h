@@ -61,10 +61,13 @@ public:
     float DepthM() const { return Depth; }
     bool ShowAirGauge() const { return State==ESkipperMode::Swim && Depth>.04f; }
     FVector ShoreFooting() const { return Feet; }
+    float TankScale() const;
+    float ReserveFraction() const;
     float AirFraction() const { return Air; }
     double SwimSpeedCmS() const { return State==ESkipperMode::Swim ? Velocity.Size() : 0.; }
     uint32 SwimStrokeSequence() const { return SwimStrokes; }
     uint32 SwimBreathSequence() const { return SwimBreaths; }
+    bool FastStroke() const { return bFastStroke; }
     float SwimEffort() const { return StrokeEffort; }
     void HitByTraffic(float SpeedMps);
     float HealthFraction() const { return Health; }
@@ -76,7 +79,8 @@ public:
     float RationRemaining() const { return RationTime; }
     void EatRation();
     void UseReserveAir();
-    enum class EFootSurface : uint8 { Deck, Wood, Sand, WetSand, Grass, Rock, Water, Asphalt, Tile, Metal };
+    enum class EFootSurface : uint8 { Deck, Wood, Sand, WetSand, Grass, Rock, Water, Asphalt, Tile, Metal, Count };
+    static EFootSurface GroundFootSurface(const FHitResult& Hit, double WaterDepthCm);
     struct FFootfall
     {
         uint32 Sequence = 0;
@@ -190,6 +194,7 @@ private:
     FFootfall Footfall;
     FWaterEntry WaterEntry;
     float BreathTime = 0, RationTime = 0;
+    bool bFastStroke=false;
     float StrokePhase=0.f, StrokeEffort=0.f;
     uint32 SwimStrokes=0, SwimBreaths=0;
     bool bTrafficFall=false;

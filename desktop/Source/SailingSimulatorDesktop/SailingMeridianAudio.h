@@ -21,6 +21,8 @@ public:
     void EndPlay(EEndPlayReason::Type Reason) override;
     void Advance(ASailingMegaIsland& City, ASailingYachtPawn& Yacht, float Dt);
     void Event(FName Family, FVector Location=FVector::ZeroVector, float Gain=1.f);
+    FString Greet(ASailingMegaIsland& City, int32 Agent, bool bService);
+    float JawOpening(int32 Agent) const;
     void SetTraversalAudio(float LineLoad, FVector Anchor, float AirspeedMps, FVector Pilot);
     bool Step(FVector Contact, int32 Surface, float Force);
     bool Ready() const { return bReady; }
@@ -28,11 +30,20 @@ public:
     int32 LiveLoops() const { return Loops.Num(); }
 
 private:
-    struct FLoop { TWeakObjectPtr<UAudioComponent> Voice; FName Asset; };
+    friend class FSailingResidentSpeechTest;
+    void UpdateSpeech(ASailingMegaIsland& City, FVector Ear, float Depth);
+    bool Speak(ASailingMegaIsland& City, int32 Agent, int32 Line, float Gain);
+    void StopSpeech();
+    TWeakObjectPtr<UAudioComponent> Speech;
+    float SpeechLevel=0.f;
+    int32 Speaker=INDEX_NONE, Reply=INDEX_NONE, Topic=0, LastGreeting=INDEX_NONE;
+    double ReplyAt=0., NextChat=0.;
+    struct FLoop { TWeakObjectPtr<UAudioComponent> Voice; };
     void LoadBank();
     USoundBase* Find(const FString& Name) const;
     UAudioComponent* Voice(USoundBase* Source, FVector Location, bool bSpatial, float Gain, bool bUI=false);
     UAudioComponent* Loop(FName Key, const FString& Asset, FVector Location, float Gain, bool bSpatial=true);
+    UAudioComponent* Loop(FName Key, USoundBase* Recording, FVector Location, float Gain, bool bSpatial=true);
     void Mix(const USailingVoyageSound& Sound);
     void Silence();
     void Engine(FName Slot, const FString& Profile, FVector Location, double Speed, double Max, float Load);
@@ -47,7 +58,6 @@ private:
     FRandomStream Random;
     double UntilUpdate=0;
     uint8 LastMode=255;
-    uint32 LastEntry=0, LastBreath=0;
     int32 AnnouncedEvent=INDEX_NONE;
     float LineTension=0,GliderSpeed=0,LastRoadSpeed=0;
     double BrakeCooldown=0;

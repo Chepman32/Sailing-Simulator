@@ -32,8 +32,8 @@ def asset_task(file, folder, name):
     return task
 
 
-def import_texture(role, suffix, source=SOURCE):
-    folder=ROOT+'/Textures'
+def import_texture(role, suffix, source=SOURCE, root=ROOT):
+    folder=root+'/Textures'
     name=f'{role}_{suffix}'
     path=folder+'/'+name
     task=asset_task(source/(name+'.png'),folder,name)
@@ -41,7 +41,7 @@ def import_texture(role, suffix, source=SOURCE):
     texture=LIB.load_asset(path)
     if not texture:
         raise RuntimeError(path)
-    is_color=suffix=='BaseColor'
+    is_color=suffix in ('BaseColor','Skin','Color')
     texture.set_editor_property('srgb',is_color)
     texture.set_editor_property('lod_group',u.TextureGroup.TEXTUREGROUP_CHARACTER if is_color
                                 else u.TextureGroup.TEXTUREGROUP_CHARACTER_NORMAL_MAP)
@@ -58,29 +58,51 @@ def finish(role, color, normal, hair):
     folder=ROOT+'/Materials'
     path=folder+'/'+name
     if LIB.does_asset_exist(path):
-        return LIB.load_asset(path)
-    asset=TOOLS.create_asset(name,folder,u.Material,u.MaterialFactoryNew())
+        asset=LIB.load_asset(path)
+        if not os.environ.get('MERIDIAN_FINISHES_ONLY'):
+            return asset
+        EDIT.delete_all_material_expressions(asset)
+    else:
+        asset=TOOLS.create_asset(name,folder,u.Material,u.MaterialFactoryNew())
     asset.set_editor_property('two_sided',hair)
     if hair:
         asset.set_editor_property('blend_mode',u.BlendMode.BLEND_MASKED)
         asset.set_editor_property('opacity_mask_clip_value',.34)
     nodes=mat.texture_nodes(asset,dict(color=color,**({'normal':normal} if normal else {})))
     paint=mat.expression(asset,u.MaterialExpressionVertexColor)
-    mat.assign(nodes['color'],PROP.MP_BASE_COLOR)
+    color_node=nodes['color']
+    if role=='Jacket':
+        # The source contains grey placeholder tiles for scalp cards,
+        # skin below the sleeves and nail beds. Keep the face and the
+        # textured wardrobe untouched.
+        uv=mat.expression(asset,u.MaterialExpressionTextureCoordinate)
+        shader="""
+            float2 tile=floor(float2(UV.x,1.-UV.y)/.1875);
+            if (tile.y==1. && tile.x==2.) return C*float3(.62,.34,.22);
+            if (tile.y==1. && tile.x==4.) return C*float3(.73,.40,.31);
+            if (tile.y==0. && tile.x==0.) return C*float3(.065,.039,.025);
+            if (tile.y==2. && tile.x==0.) return C*.033;
+            return C;
+        """
+        color_node=mat.shader(asset,shader,{'C':color_node,'UV':uv},mat.OUTPUT.CMOT_FLOAT3)
+    mat.assign(color_node,PROP.MP_BASE_COLOR)
     if normal:
         mat.assign(nodes['normal'],PROP.MP_NORMAL)
     if hair:
         mat.assign(nodes['color'],PROP.MP_OPACITY_MASK,'A')
-    mat.assign(mat.shader(asset,'return clamp(R,.26,.93);',{'R':(paint,'R')},mat.OUTPUT.CMOT_FLOAT1),PROP.MP_ROUGHNESS)
-    mat.assign(paint,PROP.MP_METALLIC,'G')
-    mat.assign(mat.number(asset,.36 if hair else .48),PROP.MP_SPECULAR)
+    # Several GLBs supply an unconnected default metallic factor of 1
+    # even on fabric. Treat the street wardrobe as dielectric and give
+    # dyed cloth a broader lobe than a lacquered or polished surface.
+    mat.assign(mat.shader(asset,'return clamp(.43+.48*R,.55,.90);',{'R':(paint,'R')},mat.OUTPUT.CMOT_FLOAT1),PROP.MP_ROUGHNESS)
+    mat.assign(mat.number(asset,.0),PROP.MP_METALLIC)
+    mat.assign(mat.number(asset,.30 if hair else .32),PROP.MP_SPECULAR)
     EDIT.set_material_usage(asset,u.MaterialUsage.MATUSAGE_SKELETAL_MESH)
     EDIT.recompile_material(asset)
     save(asset)
     return asset
 
 
-def import_human_mesh(file, folder, target, skeleton=None, physics_body=True):
+def import_human_mesh(file, folder, target, skeleton=None, physics_body=True, morphs=False):
     task=asset_task(file,folder,target)
     task.set_editor_property('factory',u.FbxFactory())
     ui=u.FbxImportUI()
@@ -91,6 +113,7 @@ def import_human_mesh(file, folder, target, skeleton=None, physics_body=True):
     if skeleton:
         ui.set_editor_property('skeleton',skeleton)
     skeletal=ui.skeletal_mesh_import_data
+    skeletal.set_editor_property('import_morph_targets',morphs)
     skeletal.set_editor_property('convert_scene',True)
     skeletal.set_editor_property('convert_scene_unit',True)
     skeletal.set_editor_property('normal_import_method',u.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS_AND_TANGENTS)
@@ -123,9 +146,12 @@ def import_person(role, entry):
         save(physics)
     save(skeleton)
     save(mesh)
+    return reference_pose(skeleton,entry['parents'],role)
+
+
+def reference_pose(skeleton,parents,role):
     pose=u.AnimPoseExtensions.get_reference_pose(skeleton)
     reference={}
-    parents=entry['parents']
     names=pose.get_bone_names()
     for index,bone in enumerate(names):
         name=str(bone)
@@ -139,8 +165,29 @@ def import_person(role, entry):
         q=transform.rotation
         s=transform.scale3d
         reference[name]=[parent or '',[t.x,t.y,t.z],[q.x,q.y,q.z,q.w],[s.x,s.y,s.z]]
-    u.log(f'MERIDIAN STREET MESH {target}, {len(reference)} joints, {len(slots)} materials')
+    u.log(f'MERIDIAN STREET MESH {role}, {len(reference)} joints')
     return reference
+
+
+def update_fit(role):
+    # Reuse the shipped skeleton, materials, physics assets and animation
+    # references. Only the render mesh and its LODs change.
+    target='SK_Street'+role
+    old=LIB.load_asset(f'{ROOT}/{target}')
+    skeleton=old.get_editor_property('skeleton')
+    physics=old.get_editor_property('physics_asset')
+    slots=list(old.get_editor_property('materials'))
+    source=Path(__file__).resolve().parents[1]/'Saved/CoastalSources/Residents'
+    mesh=import_human_mesh(source/(role+'.fbx'),ROOT,target,skeleton,False)
+    if mesh.get_editor_property('skeleton')!=skeleton or len(mesh.get_editor_property('materials'))!=len(slots):
+        raise RuntimeError(f'Incompatible mesh for {role}')
+    mesh.set_editor_property('materials',slots)
+    mesh.set_editor_property('physics_asset',physics)
+    mesh.set_editor_property('shadow_physics_asset',physics)
+    if not MESHEditor.regenerate_lod(mesh,4):
+        raise RuntimeError(f'No distance levels for {target}')
+    save(mesh)
+    u.log(f'Updated the fitted skin of {role}')
 
 
 if __name__=='__main__':
@@ -150,6 +197,19 @@ if __name__=='__main__':
     references=json.loads(record.read_text()) if record.exists() else {}
     for name,entry in json.loads((SOURCE/'meshes.json').read_text()).items():
         if selected and name not in selected:
+            continue
+        if os.environ.get('MERIDIAN_FITTED_ONLY'):
+            if name in ('Jacket','Mike','Scan','Standing'):
+                update_fit(name)
+            continue
+        if os.environ.get('MERIDIAN_FINISHES_ONLY'):
+            color=LIB.load_asset(f'{ROOT}/Textures/{name}_BaseColor')
+            normal=LIB.load_asset(f'{ROOT}/Textures/{name}_Normal') if entry['normal'] else None
+            if not color or (entry['normal'] and not normal):
+                raise ValueError(f'Missing maps for {name}')
+            finish(name,color,normal,False)
+            if LIB.does_asset_exist(f'{ROOT}/Materials/M_{name}Hair'):
+                finish(name,color,normal,True)
             continue
         references['Street'+name]=import_person(name,entry)
         record.write_text(json.dumps(references,indent=2)+'\n')

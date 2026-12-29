@@ -203,6 +203,8 @@ void ASailingWhales::Swim(ASailingYachtPawn& Yacht, float Dt)
         Point.Z=Waterline;
         Yacht.WhaleContact(Point,Strength,false);
         if (Weather) Weather->WhaleSpray(Point*.01,Pass.Direction,Yacht.SeaFrame(),bBlow,Strength);
+        if (auto* Player=Cast<ASailingPlayerController>(Yacht.GetController()))
+            Player->Sound().WhaleSurface(Point,bBlow,Strength);
         NearBubbles->Splash(Yacht,Point-Pass.Direction*145.,Pass.Direction,650.*Strength,bBlow ? 1.8f : 3.2f);
     };
     if (!Pass.bBlew && U<.58 && Blowhole.Z>=AtHead+2.)

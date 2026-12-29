@@ -2,6 +2,7 @@
 #include "Engine/Engine.h"
 #include "UnrealClient.h"
 #include "Engine/GameViewportClient.h"
+#include "GameFramework/HUDHitBox.h"
 #include "Slate/SceneViewport.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -27,6 +28,8 @@
 #include "SailingPlayerController.h"
 #include "SailingTrial.h"
 #include "SailingWallet.h"
+#include "SailingPhonePhotos.h"
+#include "SailingHands.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingPhoneFirstFindTest,"Sailing.Phone.FirstFind",
     EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
@@ -247,7 +250,10 @@ bool FSailingPhoneTest::RunTest(const FString&)
     for (const auto Item : {EItem::Driftwood,EItem::Fibre,EItem::Sailcloth,EItem::Salt})
         if (!PickOnStarterCay(Item)) return false;
     TestEqual(TEXT("Four different shore finds pay the first set bonus"),Wallet.Balance(),BeforeShore+2720);
+    const FVector ShoreEye=Diver.GetComponentLocation();
+    const auto Surface=[&]{ Diver.Arrive(*Yacht,ShoreEye-FVector(0,0,162.),true); };
     if (!PickOnStarterCay(EItem::Kelp)) return false;
+    Surface();
     Tap(EKeys::I);
     const int64 BeforePhone=Wallet.Balance();
     const int64 BeforeHint=Island.Economy->Revision;
@@ -280,6 +286,7 @@ bool FSailingPhoneTest::RunTest(const FString&)
     Tap(EKeys::I);
     for (const auto Item : {EItem::Wire,EItem::EmptyFlask})
         if (!PickOnStarterCay(Item)) return false;
+    Surface();
     Tap(EKeys::I);
     Tap(EKeys::One);
     const int64 BeforeReport=Wallet.Balance();
@@ -338,6 +345,9 @@ bool FSailingPhoneTest::RunTest(const FString&)
     TestTrue(TEXT("E picks up the cave pearl into the player's hold"),Wallet.Find(EItem::Pearl)!=INDEX_NONE);
     TestTrue(TEXT("E records the actual cave site"),Island.IsArtifactSiteTaken(Site));
     TestEqual(TEXT("Real cave pickup credits the journal discovery"),Wallet.Balance(),BeforeDive+1200);
+    Tap(EKeys::I);
+    TestTrue(TEXT("No phone at the cave floor"),Player->GetPanel()==ESailingPanel::None);
+    Surface();
     Tap(EKeys::I);
     Tap(EKeys::One);
     Tap(EKeys::Seven);
@@ -436,6 +446,59 @@ bool FCollectionBalanceTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingHandReachTest,"Sailing.Phone.HandReach",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FSailingHandReachTest::RunTest(const FString&)
+{
+    using namespace Sailing::Hands;
+    double Error=0.,Jump=0.;
+    for (int32 X=-4;X<=4;++X) for (int32 Z=-8;Z<=8;++Z)
+    {
+        const FVector Target(X*.94,.83,Z);
+        FThumbPose Last=PhoneThumb(Target,0.);
+        for (int32 I=0;I<=80;++I)
+        {
+            const auto Pose=PhoneThumb(Target,I/80.);
+            for (double Delta : {(Pose.Base-Pose.Knuckle).Size()-4.12,(Pose.Knuckle-Pose.Joint).Size()-3.18,
+                                 (Pose.Joint-Pose.Tip).Size()-2.69})
+                Error=FMath::Max(Error,FMath::Abs(Delta));
+            Jump=FMath::Max3(Jump,(Last.Knuckle-Pose.Knuckle).Size(),(Last.Joint-Pose.Joint).Size());
+            Last=Pose;
+        }
+        if (!Last.Pad.Equals(Target,.001)) return TestTrue(TEXT("Pad meets glass"),false);
+    }
+    AddInfo(FString::Printf(TEXT("153 reaches: max link error %.6f cm, max joint step %.3f cm"),Error,Jump));
+    TestTrue(TEXT("Constant thumb bone lengths"),Error<.001);
+    TestTrue(TEXT("No joint flips while flexing"),Jump<1.);
+    FSurface Surface;
+    int32 Count=0;
+    for (double Press : {0.,.5,1.})
+    {
+        Surface.PhoneGrip({-3.1,.83,6.7},Press);
+        if (!Count) Count=Surface.Vertices.Num();
+        TestEqual(TEXT("Regripping preserves vertex correspondence"),Surface.Vertices.Num(),Count);
+        TSet<uint8> Nails;
+        for (int32 I=Surface.Fingers;I<Surface.Vertices.Num();++I)
+        {
+            if (Surface.Vertices[I].ContainsNaN() || !Surface.Normals[I].IsNormalized() || Surface.UV[I].ContainsNaN())
+                return TestTrue(TEXT("Finite finger positions, normals and UVs"),false);
+            if (Surface.Colors[I].A>245) Nails.Add(Surface.Colors[I].A);
+        }
+        TestEqual(TEXT("One integrated nail per digit"),Nails.Num(),5);
+    }
+    Sailing::Phone::FTouch Touch;
+    Touch.Begin({.09,.12},NAME_None);
+    Touch.Age=Touch.PressTime()+.08f;
+    const auto Before=Touch.AimUV();
+    const double Reach=Touch.Pressure();
+    Touch.Begin({.9,.87},NAME_None);
+    TestTrue(TEXT("Retarget without snapping to rest"),Reach>0. && Touch.AimUV().Equals(Before) &&
+             FMath::IsNearlyEqual(Touch.Pressure(),Reach));
+    Touch.Age=Touch.ContactTime();
+    TestTrue(TEXT("Next press makes contact"),Touch.AimUV().Equals(Touch.UV) && FMath::IsNearlyEqual(Touch.Pressure(),1.));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingPhoneGlassTest,"Sailing.Phone.Reflection",
     EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 
@@ -509,15 +572,18 @@ public:
             if (Step>1) Tap(EKeys::Home);
             if (Step==1)
             {
-                // Click the centre of Messages in the dock, through the real viewport.
+                // Clicking a launcher icon must leave the app and thumb untouched.
                 auto* View=Player->GetWorld()->GetGameViewport()->GetGameViewport();
                 const FVector2D Pixels(View->GetSizeXY());
-                const FVector2D Point(Pixels.X*.5-.037*Pixels.Y,Pixels.Y*.672);
+                const FVector2D Point(Pixels.X*.5,Pixels.Y*.375);
                 const FGeometry Geometry=FGeometry::MakeRoot(Pixels,FSlateLayoutTransform());
                 const TSet<FKey> Buttons{EKeys::LeftMouseButton};
                 const FPointerEvent Event(0,Point,Point,Buttons,EKeys::LeftMouseButton,0,{});
                 View->OnMouseButtonDown(Geometry,Event);
                 View->OnMouseButtonUp(Geometry,Event);
+                Test.TestTrue(TEXT("Free look hides the cursor and ignores glass clicks"),
+                    !Player->bShowMouseCursor && Player->Phone().App==EApp::Home && Player->PhoneTouch().Pending.IsNone());
+                Tap(EKeys::One);
             }
             else if (Step<UE_ARRAY_COUNT(Apps)) Tap(Apps[Step]);
             else if (Step==9)
@@ -554,13 +620,21 @@ public:
             Frames=3;
             bRaised=true;
         }
+        if (Frames==4 && Player->PhoneTouch().Age<FTouch::Release)
+        {
+            Frames=3;
+            return false;
+        }
         if (Frames==4)
         {
             const EApp Expected=Step==0 || Step==10 ? EApp::Home : Step==9 ? EApp::Dialler : EApp(Step-1);
             Test.TestTrue(Screens[Step],Player->GetPanel()==ESailingPanel::Phone && Player->Phone().App==Expected);
-            Test.TestNotNull(TEXT("Rendered Back target"),Player->GetHUD()->GetHitBoxWithName(TEXT("PhoneBack")));
+            auto* HUD=CastChecked<ASailingTrialHUD>(Player->GetHUD());
+            FVector2D UV;
+            Test.TestTrue(TEXT("Rendered Back target"),HUD->PhoneTarget(TEXT("PhoneBack"),UV));
+            Test.TestNull(TEXT("No pointer hitbox on glass"),HUD->GetHitBoxWithName(TEXT("PhoneBack")));
             if (Step==0)
-                for (int32 I=0; I<8; ++I) Test.TestNotNull(TEXT("Launcher icon"),Player->GetHUD()->GetHitBoxWithName(FName(TEXT("PhonePage"),I+1)));
+                for (int32 I=0; I<int32(EApp::Home); ++I) Test.TestTrue(TEXT("Launcher icon"),HUD->PhoneTarget(FName(TEXT("PhonePage"),I+1),UV));
             if (!Folder.IsEmpty())
                 FScreenshotRequest::RequestScreenshot(Folder / (FString(Screens[Step])+TEXT(".png")),false,false);
         }
@@ -660,6 +734,224 @@ bool FSailingPocketTest::RunTest(const FString&)
         }
         Previous=Lift;
         return false;
+    }));
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingPhoneBankTest,"Sailing.Phone.Bank",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FSailingPhoneBankTest::RunTest(const FString&)
+{
+    using namespace Sailing::Phone;
+    auto* World=GEngine->GetCurrentPlayWorld();
+    auto* PC=World ? Cast<ASailingPlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Boat=PC ? PC->GetPawn<ASailingYachtPawn>() : nullptr;
+    if (!TestTrue(TEXT("Run on volatile Coral Pass"),Boat && Boat->Meridian() &&
+        FParse::Param(FCommandLine::Get(),TEXT("SailingMeridianVolatile")))) return false;
+    auto& City=*Boat->Meridian();
+    auto& Wallet=*World->GetGameInstance()->GetSubsystem<USailingWallet>();
+    City.InitFieldCollection(Wallet);
+    const TStrongObjectPtr<USailingPortSave> Profile(City.Economy.Get());
+    City.Economy=NewObject<USailingPortSave>(&City);
+    const auto Before=Wallet.Balance();
+    TArray<int32> Cargo;
+    Wallet.ReadSnapshot(Cargo);
+    ON_SCOPE_EXIT { City.Economy=Profile.Get(); Wallet.RestoreSnapshot(Before,Cargo); };
+    auto& P=City.Economy->State;
+    Wallet.RestoreSnapshot(1000,Cargo);
+    FState S;
+    const auto Pay=[&](EDeal Deal,int32 Amount=0)
+    {
+        S.Pending=Deal;
+        S.Amount=Amount;
+        City.PhoneTransaction(S,*Boat,Wallet);
+    };
+    Pay(EDeal::Deposit,300);
+    Pay(EDeal::Withdraw,310);
+    TestTrue(TEXT("No overdraft"),Wallet.Balance()==700 && P.Savings==300);
+    Pay(EDeal::Withdraw,100);
+    Pay(EDeal::Send,55);
+    TestTrue(TEXT("Ledger balances"),Wallet.Balance()==745 && P.Savings==200 && P.ContactTransfers.Num()==3 && P.ContactTransfers[0]==55);
+    Pay(EDeal::Tank);
+    TestFalse(TEXT("No free tank"),P.bExtendedTank);
+    Wallet.Credit(2000000);
+    Pay(EDeal::Stake);
+    TestEqual(TEXT("Influence rules apply remotely"),P.CompanyShares,0);
+    const auto Seconds=Boat->Explorer().AirSecondsAtDepth();
+    const auto Budget=Wallet.Balance();
+    Pay(EDeal::Tank); Pay(EDeal::Tank);
+    TestTrue(TEXT("Tank bought once and reserve volume conserved"),P.bExtendedTank && Wallet.Balance()==Budget-2800 &&
+        FMath::IsNearlyEqual(Boat->Explorer().AirSecondsAtDepth(),Seconds*1.5f,.01f) &&
+        FMath::IsNearlyEqual(Boat->Explorer().ReserveFraction()*1.5f,Sailing::Cargo::FlaskAir));
+    for (auto Deal : {EDeal::Car,EDeal::Buggy,EDeal::Offroad,EDeal::Launch})
+    {
+        const auto Price=City.PhoneOffer(Deal).Price;
+        const auto Start=Wallet.Balance();
+        Pay(Deal); Pay(Deal); Pay(Deal);
+        TestTrue(TEXT("Ownership and one engine upgrade"),City.PhoneOffer(Deal).bSold && Wallet.Balance()==Start-Price-Price/5);
+    }
+    const auto Funds=Wallet.Balance();
+    City.Economy->Revision=MAX_int64;
+    Pay(EDeal::Deposit,100);
+    TestTrue(TEXT("Failed save rolls back both accounts"),Wallet.Balance()==Funds && P.Savings==200);
+    City.Economy->Revision=20;
+    P.Influence=80;
+    Pay(EDeal::Stake); Pay(EDeal::Resort); Pay(EDeal::Penthouse);
+    TestTrue(TEXT("Tower projects use existing prices"),P.CompanyShares==1 && P.bResort && P.bPenthouse &&
+        Wallet.Balance()==Funds-68000-345000-920000);
+    TArray<uint8> Bytes;
+    UGameplayStatics::SaveGameToMemory(City.Economy,Bytes);
+    const auto* Saved=Cast<USailingPortSave>(UGameplayStatics::LoadGameFromMemory(Bytes));
+    TestTrue(TEXT("Phone upgrades and account survive save/load"),Saved && Saved->State.Valid() && Saved->State.EngineKits==15 &&
+        Saved->State.bExtendedTank && Saved->State.Savings==200 && Saved->State.ContactTransfers==P.ContactTransfers);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingPhoneAppsTest,"Sailing.Phone.Apps",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::NonNullRHI|EAutomationTestFlags::EngineFilter)
+bool FSailingPhoneAppsTest::RunTest(const FString&)
+{
+    using namespace Sailing::Phone;
+    auto* World=GEngine->GetCurrentPlayWorld();
+    auto* PC=World ? Cast<ASailingPlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Boat=PC ? PC->GetPawn<ASailingYachtPawn>() : nullptr;
+    if (!TestTrue(TEXT("Run on volatile Coral Pass"),Boat && Boat->Meridian() &&
+        FParse::Param(FCommandLine::Get(),TEXT("SailingMeridianVolatile")))) return false;
+    FString Dir,Motion;
+    FParse::Value(FCommandLine::Get(),TEXT("SailingPhoneShots="),Dir);
+    FParse::Value(FCommandLine::Get(),TEXT("SailingAppsMotion="),Motion);
+    ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=,this,Frame=0,Step=0,Wait=0,Shot=false]() mutable
+    {
+        if (++Frame>900) { AddError(TEXT("Phone apps timed out")); return true; }
+        auto* HUD=CastChecked<ASailingTrialHUD>(PC->GetHUD());
+        const auto Tap=[&](FKey Key)
+        {
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Pressed,1.f));
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Released,0.f));
+        };
+        const auto Select=[&](FName Name,int32 Row=0,int32 Column=0)
+        {
+            for (int32 I=0;I<=Row;++I) Tap(EKeys::Down);
+            for (int32 I=0;I<Column;++I) Tap(EKeys::Right);
+            TestTrue(TEXT("Keyboard reaches expected target"),PC->Phone().Focus==Name);
+            Tap(EKeys::Enter);
+        };
+        FVector2D Button;
+        if (!Motion.IsEmpty())
+            FScreenshotRequest::RequestScreenshot(Motion/FString::Printf(TEXT("%04d.png"),Frame),false,false);
+        const auto Capture=[&](const TCHAR* Label)
+        {
+            if (!Dir.IsEmpty() && Motion.IsEmpty()) FScreenshotRequest::RequestScreenshot(Dir/(FString(Label)+TEXT(".png")),false,false);
+        };
+        const auto& S=PC->Phone();
+        if (Step==0) { Tap(EKeys::I); ++Step; return false; }
+        if (Step==21) return Boat->PhoneLift()==0;
+        if (Step==17 && PC->PhoneTouch().Pressure()>.98 && PC->PhoneTouch().Age<PC->PhoneTouch().PressTime())
+            Capture(TEXT("FarReach"));
+        if (!Shot && Step==2 && PC->PhoneTouch().Pressure()>.97)
+        {
+            Capture(TEXT("Thumb"));
+            Shot=true;
+        }
+        if (Step==18 && S.bLocalMap && PC->PhoneTouch().Age>PC->PhoneTouch().PressTime()+.03f && PC->PhoneTouch().Age<.47f)
+            TestTrue(TEXT("Zoom passes through intermediate scales"),S.MapZoom>0 && S.MapZoom<1);
+        if (Boat->PhoneLift()<1.f || PC->PhoneTouch().Age<FTouch::Release) return false;
+        // A screenshot request captures the end of the frame. Let it finish before changing apps.
+        constexpr const TCHAR* Labels[]={TEXT(""),TEXT("Grid"),TEXT("Camera"),TEXT(""),TEXT("Gallery"),TEXT("Photo"),
+            TEXT(""),TEXT("Finance"),TEXT(""),TEXT("Transfer"),TEXT(""),TEXT("Focus"),TEXT("Market"),
+            TEXT(""),TEXT("Transport"),TEXT("Confirm"),TEXT(""),TEXT(""),TEXT("LocalMap"),TEXT(""),TEXT("Recent")};
+        if (++Wait==4 && *Labels[Step] && Step!=18) Capture(Labels[Step]);
+        if (Step==18 && Wait==20) Capture(TEXT("LocalMap"));
+        if (Step==2 && (Wait==1 || Wait==(Motion.IsEmpty() ? 4 : 11)))
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::D,Wait==1 ? IE_Pressed : IE_Released,Wait==1 ? 1.f : 0.f));
+        if (Wait<(Step==18 || Step==19 ? 25 : Motion.IsEmpty() ? 6 : 17)) return false;
+        Wait=0;
+        switch (Step++)
+        {
+        case 1:
+        {
+            FMinimalViewInfo Before,After;
+            Boat->CalcCamera(0.f,Before);
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseX,IE_Axis,80.f));
+            Boat->CalcCamera(0.f,After);
+            TestTrue(TEXT("Mouse turns the view with the phone up"),FMath::Abs(FRotator::NormalizeAxis(After.Rotation.Yaw-Before.Rotation.Yaw))>1.);
+            Select(AppButton(EApp::Camera),2);
+            break;
+        }
+        case 2: TestTrue(TEXT("Camera active"),S.App==EApp::Camera && PC->Photos() && HUD->PhoneTarget(TEXT("Shutter"),Button));
+            TestTrue(TEXT("WASD rotates the lens"),S.Aim.Yaw>0.);
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseWheelAxis,IE_Axis,1.f));
+            TestEqual(TEXT("Wheel leaves lens alone"),S.Zoom,1.f);
+            Tap(EKeys::Equals);
+            TestEqual(TEXT("Keyboard zooms lens"),S.Zoom,2.f);
+            Tap(EKeys::SpaceBar); break;
+        case 3: TestTrue(TEXT("Photo created"),PC->Photos() && PC->Photos()->Count()>0);
+            Tap(EKeys::Down); Tap(EKeys::Left); Tap(EKeys::Enter); break;
+        case 4: TestTrue(TEXT("Photo decoded"),S.App==EApp::Gallery && PC->Photos() && PC->Photos()->Image(0));
+            Tap(EKeys::Enter); break;
+        case 5: TestEqual(TEXT("Open first picture"),S.Photo,0);
+            Tap(EKeys::Home); break;
+        case 6: Select(AppButton(EApp::Finance),3); break;
+        case 7: TestTrue(TEXT("Finance active"),S.App==EApp::Finance);
+            Select(TEXT("Transfer")); break;
+        case 8: Tap(EKeys::Five); Tap(EKeys::Zero); break;
+        case 9: TestEqual(TEXT("Number entry"),S.Amount,50);
+            Tap(EKeys::Home); break;
+        case 10: Tap(EKeys::Down); Tap(EKeys::Down); Tap(EKeys::Down); Tap(EKeys::Down); Tap(EKeys::Right); break;
+        case 11: TestTrue(TEXT("Grid keyboard navigation"),S.Focus==AppButton(EApp::Market));
+            Tap(EKeys::Enter); break;
+        case 12: TestTrue(TEXT("Market active"),S.App==EApp::Market);
+            Tap(EKeys::Home); break;
+        case 13: Select(AppButton(EApp::Transport),3,2); break;
+        case 14: TestTrue(TEXT("Transport active"),S.App==EApp::Transport);
+            Tap(EKeys::Enter); break;
+        case 15: TestTrue(TEXT("Confirmation before spending"),S.Pending==EDeal::Car);
+            Tap(EKeys::Home); break;
+        case 16: TestTrue(TEXT("Leaving cancels the invoice"),S.App==EApp::Home && S.Pending==EDeal::None);
+            Select(AppButton(EApp::Map)); break;
+        case 17: TestTrue(TEXT("Top-left target"),S.App==EApp::Map);
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseWheelAxis,IE_Axis,1.f));
+            TestFalse(TEXT("Wheel leaves map alone"),S.bLocalMap);
+            Select(TEXT("PhoneZoom")); break;
+        case 18: TestTrue(TEXT("Zoomed in"),S.MapZoom==1.f);
+            Tap(EKeys::Hyphen); break;
+        case 19: TestTrue(TEXT("Zoomed out"),S.MapZoom==0.f);
+            Tap(EKeys::End); break;
+        case 20: TestTrue(TEXT("Bottom-right target"),S.App==EApp::Recent && !S.Recent.IsEmpty() && S.Recent[0]==EApp::Map);
+            Tap(EKeys::I); break;
+        }
+        return false;
+    }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingWetCameraTest,"Sailing.Phone.Underwater",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::NonNullRHI|EAutomationTestFlags::EngineFilter)
+bool FSailingWetCameraTest::RunTest(const FString&)
+{
+    auto* World=GEngine->GetCurrentPlayWorld();
+    auto* PC=World ? Cast<ASailingPlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Boat=PC ? PC->GetPawn<ASailingYachtPawn>() : nullptr;
+    if (!TestTrue(TEXT("Run on volatile Coral Pass"),Boat &&
+        FParse::Param(FCommandLine::Get(),TEXT("SailingMeridianVolatile")))) return false;
+    auto* Previous=PC->GetViewTarget();
+    auto* Camera=World->SpawnActor<ACameraActor>();
+    Camera->SetActorLocation(FVector(Boat->GetActorLocation().X,Boat->GetActorLocation().Y,-500.));
+    PC->SetViewTarget(Camera);
+    ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=,this,Frame=0]() mutable
+    {
+        if (++Frame<5) return false;
+        FPhonePhotos Photos;
+        Sailing::Phone::FState State;
+        State.Open(Sailing::Phone::EApp::Camera);
+        PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::I,IE_Pressed,1.f));
+        PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::I,IE_Released,0.f));
+        TestTrue(TEXT("Phone stays in the pocket"),PC->GetPanel()==ESailingPanel::None && Boat->PhoneLift()==0.f);
+        Photos.Shoot(*PC,*Boat,State);
+        TestTrue(TEXT("Shutter refuses underwater shots"),Photos.Count()==0 && State.Feedback==TEXT("Phone unavailable underwater"));
+        Photos.Stop();
+        PC->SetViewTarget(Previous);
+        Camera->Destroy();
+        return true;
     }));
     return true;
 }
