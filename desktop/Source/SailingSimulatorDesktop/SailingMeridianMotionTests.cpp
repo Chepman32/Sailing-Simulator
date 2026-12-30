@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Animation/AnimSequence.h"
+#include "Animation/MorphTarget.h"
 #include "Animation/SkeletalMeshActor.h"
 #include "Animation/Skeleton.h"
 #include "Camera/CameraActor.h"
@@ -102,7 +103,7 @@ bool FSailingResidentSpeechTest::RunTest(const FString&)
     };
     if (!TestTrue(TEXT("Island recordings have streamed"),Audio->Ready())) return false;
     for (const TCHAR* Actor : {TEXT("June"),TEXT("Miles"),TEXT("Rae"),TEXT("Finn")})
-        for (int32 Line=1;Line<=13;++Line)
+        for (int32 Line=1;Line<=69;++Line)
         {
             const FString Key=FString::Printf(TEXT("Talk_%s_%02d"),Actor,Line);
             auto* Wave=Cast<USoundWave>(Audio->Find(Key));
@@ -122,29 +123,143 @@ bool FSailingResidentSpeechTest::RunTest(const FString&)
         Audio->Speech.IsValid() && Audio->Speech->IsPlaying() && Audio->Speech->bAllowSpatialization)) return false;
     TestEqual(TEXT("Reply belongs to the walking companion"),Audio->Reply,A.Partner);
     auto* Question=Audio->Speech->GetSound();
-    auto* Voice=Audio->Speech.Get();
-    Voice->OnAudioSingleEnvelopeValueNative.Broadcast(Voice,Cast<USoundWave>(Question),.2f);
-    TestTrue(TEXT("A syllable moves only the speaker's jaw"),Audio->JawOpening(Lead)>.5f && Audio->JawOpening(A.Partner)==0.f);
-    Voice->OnAudioSingleEnvelopeValueNative.Broadcast(Voice,Cast<USoundWave>(Question),.002f);
-    TestEqual(TEXT("The jaw closes between syllables"),Audio->JawOpening(Lead),0.f);
+    const int32 Answer=Audio->ReplyLine;
     Audio->Speech->Stop();
     Audio->ReplyAt=City->CityTime;
     Audio->UpdateSpeech(*City,Ear,0.f);
     if (!TestTrue(TEXT("Different voice answers on the same topic"),Audio->Speaker==A.Partner &&
         Audio->Speech.IsValid() && Audio->Speech->GetSound()!=Question &&
-        Audio->Speech->GetSound()->GetName().Right(2)==Question->GetName().Right(2))) return false;
+        Audio->Speech->GetSound()->GetName().Right(2)==FString::Printf(TEXT("%02d"),Answer))) return false;
     Audio->UpdateSpeech(*City,Ear,1.f);
     TestFalse(TEXT("Speech stops underwater"),Audio->Speech.IsValid());
     Audio->NextChat=0.;
     Audio->UpdateSpeech(*City,Ear,0.f);
     const FString Greeting=Audio->Greet(*City,Lead,false);
     TestTrue(TEXT("Talking to the player cancels the queued reply"),Audio->Reply==INDEX_NONE);
-    TestTrue(TEXT("A brief greeting replaces navigation tips"),Greeting==TEXT("Hey there!") ||
-        Greeting==TEXT("How's it going?") || Greeting==TEXT("How's the weather out there?") ||
-        Greeting==TEXT("Good to see you."));
+    TestFalse(TEXT("Conversation has a subtitle"),Greeting.IsEmpty());
     TestTrue(TEXT("The greeting plays at the resident"),Audio->Speech.IsValid() &&
-        Audio->Speech->GetSound()->GetName().EndsWith(FString::Printf(TEXT("_%02d"),7+Audio->LastGreeting)) &&
+        Audio->Speech->GetSound()->GetName().EndsWith(FString::Printf(TEXT("_%02d"),Audio->History.FindChecked(Lead).Direct.Last())) &&
         FVector::Dist(Audio->Speech->GetComponentLocation(),At(A.Position)+FVector(0,0,152))<1.);
+    TSet<FString> Spoken;
+    TSet<USoundBase*> Takes;
+    Spoken.Add(Greeting);
+    for (int32 I=0; I<53; ++I)
+    {
+        if (I>0) Spoken.Add(Audio->Greet(*City,Lead,false));
+        auto* Current=Audio->Speech.Get();
+        if (!TestTrue(TEXT("A real spatial recording starts at each interaction"),
+            Current && Current->IsPlaying() && Current->bAllowSpatialization && Current->GetSound())) return false;
+        Takes.Add(Current->GetSound());
+        Current->Stop();
+    }
+    TestEqual(TEXT("Distinct recordings for the same resident"),Takes.Num(),53);
+    TestEqual(TEXT("Distinct spoken subtitles for the same resident"),Spoken.Num(),53);
+    AddInfo(FString::Printf(TEXT("Walker %d started %d distinct recordings for %d lines"),Lead,Takes.Num(),Spoken.Num()));
+    // Use real agents and the normal interaction path with sound muted for
+    // the stress run. Avoid scheduling thousands of voices on the same frame.
+    Audio->StopSpeech();
+    PC->Sound().SetEnabled(false);
+    const auto Original=City->Walkers;
+    auto History=Audio->History;
+    ON_SCOPE_EXIT { City->Walkers=Original; Audio->History=MoveTemp(History); };
+    int32 Minimum=53;
+    TSet<int32> Rigs;
+    for (int32 I=0; I<City->Walkers.Num(); ++I)
+    {
+        const auto& Person=City->Walkers[I];
+        Rigs.Add(Person.Appearance);
+        const bool Service=Person.Job==EPerformance::Counter || Person.Job==EPerformance::Workshop;
+        TSet<FString> Unique;
+        for (int32 Trigger=0; Trigger<53; ++Trigger)
+        {
+            const FString Text=Audio->Greet(*City,I,Service);
+            if (!Text.IsEmpty()) Unique.Add(Text);
+        }
+        Minimum=FMath::Min(Minimum,Unique.Num());
+        if (Unique.Num()!=53)
+        {
+            AddError(FString::Printf(TEXT("Walker %d returned only %d unique lines"),I,Unique.Num()));
+            return false;
+        }
+    }
+    AddInfo(FString::Printf(TEXT("%d residents, %d rigs, minimum %d unique subtitles in 53 consecutive interactions"),
+        City->Walkers.Num(),Rigs.Num(),Minimum));
+    // Measure the mixer envelope and the real near-field mesh over the next
+    // utterance, after the synchronous stress run has restored the residents.
+    FString Frames;
+    FParse::Value(FCommandLine::Get(),TEXT("MeridianSpeechFrames="),Frames);
+    ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=,this,Started=0.,Peak=0.f,Pose=0.f,Other=0.f,LOD0=false,
+        Progress=0.f,Viseme=0.f,Gaze=0.f,Shot=0,Warmup=0,Camera=TWeakObjectPtr<ACameraActor>()]() mutable
+    {
+        if (Warmup==0)
+        {
+            PC->Sound().SetEnabled(true);
+            if (!Yacht->Explorer().Away()) Yacht->ToggleExplorer();
+            Yacht->Explorer().Arrive(*Yacht,At(City->Walkers[Lead].Position)+FVector(0,125,5),true);
+            if (!Frames.IsEmpty())
+            {
+                IFileManager::Get().MakeDirectory(*Frames,true);
+                Camera=World->SpawnActor<ACameraActor>();
+                Camera->GetCameraComponent()->SetFieldOfView(23.f);
+                Camera->GetCameraComponent()->SetConstraintAspectRatio(false);
+                PC->SetViewTarget(Camera.Get());
+                PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+            }
+        }
+        if (Camera.IsValid())
+        {
+            const FVector Foot=At(City->Walkers[Lead].Position);
+            FVector Aim=Foot+FVector(0,0,StreetPeople[City->Walkers[Lead].Appearance].Frame ? 154. : 166.);
+            for (const auto& R : City->Residents)
+                if (R.Agent==Lead && R.Mesh->IsVisible())
+                {
+                    const FVector Head=R.Mesh->GetSocketLocation(TEXT("head"));
+                    Aim.X=Head.X;
+                    Aim.Y=Head.Y;
+                    break;
+                }
+            const FVector Eye=Aim+(Yacht->WorldFocus()-Foot).GetSafeNormal2D()*118.+FVector(0,0,2.);
+            Camera->SetActorLocationAndRotation(Eye,(Aim-Eye).Rotation());
+        }
+        // Streaming and shader compilation after a crossing can stall the
+        // game thread for longer than a short line plays on the audio thread.
+        if (++Warmup<=24) return false;
+        if (!Started)
+        {
+            Started=FPlatformTime::Seconds();
+            Audio->Greet(*City,Lead,false);
+            return false;
+        }
+        Progress=FMath::Max(Progress,Audio->SpeechProgress);
+        Peak=FMath::Max(Peak,Audio->JawOpening(Lead));
+        Other=FMath::Max(Other,Audio->JawOpening(City->Walkers[Lead].Partner));
+        for (const auto& R : City->Residents)
+            if (R.Agent==Lead && R.Mesh->IsVisible())
+            {
+                LOD0|=R.Mesh->GetForcedLOD()==1;
+                Pose=FMath::Max(Pose,R.Mesh->GetMorphTarget(TEXT("Speak")));
+                Viseme=FMath::Max(Viseme,R.Mesh->GetMorphTarget(TEXT("Purse"))+R.Mesh->GetMorphTarget(TEXT("Stretch")));
+                Gaze=FMath::Max(Gaze,FMath::Abs(R.Mesh->GetMorphTarget(TEXT("GazeX"))));
+                if (Camera.IsValid() && Audio->Speech.IsValid() && Audio->Speech->IsPlaying() && !FScreenshotRequest::IsScreenshotRequested())
+                    FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s/%04d.png"),*Frames,Shot++),false,false);
+            }
+        if (Audio->Speech.IsValid() && Audio->Speech->IsPlaying() && FPlatformTime::Seconds()-Started<6.) return false;
+        if (Camera.IsValid())
+        {
+            PC->SetViewTarget(Yacht);
+            Camera->Destroy();
+        }
+        TestTrue(TEXT("Playback advances the lip track and gaze on the live mesh"),Progress>.4f && Viseme>.03f && Gaze>.01f);
+        AddInfo(FString::Printf(TEXT("Playback %.3f, measured lip posture %.3f, gaze %.3f, %d captures"),Progress,Viseme,Gaze,Shot));
+        TestTrue(TEXT("Recorded speech animates the nearby LOD0 mouth"),LOD0 && Peak>.1f && Pose>.1f);
+        TestEqual(TEXT("Only the speaker moves their jaw"),Other,0.f);
+        TestEqual(TEXT("The jaw closes after playback"),Audio->JawOpening(Lead),0.f);
+        AddInfo(FString::Printf(TEXT("Live voice jaw %.3f, visible Speak morph %.3f, LOD0 %d"),Peak,Pose,LOD0));
+        Audio->StopSpeech();
+        if (Yacht->Explorer().Away()) Yacht->ToggleExplorer();
+        PC->Sound().SetEnabled(bEnabled);
+        return true;
+    }));
     return true;
 }
 
@@ -163,14 +278,26 @@ bool FMeridianMotionAssets::RunTest(const FString&)
         auto* Body=LoadObject<USkeletalMesh>(nullptr,*ResidentMeshPath(Rig));
         if (!Body) { AddError(TEXT("Missing street resident mesh"));return false; }
         Bodies[Rig]=Body;
-        TestTrue(TEXT("Island residents have expressive eyes and lips"),
-            Body->FindMorphTarget(TEXT("Blink")) && Body->FindMorphTarget(TEXT("Speak")));
+        for (const TCHAR* Shape : {TEXT("Blink"),TEXT("Speak"),TEXT("Smile"),TEXT("Brow"),TEXT("Neck"),
+            TEXT("Purse"),TEXT("Squint"),TEXT("Knit"),TEXT("Seal"),TEXT("Stretch"),TEXT("Cheek"),TEXT("GazeX"),TEXT("GazeY")})
+        {
+            const auto* Target=Body->FindMorphTarget(Shape);
+            TestTrue(FString::Printf(TEXT("%s has LOD0 deltas for %s"),StreetPeople[Rig].Name,Shape),
+                Target && Target->GetNumDeltasForLOD(0)>0);
+        }
         TestTrue(TEXT("Resident and motion bank have the same skeleton"),
             Body->GetSkeleton()==Bodies[StreetPeople[Rig].Frame]->GetSkeleton());
         TestTrue(TEXT("Street mesh has four LODs and a shadow body"),Body->GetLODNum()==4 && Body->GetShadowPhysicsAsset());
         const FReferenceSkeleton& Ref=Body->GetRefSkeleton();
         const auto* Render=Body->GetResourceForRendering();
         if (!Render || Render->LODRenderData.IsEmpty()) { AddError(TEXT("Missing street render geometry"));return false; }
+        const auto& Lods=Render->LODRenderData;
+        if (Lods.Num()!=4) { AddError(TEXT("Missing render LOD"));return false; }
+        for (int32 Lod=1;Lod<4;++Lod)
+            TestTrue(TEXT("Each distance level reduces actual geometry"),
+                Lods[Lod].GetNumVertices()>0 && Lods[Lod].GetNumVertices()<Lods[Lod-1].GetNumVertices());
+        AddInfo(FString::Printf(TEXT("%s, 13 facial shapes, LOD vertices %d/%d/%d/%d"),StreetPeople[Rig].Name,
+            int32(Lods[0].GetNumVertices()),int32(Lods[1].GetNumVertices()),int32(Lods[2].GetNumVertices()),int32(Lods[3].GetNumVertices())));
         TSet<int32> SkinJoints;
         for (const auto& Section : Render->LODRenderData[0].RenderSections)
             for (int32 Joint : Section.BoneMap) SkinJoints.Add(Joint);
@@ -298,13 +425,14 @@ class FMeridianMotionPreview final : public IAutomationLatentCommand
     bool Pending=false,SceneStarted=false,bLeftHelm=false;
     static constexpr int32 FramesPerShot=72;
     int32 WalkFrames=FramesPerShot;
-    bool bWalkReel=false,bPortraits=false;
+    bool bWalkReel=false,bPortraits=false,bHeadshots=false;
 public:
     explicit FMeridianMotionPreview(FAutomationTestBase& Owner) : Test(Owner)
     {
         FParse::Value(FCommandLine::Get(),TEXT("MeridianMotionFrames="),Folder);
         bWalkReel=FParse::Param(FCommandLine::Get(),TEXT("MeridianLongWalk"));
-        bPortraits=FParse::Param(FCommandLine::Get(),TEXT("MeridianPortraits"));
+        bHeadshots=FParse::Param(FCommandLine::Get(),TEXT("MeridianHeadshots"));
+        bPortraits=bHeadshots || FParse::Param(FCommandLine::Get(),TEXT("MeridianPortraits"));
         if (bWalkReel) WalkFrames=162;
     }
     void Finish()
@@ -370,7 +498,8 @@ public:
             Test.AddInfo(FString::Printf(TEXT("All %d resident rigs played native montages on the islands"),StreetPersonCount));
             Yacht->Explorer().Arrive(*Yacht,Base+FVector(350,150,0),true);
             Camera=World->SpawnActor<ACameraActor>();
-            Camera->GetCameraComponent()->SetFieldOfView(43.f);
+            Camera->GetCameraComponent()->SetFieldOfView(bHeadshots ? 19.5f : 43.f);
+            if (bHeadshots) Camera->GetCameraComponent()->SetConstraintAspectRatio(false);
             const FVector Eye=Base+FVector(65,495,142);
             Camera->SetActorLocationAndRotation(Eye,(Base+FVector(0,0,91)-Eye).Rotation());
             PC->SetViewTarget(Camera.Get());
@@ -400,7 +529,7 @@ public:
                 S->SetWorldLocationAndRotation(Base,FRotator(0,Shot%2 ? -40. : -57.,0));
                 S->SetAnimInstanceClass(USailingCrowdMotion::StaticClass());
                 CastChecked<USailingCrowdMotion>(S->GetAnimInstance())->Perform(*Clip,false,1.f,.10f,0.f);
-                const FVector Aim=Base+FVector(0,0,StreetPeople[Shot].Frame ? 149. : 161.);
+                const FVector Aim=Base+FVector(0,0,(StreetPeople[Shot].Frame ? 149. : 161.)+(bHeadshots ? 5. : 0.));
                 const FVector Eye=Aim+FVector(78,70,4);
                 Camera->SetActorLocationAndRotation(Eye,(Aim-Eye).Rotation());
                 PC->PlayerCameraManager->SetGameCameraCutThisFrame();

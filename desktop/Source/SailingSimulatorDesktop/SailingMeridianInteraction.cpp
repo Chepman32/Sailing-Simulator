@@ -348,7 +348,7 @@ bool ASailingMegaIsland::ExplorerAction(ASailingYachtPawn& Yacht, USailingWallet
                 if (Clerk.Path==INDEX_NONE && (Clerk.Job==EPerformance::Counter || Clerk.Job==EPerformance::Workshop) &&
                     FVector::DistSquared2D(At(Clerk.Position),Yacht.WorldFocus())<FMath::Square(900.))
                 {
-                    Audio->Greet(*this,ClerkIndex,true);
+                    Notice=Audio->Greet(*this,ClerkIndex,true);
                     break;
                 }
             }

@@ -59,7 +59,13 @@ public:
             {
                 if (!Mesh || !Mesh->IsVisible()) continue;
                 const FVector2D Centre = FVector2D(Mesh->Bounds.Origin) * .01;
-                bClearOfShore &= Shore->CorridorClear(Centre, Centre, 50. + Mesh->Bounds.SphereRadius * .01);
+                const double Radius=Mesh->Bounds.SphereRadius*.01;
+                bClearOfShore &= Shore->CorridorClear(Centre, Centre, 50. + Radius);
+                if (Mesh==Body.Get())
+                {
+                    NearestM=FMath::Min(NearestM,Shore->OffshoreDistanceM(Centre,2000.)-Radius);
+                    ++Samples;
+                }
             }
         }
         if (Body->IsVisible())
@@ -67,6 +73,16 @@ public:
             const FVector Belly = Body->GetComponentTransform().TransformPosition({125., 0., -263.});
             const double Clearance = Belly.Z*.01 - Yacht->RenderedSurfaceHeightM(FVector2D(Belly)*.01);
             PeakBellyM = FMath::Max(PeakBellyM, Clearance);
+            if (Clearance>ArcPeakM)
+            {
+                ArcPeakM=Clearance;
+                ArcRoll=FMath::Abs(Body->GetComponentRotation().Roll);
+                FVector2D Screen;
+                int32 Width,Height;
+                Player->GetViewportSize(Width,Height);
+                if (Player->ProjectWorldLocationToScreen(Belly,Screen) && Width>0 && Height>0)
+                    ArcScreen=Screen/FVector2D(Width,Height);
+            }
             if (Clearance > .9 && FMath::Abs(Body->GetComponentRotation().Roll) > 35.)
             {
                 FVector2D Screen;
@@ -90,6 +106,10 @@ public:
         const auto& Print = Yacht->SurfaceImpacts().WhalePrints[1];
         if (Print.A > 1.15f && Print.B > LastPrint)
         {
+            Test.AddInfo(FString::Printf(TEXT("Arc %d peak clearance %.2f m, roll %.1f, viewport %.3f / %.3f"),
+                Crashes+1,ArcPeakM,ArcRoll,ArcScreen.X,ArcScreen.Y));
+            ArcPeakM=-100.;
+            ArcScreen=FVector2D(-1.);
             LastPrint = Print.B;
             LastCrash = Now;
             if (++Crashes == 1)
@@ -122,7 +142,7 @@ public:
             ToggleSound(*Player.Get());
             bSoundArmed = true;
         }
-        if ((Crashes == 0 && Now - Start < 66.) || (Crashes == 1 && Now - FirstCrash < 67.) ||
+        if ((Crashes == 0 && Now - Start < 66.) || (Crashes == 1 && Now - FirstCrash < 128.) ||
             (Crashes >= 2 && Now - LastCrash < 2.)) return false;
 
         Test.AddInfo(FString::Printf(TEXT("Observed %d breaches, belly reached %.2f m above the wave, first impact at %.1f s, interval %.1f s"),
@@ -136,6 +156,9 @@ public:
         Test.TestEqual(TEXT("Two jumps each leave one heavy impact"), Crashes, 2);
         Test.TestTrue(TEXT("The body impact leaves a bubble plume"), bBubblePlume);
         Test.TestTrue(TEXT("The bodies of both whales stay at least 50 metres off the shore"), bClearOfShore);
+        Test.AddInfo(FString::Printf(TEXT("Minimum breacher hull clearance %.2f m across %d poses"),NearestM,Samples));
+        Test.TestTrue(TEXT("Entire breaching body remains 100 m offshore"),Samples>0 && NearestM>=100.);
+        Test.TestTrue(TEXT("The next impact respects the doubled cooldown"), LastCrash-FirstCrash>=65. && LastCrash-FirstCrash<115.);
         Test.TestFalse(TEXT("The first landing respects mute"), bPlayedWhileMuted);
         if (Yacht->GetWorld()->AllowAudioPlayback()) Test.TestTrue(TEXT("The second landing plays its own sound"), bHeardImpact);
         if (Player->Sound().Enabled() != bOriginalSound) ToggleSound(*Player.Get());
@@ -155,10 +178,13 @@ private:
     FTransform Original=FTransform::Identity;
     FVector Linear=FVector::ZeroVector,Angular=FVector::ZeroVector;
     double Start, FirstCrash = 0., LastCrash = 0., LastPrint = -1., PeakBellyM = -100.;
+    double ArcPeakM=-100.,ArcRoll=0.;
+    FVector2D ArcScreen=FVector2D(-1.);
     double ClosestBearing = 180.;
     FVector2D ClosestScreen = FVector2D(-10.);
     FVector2D ImpactXY = FVector2D::ZeroVector;
-    int32 Crashes = 0, VisibleBreaches = 0;
+    double NearestM=2000.;
+    int32 Samples=0, Crashes = 0, VisibleBreaches = 0;
     bool bOriginalSound, bSoundArmed = false, bBreachInView = false, bFirstBreachInView = false, bBubblePlume = false;
     bool bClearOfShore = true;
     bool bPlayedWhileMuted = false, bHeardImpact = false;
@@ -176,6 +202,18 @@ bool FSailingWhaleBreachTest::RunTest(const FString&)
     const auto* Yacht = Player->GetPawn<ASailingYachtPawn>();
     const auto* Shore = Yacht ? Yacht->ShoreGeometry() : nullptr;
     if (!TestNotNull(TEXT("The authored coast is surveyed"), Shore)) return false;
+    // The east face of the surveyed quay lies at x=482.5 m.
+    for (double Gap : {99.99,100.,100.01})
+    {
+        const FVector2D Point(482.5+Gap,-154.);
+        TestEqual(TEXT("Survey distance at the quay"),Shore->OffshoreDistanceM(Point,125.),Gap,.001);
+        const bool Allowed=Shore->OffshoreLane(Point,Point,100.);
+        TestEqual(TEXT("Waterline margin includes the exact 100 m boundary"),Allowed,Gap>=100.);
+        AddInfo(FString::Printf(TEXT("Quay clearance %.2f m, lane accepted %d"),Gap,Allowed));
+    }
+    TestFalse(TEXT("A near-shore lane is forbidden even if its endpoints are clear"),
+              Shore->OffshoreLane({80.,-122.},{425.,-122.},100.));
+    TestFalse(TEXT("No breach inside the Light Cay buffer"),Shore->OffshoreLane({199.,-128.},{199.,-116.},100.));
     TestFalse(TEXT("Two offshore endpoints cannot make a lane through Light Cay"),
               Shore->CorridorClear({153., -122.}, {353., -122.}, 50.));
     TestFalse(TEXT("A route parallel to Light Cay is rejected inside the buffer"),

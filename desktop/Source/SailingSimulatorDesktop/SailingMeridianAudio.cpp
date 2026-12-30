@@ -8,6 +8,7 @@
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
+#include "SailingCrowdMotion.h"
 #include "SailingExplorer.h"
 #include "SailingHarbourFX.h"
 #include "SailingMegaIsland.h"
@@ -15,6 +16,7 @@
 #include "SailingPortState.h"
 #include "SailingTrial.h"
 #include "SailingVoyageSound.h"
+#include "SailingWeather.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
@@ -24,20 +26,109 @@ using namespace Sailing::Meridian;
 namespace
 {
 const TCHAR* Root=TEXT("/Game/Audio/MegaIsland/");
-constexpr int32 TopicCount=6;
-const TCHAR* const Greetings[]={
-    TEXT("Hey there!"), TEXT("How's it going?"), TEXT("How's the weather out there?"),
-    TEXT("Good to see you."), TEXT("Hey, need a hand?"), TEXT("Take care."), TEXT("See you around.")
-};
-constexpr int32 BankSize=402+4*(TopicCount+UE_ARRAY_COUNT(Greetings));
-
-// Each pair has a lead and a respondent, including when both use similar rigs.
-FString SpeechKey(int32 Role, bool bRespondent, int32 Line)
+constexpr int32 OriginalPairs=6;
+enum class EContext : uint8
 {
-    const bool bFemale=StreetPeople[Role].Frame==1;
-    const TCHAR* Actor=bFemale ? (bRespondent ? TEXT("Rae") : TEXT("June")) :
-                                (bRespondent ? TEXT("Finn") : TEXT("Miles"));
-    return FString::Printf(TEXT("Talk_%s_%02d"),Actor,Line);
+    General, Hello, Service, Weather, Wet, Rain, Sun, Morning, Evening, Moon, Coast, Plane, Close, Return, Secret, ReplyOnly
+};
+struct FLine { const TCHAR* Text; EContext Cue=EContext::General; };
+constexpr FLine Lines[]={
+    {TEXT("Hey there!"), EContext::Hello},
+    {TEXT("How's it going?"), EContext::Hello},
+    {TEXT("How's the weather out there?"), EContext::Weather},
+    {TEXT("Good to see you."), EContext::Hello},
+    {TEXT("Hey, need a hand?"), EContext::Service},
+    {TEXT("Take care.")},
+    {TEXT("See you around.")},
+    {TEXT("Ever sail by moonlight?"), EContext::Moon},
+    {TEXT("The reef glows after dark."), EContext::Moon},
+    {TEXT("Found any sea glass?")},
+    {TEXT("Green's my lucky color.")},
+    {TEXT("Can you tie a bowline?")},
+    {TEXT("My aunt taught me to sail.")},
+    {TEXT("Hear that gull?"), EContext::Coast},
+    {TEXT("A gull stole my lunch again.")},
+    {TEXT("Seen the mail boat?")},
+    {TEXT("The captain owes me coffee.")},
+    {TEXT("Know the way to Glass Cay?")},
+    {TEXT("Look for the tall tower.")},
+    {TEXT("Who painted that dinghy?")},
+    {TEXT("My brother loves yellow.")},
+    {TEXT("Ever hear whales sing?"), EContext::Coast},
+    {TEXT("You feel it in your ribs."), EContext::ReplyOnly},
+    {TEXT("How was the crossing?"), EContext::Hello},
+    {TEXT("The current can be tricky.")},
+    {TEXT("Do you dive much?"), EContext::Coast},
+    {TEXT("Try diving under the pier.")},
+    {TEXT("What brings you ashore?"), EContext::Hello},
+    {TEXT("I'm here for fresh mangoes.")},
+    {TEXT("Any luck fishing?")},
+    {TEXT("The little ones bite first.")},
+    {TEXT("Did you spot the plane?"), EContext::Plane},
+    {TEXT("I almost read that banner."), EContext::Plane},
+    {TEXT("Have you been to Moon Shell?")},
+    {TEXT("I grew up on Moon Shell.")},
+    {TEXT("Smell that salt air?")},
+    {TEXT("It gets into everything."), EContext::ReplyOnly},
+    {TEXT("Want a sailing tip?")},
+    {TEXT("Watch the water change color.")},
+    {TEXT("What's your boat called?")},
+    {TEXT("My boat's named after Mum.")},
+    {TEXT("Do you collect shells?")},
+    {TEXT("I leave shells for the crabs.")},
+    {TEXT("Ready to cast off?")},
+    {TEXT("Check your lines first.")},
+    {TEXT("Seen my red hat?")},
+    {TEXT("The wind took my favorite hat.")},
+    {TEXT("What's beyond the reef?")},
+    {TEXT("There's a wreck past the reef.")},
+    {TEXT("Can you keep a secret?"), EContext::Secret},
+    {TEXT("Even the fish gossip here."), EContext::Secret},
+    {TEXT("Got a minute?")},
+    {TEXT("I could use a break.")},
+    {TEXT("Mind the wet boards."), EContext::Wet},
+    {TEXT("Fine rain for the palms."), EContext::Rain},
+    {TEXT("Morning, early bird!"), EContext::Morning},
+    {TEXT("Good evening, skipper."), EContext::Evening},
+    {TEXT("Bright sun today!"), EContext::Sun},
+    {TEXT("I can hear you just fine."), EContext::Close},
+    {TEXT("Plenty of room over here."), EContext::Close},
+    {TEXT("Back so soon?"), EContext::Return},
+    {TEXT("Need supplies for the trip?"), EContext::Service},
+    {TEXT("Welcome to the islands!"), EContext::Hello},
+};
+constexpr int32 BankSize=402+4*(OriginalPairs+UE_ARRAY_COUNT(Lines));
+constexpr int32 DirectHistory=52;
+constexpr int32 AlwaysEligible()
+{
+    int32 Count=0;
+    for (const auto& Line : Lines)
+        switch (Line.Cue)
+        {
+        case EContext::Wet: case EContext::Rain: case EContext::Sun: case EContext::Morning:
+        case EContext::Evening: case EContext::Close: case EContext::Return: case EContext::ReplyOnly:
+            break;
+        default: ++Count;
+        }
+    return Count;
+}
+static_assert(AlwaysEligible()>DirectHistory);
+
+void RememberLine(TArray<int32>& History,int32 Line,int32 Limit)
+{
+    if (History.Num()>=Limit) History.RemoveAt(0,1,EAllowShrinking::No);
+    History.Add(Line);
+}
+
+#include "IslandArticulation.inl"
+static_assert(LinesPerVoice==OriginalPairs+UE_ARRAY_COUNT(Lines));
+static_assert(UE_ARRAY_COUNT(LipOffsets)==UE_ARRAY_COUNT(VoiceNames)*LinesPerVoice+1);
+static_assert(LipOffsets[UE_ARRAY_COUNT(LipOffsets)-1]==UE_ARRAY_COUNT(LipSamples));
+
+// The audio asset and articulation track must always use the same voice.
+int32 VoiceIndex(int32 Role,bool bRespondent)
+{
+    return (StreetPeople[Role].Frame==1 ? 0 : 1)+(bRespondent ? 2 : 0);
 }
 }
 
@@ -121,6 +212,8 @@ void USailingMeridianAudio::StopSpeech()
 {
     if (auto* C=Speech.Get()) C->FadeOut(.06f,0.f);
     Speech.Reset();
+    SpeechTake=INDEX_NONE;
+    SpeechProgress=0.f;
     SpeechLevel=0.f;
     Speaker=Reply=INDEX_NONE;
 }
@@ -132,19 +225,43 @@ float USailingMeridianAudio::JawOpening(int32 Agent) const
     // Compress the upper range so that a stressed syllable doesn't snap
     // the jaw fully open. Leave breaths and pauses below the noise floor.
     const float Level=FMath::Max(0.f,SpeechLevel-.008f);
-    return .94f*Level/(Level+.092f);
+    return .94f*Level/(Level+.059f);
+}
+
+FArticulation USailingMeridianAudio::Articulation(int32 Agent) const
+{
+    const auto* C=Speech.Get();
+    if (Agent!=Speaker || SpeechTake==INDEX_NONE || !C || !C->IsPlaying()) return {};
+    const int32 First=LipOffsets[SpeechTake], Last=LipOffsets[SpeechTake+1]-1;
+    const float Frame=SpeechProgress*(Last-First);
+    const int32 I=First+FMath::FloorToInt(Frame);
+    const auto Sample=[&](int32 Shift)
+    {
+        const float A=float((LipSamples[I]>>Shift)&15);
+        const float B=float((LipSamples[FMath::Min(I+1,Last)]>>Shift)&15);
+        return FMath::Lerp(A,B,FMath::Frac(Frame))/15.f;
+    };
+    return {JawOpening(Agent),Sample(0),Sample(4),Sample(8),Sample(12)};
 }
 
 bool USailingMeridianAudio::Speak(ASailingMegaIsland& City,int32 Agent,int32 Line,float Gain)
 {
     auto& Person=City.Walkers[Agent];
     const bool bRespondent=Person.Partner!=INDEX_NONE ? Person.bFollower : (Agent&1)!=0;
-    auto* Clip=Find(SpeechKey(Person.Appearance,bRespondent,Line));
+    const int32 Index=VoiceIndex(Person.Appearance,bRespondent);
+    check(Line>=1 && Line<=LinesPerVoice);
+    auto* Clip=Find(FString::Printf(TEXT("Talk_%s_%02d"),VoiceNames[Index],Line));
     auto* C=Voice(Clip,At(Person.Position)+FVector(0,0,152),true,Gain);
     if (!C) return false;
     Speech=C;
     Speaker=Agent;
-    SpeechLevel=0.f;
+    SpeechLevel=SpeechProgress=0.f;
+    SpeechTake=Index*LinesPerVoice+Line-1;
+    C->OnAudioPlaybackPercentNative.AddWeakLambda(this,
+        [this](const UAudioComponent* Source,const USoundWave*,float Progress)
+        {
+            if (Speech.Get()==Source) SpeechProgress=FMath::Clamp(Progress,0.f,1.f);
+        });
     C->EnvelopeFollowerAttackTime=18;
     C->EnvelopeFollowerReleaseTime=62;
     C->OnAudioSingleEnvelopeValueNative.AddWeakLambda(this,
@@ -161,21 +278,57 @@ FString USailingMeridianAudio::Greet(ASailingMegaIsland& City,int32 Agent,bool b
 {
     auto& Person=City.Walkers[Agent];
     const bool bReturn=Person.TalkUntil>City.CityTime;
-    if (bReturn && Speaker==Agent && Speech.IsValid() && Speech->IsPlaying()) return {};
     StopSpeech();
-    // Keep the text and voice on the same line, even with sound disabled.
-    const int32 First=bService ? 3 : bReturn ? 5 : 0;
-    const int32 Count=bService || bReturn ? 2 : 4;
-    int32 Index=First+Random.RandRange(0,Count-1);
-    if (Index==LastGreeting) Index=First+(Index-First+1)%Count;
-    LastGreeting=Index;
+    const auto* PC=Cast<ASailingPlayerController>(GetWorld()->GetFirstPlayerController());
+    const auto* Sky=City.Weather.Get();
+    const auto* Yacht=PC ? PC->GetPawn<ASailingYachtPawn>() : nullptr;
+    const bool Close=Yacht && FVector::DistSquared2D(Yacht->WorldFocus(),At(Person.Position))<FMath::Square(145.);
+    const bool Night=Sky && Sky->NightWeight()>.4f;
+    const bool Rain=Sky && Sky->Rainfall()>.08f;
+    const auto Weight=[&](EContext Cue) -> float
+    {
+        switch (Cue)
+        {
+        case EContext::Hello: return bReturn ? .4f : 5.f;
+        case EContext::Service: return bService ? 12.f : .55f;
+        case EContext::Weather: return Rain ? 6.f : 1.f;
+        case EContext::Wet: return Sky && Sky->Wetness()>.15f ? 5.f : 0.f;
+        case EContext::Rain: return Rain ? 9.f : 0.f;
+        case EContext::Sun: return Sky && Sky->DirectSunlight()>.65f && !Night && !Rain ? 6.f : 0.f;
+        case EContext::Morning: return Sky && Sky->MorningLight() ? 7.f : 0.f;
+        case EContext::Evening: return Sky && Sky->EveningLight() ? 7.f : 0.f;
+        case EContext::Moon: return Night ? 5.f : .6f;
+        case EContext::Coast: return bService ? .7f : 2.f;
+        case EContext::Plane: return Sky && Sky->AircraftSound() && !Sky->AircraftSound()->bStunt ? 9.f : .25f;
+        case EContext::Close: return Close ? 4.f : 0.f;
+        case EContext::Return: return bReturn ? 8.f : 0.f;
+        case EContext::Secret: return .11f;
+        case EContext::ReplyOnly: return 0.f;
+        default: return 1.f;
+        }
+    };
+    auto& Memory=History.FindOrAdd(Agent);
+    // Roulette without replacement over all eligible recordings. Ambient
+    // lines get a separate history so a passing pair cannot evict a greeting.
+    float Total=0.f;
+    int32 Line=INDEX_NONE;
+    for (int32 I=0; I<UE_ARRAY_COUNT(Lines); ++I)
+    {
+        const int32 Id=OriginalPairs+1+I;
+        if (Memory.Direct.Contains(Id)) continue;
+        const float W=Weight(Lines[I].Cue)*(Memory.Ambient.Contains(Id) ? .015f : 1.f);
+        if (W<=0.f) continue;
+        Total+=W;
+        if (Random.FRand()*Total<W) Line=Id;
+    }
+    check(Line!=INDEX_NONE);
+    RememberLine(Memory.Direct,Line,DirectHistory);
     if (!bReturn) Person.GreetingUntil=City.CityTime+2.45;
     Person.TalkUntil=City.CityTime+(bService ? 5. : 4.);
     NextChat=City.CityTime+7.;
-    const auto* PC=Cast<ASailingPlayerController>(GetWorld()->GetFirstPlayerController());
     if (PC && PC->Sound().ReadyToPlay() && bReady)
-        Speak(City,Agent,TopicCount+1+Index,.47f);
-    return Greetings[Index];
+        Speak(City,Agent,Line,.47f);
+    return Lines[Line-OriginalPairs-1].Text;
 }
 
 void USailingMeridianAudio::UpdateSpeech(ASailingMegaIsland& City,FVector Ear,float Depth)
@@ -200,7 +353,7 @@ void USailingMeridianAudio::UpdateSpeech(ASailingMegaIsland& City,FVector Ear,fl
         if (InRange(Listener,1500.) && InRange(Speaker,1500.) &&
             City.Walkers[Listener].TalkUntil<=Now && City.Walkers[Speaker].TalkUntil<=Now &&
             FVector::DistSquared(City.Walkers[Speaker].Position,City.Walkers[Listener].Position)<FMath::Square(3.5))
-            Speak(City,Listener,Topic,.33f);
+            Speak(City,Listener,ReplyLine,.33f);
         return;
     }
     if (Now<NextChat) return;
@@ -214,9 +367,24 @@ void USailingMeridianAudio::UpdateSpeech(ASailingMegaIsland& City,FVector Ear,fl
             !City.Residents.ContainsByPredicate([&](const auto& Other) {
                 return Other.Agent==Lead.Partner && Other.Mesh->IsVisible();
             })) continue;
-        Topic=Topic==0 ? Random.RandRange(1,TopicCount) : (Topic-1+Random.RandRange(1,TopicCount-1))%TopicCount+1;
-        if (Speak(City,R.Agent,Topic,.33f))
+        History.FindOrAdd(R.Agent);
+        auto& OtherMemory=History.FindOrAdd(Lead.Partner);
+        auto& Memory=History.FindChecked(R.Agent);
+        // Original recordings share an index. New pairs occupy adjacent IDs.
+        int32 Question=INDEX_NONE, Count=0;
+        for (int32 I=0; I<OriginalPairs+23; ++I)
         {
+            const int32 Ask=I<OriginalPairs ? I+1 : 14+2*(I-OriginalPairs);
+            const int32 Answer=I<OriginalPairs ? Ask : Ask+1;
+            if (Memory.Ambient.Contains(Ask) || OtherMemory.Ambient.Contains(Answer)) continue;
+            if (Random.RandRange(1,++Count)==1) { Question=Ask; ReplyLine=Answer; }
+        }
+        if (Question!=INDEX_NONE && Speak(City,R.Agent,Question,.33f))
+        {
+            // Reserve both halves together. A dive or a player greeting may
+            // interrupt the answer, but the pair must keep the same topic history.
+            RememberLine(Memory.Ambient,Question,25);
+            RememberLine(OtherMemory.Ambient,ReplyLine,25);
             Reply=Lead.Partner;
             ReplyAt=Lead.SpeakingUntil+Random.FRandRange(.08f,.19f);
             NextChat=Now+Random.FRandRange(18.f,31.f);

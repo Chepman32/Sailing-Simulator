@@ -9,6 +9,8 @@
 #include "Sound/SoundWave.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
+#include "HAL/IConsoleManager.h"
 #include "Engine/GameViewportClient.h"
 #include "EngineUtils.h"
 #include "ProceduralMeshComponent.h"
@@ -563,6 +565,13 @@ bool FSailingLocalFlights::RunTest(const FString&)
     if (PC)
         if (TActorIterator<ASailingWeather> It{World};It) Weather=*It;
     if (!Weather || !PC->PlayerCameraManager) { AddError(TEXT("Flight checks need a live yacht camera"));return false; }
+    const auto* Ink=LoadObject<UTexture2D>(nullptr,TEXT("/Game/Coastal/Textures/T_FlightBanner.T_FlightBanner"));
+    if (!TestNotNull(TEXT("The tow has its print texture"),Ink)) return false;
+    const int32 Anisotropy=IConsoleManager::Get().FindConsoleVariable(TEXT("r.MaxAnisotropy"))->GetInt();
+    AddInfo(FString::Printf(TEXT("Printed banner %dx%d, %d mips, %dx anisotropy"),
+        Ink->GetSizeX(),Ink->GetSizeY(),Ink->GetNumMips(),Anisotropy));
+    TestTrue(TEXT("The print has a filtered mip chain on the active renderer"),
+        Ink->GetSizeX()>=4096 && Ink->GetSizeY()>=1024 && Ink->GetNumMips()>=12 && Anisotropy>=8);
     if (!TestNotNull(TEXT("The aerobatic aircraft has its cooked mesh"),Weather->StuntPlane->GetStaticMesh().Get())) return false;
     if (!TestNotNull(TEXT("The sky receives the airliner tracks"),Weather->DistantSky.Get())) return false;
     // Offscreen mouse capture can leave the camera looking straight up.
@@ -613,6 +622,7 @@ bool FSailingLocalFlights::RunTest(const FString&)
             const auto* Cloth=Weather->TowBanner->GetProcMeshSection(0);
             bTowing &= Weather->TowBanner->IsVisible() && Weather->TowBanner->GetMaterial(0) &&
                 Cloth && Cloth->SectionLocalBox.GetSize().Size()>4500. &&
+                Cloth->ProcIndexBuffer.Num()==(Cloth->ProcVertexBuffer.Num()/2-1)*6 &&
                 Cloth->ProcVertexBuffer.Last().UV0.Equals(FVector2D(1.,1.));
             AddInfo(FString::Printf(TEXT("Tow cloth material %s"),*GetNameSafe(Weather->TowBanner->GetMaterial(0))));
             FString Folder;
@@ -799,17 +809,35 @@ bool FSailingCoastalWhaleAudioTest::RunTest(const FString&)
         TestTrue(TEXT("Ordinary water ambience plays at the harbour"),Water->IsPlaying() && Sound.SamplesWritten()>0);
         TestEqual(TEXT("The long recording containing whale song is silent at the quay"),Bed->VolumeMultiplier,0.f);
         TestFalse(TEXT("Diving at the Coral Pass quay starts no whale call"),Call->IsPlaying());
-        FVector Lens;
-        FRotator View;
-        Player->GetPlayerViewPoint(Lens,View);
-        Sound.WhaleImpact(Lens+FVector(1500.,0.,0.),.7f);
-        TestEqual(TEXT("A submerged listener at the quay cannot hear a whale splash"),Impact->VolumeMultiplier,0.f);
+        const FVector Listener=Yacht->WorldFocus();
+        Sound.WhaleImpact(Listener+FVector(1500.,0.,0.),.7f);
+        TestTrue(TEXT("Splash is low-passed but audible at the submerged quay"),
+            Impact->VolumeMultiplier>0.f && Impact->bEnableLowPassFilter && !Impact->AttenuationOverrides.bAttenuate);
+        const float Full=.82f*Sound.Volume(ESailingAudioBus::World);
+        for (double Distance : {0.,30.,100.,200.,364.9})
+        {
+            Sound.WhaleImpact(Listener+FVector(Distance*100.,0.,0.),1.4f);
+            TestEqual(TEXT("The actual spatial component has the capped, distance-adjusted gain"),
+                Impact->VolumeMultiplier,Full*USailingVoyageSound::ImpactAttenuation(Distance),.0001f);
+            AddInfo(FString::Printf(TEXT("Submerged splash at %.1f m, gain %.3f, LPF %.0f Hz"),
+                Distance,Impact->VolumeMultiplier/Full,Impact->LowPassFilterFrequency));
+        }
+        float Previous=1.f;
+        for (int32 Metres=0; Metres<=365; ++Metres)
+        {
+            const float Gain=USailingVoyageSound::ImpactAttenuation(Metres);
+            TestTrue(TEXT("Splash rolloff is monotonic, with a 30 m plateau and a 30% floor"),
+                Gain<=Previous && Gain>=.30f && (Metres>30 || Gain==1.f));
+            Previous=Gain;
+        }
+        TestEqual(TEXT("Beyond the scene radius"),USailingVoyageSound::ImpactAttenuation(366.),0.f);
         Listen(Offshore,7.,1.f);
         TestTrue(TEXT("Whales sing offshore while the yacht stays at its berth"),Call->IsPlaying() && Call->VolumeMultiplier>0.f);
         const float OffshoreVolume=Call->VolumeMultiplier;
         const float OffshoreBed=Bed->VolumeMultiplier;
         TestTrue(TEXT("The recorded ambience joins the water noise offshore"),Bed->IsPlaying() && OffshoreBed>0.f);
-        TestTrue(TEXT("Whale splashes carry again offshore"),Impact->VolumeMultiplier>0.f);
+        Sound.WhaleImpact(Yacht->WorldFocus()+FVector(28000.,0.,0.),1.f);
+        TestTrue(TEXT("The offshore splash reaches the submerged listener"),Impact->VolumeMultiplier>=.30f*Full);
         Listen({595.,-154.},8.,.1f);
         TestTrue(TEXT("Calls fade in beyond the 100 metre buffer"),
             Call->IsPlaying() && Call->VolumeMultiplier>0.f && Call->VolumeMultiplier<OffshoreVolume &&

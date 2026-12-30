@@ -11,6 +11,7 @@ class UAudioComponent;
 class USoundBase;
 class USoundMix;
 struct FStreamableHandle;
+namespace Sailing::Meridian { struct FArticulation; }
 
 UCLASS()
 class USailingMeridianAudio final : public UActorComponent
@@ -23,6 +24,7 @@ public:
     void Event(FName Family, FVector Location=FVector::ZeroVector, float Gain=1.f);
     FString Greet(ASailingMegaIsland& City, int32 Agent, bool bService);
     float JawOpening(int32 Agent) const;
+    Sailing::Meridian::FArticulation Articulation(int32 Agent) const;
     void SetTraversalAudio(float LineLoad, FVector Anchor, float AirspeedMps, FVector Pilot);
     bool Step(FVector Contact, int32 Surface, float Force);
     bool Ready() const { return bReady; }
@@ -35,8 +37,16 @@ private:
     bool Speak(ASailingMegaIsland& City, int32 Agent, int32 Line, float Gain);
     void StopSpeech();
     TWeakObjectPtr<UAudioComponent> Speech;
-    float SpeechLevel=0.f;
-    int32 Speaker=INDEX_NONE, Reply=INDEX_NONE, Topic=0, LastGreeting=INDEX_NONE;
+    float SpeechLevel=0.f, SpeechProgress=0.f;
+    int32 SpeechTake=INDEX_NONE;
+    // Logical agents outlive the reusable render components.
+    struct FVoiceHistory
+    {
+        TArray<int32> Direct;
+        TArray<int32> Ambient;
+    };
+    TMap<int32,FVoiceHistory> History;
+    int32 Speaker=INDEX_NONE, Reply=INDEX_NONE, ReplyLine=0;
     double ReplyAt=0., NextChat=0.;
     struct FLoop { TWeakObjectPtr<UAudioComponent> Voice; };
     void LoadBank();

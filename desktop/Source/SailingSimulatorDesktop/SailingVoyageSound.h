@@ -44,6 +44,7 @@ public:
     void Cue(ESailingCue Kind);
     void WhaleSurface(FVector Position, bool bBlow, float Strength);
     void WhaleImpact(FVector Position, float Force);
+    static float ImpactAttenuation(double DistanceM);
     void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTick) override;
     void EndPlay(const EEndPlayReason::Type Reason) override;
     bool Enabled() const { return bEnabled; }
@@ -72,6 +73,7 @@ private:
     void Update(const ASailingPlayerController& Player, const ASailingYachtPawn& Yacht, float DeltaTime);
     void UpdateUnderwater(const ASailingYachtPawn& Yacht, float Depth, float DeltaTime);
     float WhaleImpactVolume() const;
+    void UpdateImpactMix();
     void UpdateMotors(const ASailingYachtPawn& Yacht, float Depth, float DeltaTime);
     void UpdateTraffic(const ASailingYachtPawn& Yacht, FVector Ear, float Depth);
     void UpdateAircraft(const ASailingPlayerController& Player, float Depth);

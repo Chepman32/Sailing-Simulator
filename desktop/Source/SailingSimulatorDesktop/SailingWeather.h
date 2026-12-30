@@ -40,6 +40,8 @@ public:
     void SelectWeather(int32 Choice);
     void SetGraphicsQuality(int32 Level, bool bTarget60, bool bHardwareTracing);
     float NightWeight() const { return Strengths[3]+.68f*Strengths[4]; }
+    bool MorningLight() const { return Strengths[0]>.25f && Strengths[3]>.08f && Condition==0; }
+    bool EveningLight() const { return Strengths[1]+Strengths[4]>.5f; }
     float CityLightWeight() const { return Strengths[3]+.16f*Strengths[1]+.84f*Strengths[4]; }
     FVector SunDirection() const { return TowardsSun; }
     float DirectSunlight() const { return DirectBeam; }

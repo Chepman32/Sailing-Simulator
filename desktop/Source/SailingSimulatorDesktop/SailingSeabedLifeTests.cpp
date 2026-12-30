@@ -66,17 +66,32 @@ bool FSeabedLifeTest::RunTest(const FString&)
             }
         }
         Bottom->Advance(Sand+FVector(0,0,120.));
-        int32 Plants=0, Urchins=0, Reefs=0;
+        int32 Plants=0, Urchins=0, Reefs=0, OuterReefs=0;
         for (const auto* Mesh : Growth)
         {
             TestFalse(TEXT("Sea life adds no collision to swim passages or hull clearance"),Mesh->IsQueryCollisionEnabled());
             const FName Name=Mesh->GetStaticMesh()->GetFName();
             const bool bReef=Name==TEXT("SM_ReefCoral") || Name==TEXT("SM_ReefHead");
+            if (bReef)
+            {
+                TestTrue(TEXT("Reef culling preserves a wide fade band"),Mesh->InstanceEndCullDistance>=12600 &&
+                    Mesh->InstanceEndCullDistance-Mesh->InstanceStartCullDistance>=4000);
+            }
             for (int32 Instance=0; Instance<Mesh->GetInstanceCount(); ++Instance)
             {
                 FTransform Pose;
                 if (!Mesh->GetInstanceTransform(Instance,Pose,true)) continue;
                 const FVector Root=Pose.GetLocation();
+                if (bReef)
+                {
+                    if (FVector::DistSquared2D(Root,Place)>FMath::Square(9500.)) ++OuterReefs;
+                    const FBox Colony=Mesh->GetStaticMesh()->GetBoundingBox().TransformBy(Pose);
+                    if (!Mesh->Bounds.GetBox().IsInsideOrOn(Colony))
+                    {
+                        AddError(TEXT("A reef instance extends beyond its batch bounds"));
+                        return false;
+                    }
+                }
                 if (bReef && Sailing::InPortWater(FVector2D(Root)*.01))
                 {
                     AddError(TEXT("A coral colony crosses the dredged port limits"));
@@ -89,6 +104,8 @@ bool FSeabedLifeTest::RunTest(const FString&)
             }
         }
         AddInfo(FString::Printf(TEXT("Site %d has %d algal patches, %d urchins and %d reef instances nearby"),I,Plants,Urchins,Reefs));
+        AddInfo(FString::Printf(TEXT("Site %d has %d reef instances beyond 95 m"),I,OuterReefs));
+        TestTrue(TEXT("The reef extends beyond the old streaming radius"),I!=3 || OuterReefs>0);
         TestTrue(TEXT("Multiple plant patches surround the diver"),Plants>=6);
         TestTrue(TEXT("The offshore site has a reef community"),I!=3 || Reefs>=3);
         Explorer.Arrive(*Yacht,Sand+FVector(0,0,120.),false);

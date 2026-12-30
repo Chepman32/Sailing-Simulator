@@ -1,6 +1,6 @@
 # Island voices and footsteps
 
-The 172 masters are mono 48 kHz, 16-bit PCM WAV files. Import with `desktop/Tools/import_island_audio.py` after the Meridian audio routing assets exist. The importer assigns the resident lines to `SC_NPC` with `SA_NPC` spatial attenuation. The player and nearby residents share the walking samples and keep separate shuffle histories.
+The 396 masters are mono 48 kHz, 16-bit PCM WAV files. Import with `desktop/Tools/import_island_audio.py` after the Meridian audio routing assets exist. The importer assigns the resident lines to `SC_NPC` with `SA_NPC` spatial attenuation. The player and nearby residents share the walking samples and keep separate shuffle histories.
 
 ## English dialogue
 
@@ -33,6 +33,8 @@ For `SW_Talk_{actor}_{line}.wav`, match the two-digit line number across a pair.
 | 11 | Hey, need a hand? |
 | 12 | Take care. |
 | 13 | See you around. |
+
+Sound continuations of the original four voices add 56 lines per voice. Lines 14–59 also play in ambient pairs, with even lines preceding odd replies. Lines 60–69 include condition-specific greetings. The runtime transcript and selection rules are in `SailingMeridianAudio.cpp`.
 
 ## Contacts
 

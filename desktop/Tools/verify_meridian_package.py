@@ -21,22 +21,23 @@ def verify(content, listing):
     expected.update(f"MegaIsland/Meshes/SM_{model}.uasset" for model in layout["actors"] if model.startswith("Marina"))
     expected.add("Audio/MegaIsland/L_MeridianAcoustics.umap")
     expected.update(f"Audio/MegaIsland/Dialogue/SW_Talk_{actor}_{line:02}.uasset"
-                    for actor in ("June", "Miles", "Rae", "Finn") for line in range(1, 14))
+                    for actor in ("June", "Miles", "Rae", "Finn") for line in range(1, 70))
     expected.update(f"Coastal/Audio/Footsteps/{gait}_{surface}_{take:02}.uasset"
                     for gait in ("Walk", "Run")
                     for surface in ("Deck", "Wood", "Sand", "WetSand", "Grass", "Rock", "Water", "Asphalt", "Tile", "Metal")
                     for take in range(1, 7))
     expected.update(f"MegaIsland/Materials/M_{name}.uasset" for name in ("Roadway","Sidewalk","StreetKerb","LawnBlades"))
     expected.add("MegaIsland/Meshes/SM_LawnBlades.uasset")
-    expected.update(f"Coastal/Meshes/SM_{name}.uasset" for name in ("SeaFronds","ReefHead","RockUrchin"))
-    expected.update(f"Coastal/Materials/M_{name}.uasset" for name in ("ClimbHands","PhoneFinish","DiffusingPlume"))
-    expected.update(f"Coastal/Textures/T_{name}.uasset" for name in ("SkipperSkin","SkipperDermis"))
+    expected.update(f"Coastal/Meshes/SM_{name}.uasset" for name in ("SeaFronds","ReefHead","ReefCoral","RockUrchin"))
+    expected.update(f"Coastal/Materials/M_{name}.uasset" for name in ("ClimbHands","PhoneFinish","DiffusingPlume","ReefCoral","BenthicLife","FlightBanner"))
+    expected.update(f"Coastal/Textures/T_{name}.uasset" for name in ("SkipperSkin","SkipperDermis","FlightBanner"))
     expected.update(("Coastal/People/SK_Castaway.uasset","Coastal/People/SK_Castaway_PhysicsAsset.uasset",
                      "Coastal/Materials/M_Castaway.uasset","Coastal/Meshes/SM_SirensLight.uasset"))
     expected.update(f"Coastal/Textures/Castaway_{kind}.uasset" for kind in ("Color","Normal","Surface"))
     for scan in ("concrete_panels","granite_tile_04"):
         expected.update(f"WorldSurfaces/{scan}/{role}.uasset" for role in ("color","normal","surface"))
-    from island_cast import CAST, TAKES
+    from island_cast import CAST, TAKES, FACE_TEXTURES
+    expected.update(f"MegaIsland/People/Island/Textures/{name}.uasset" for name in FACE_TEXTURES)
     for actor in CAST:
         expected.update(f"MegaIsland/People/Island/SK_{actor.name}{suffix}.uasset"
                         for suffix in ("","_PhysicsAsset"))

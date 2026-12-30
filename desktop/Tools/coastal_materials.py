@@ -97,9 +97,9 @@ def material(name, shading=MAT.MSM_DEFAULT_LIT, blend=unreal.BlendMode.BLEND_OPA
 def apply_distance_visibility(asset):
     name = asset.get_name()
     # At seabed visibility ranges, scattering hides the final grass cull.
-    foliage_start = {"M_ReefCoral": 4500/8800, "M_DuneGrass": 6500/10800,
+    foliage_start = {"M_DuneGrass": 6500/10800,
                      "M_Fern02_0": 10500/14500, "M_Anthurium_0": 10500/14500, "M_LawnBlades": 2100/3900}
-    if name not in foliage_start and name not in ("M_CrabRed", "M_CrabBlue") and not name.startswith("M_Find"):
+    if name not in foliage_start and name not in ("M_CrabRed", "M_CrabBlue", "M_ReefCoral", "M_BenthicLife") and not name.startswith("M_Find"):
         return False
     mask = PROP.MP_OPACITY_MASK
     original = EDIT.get_material_property_input_node(asset, mask)
@@ -2570,11 +2570,18 @@ def flight_banner(name, source):
     asset=material(name,MAT.MSM_UNLIT,two_sided=True)
     texture=import_texture(source,"T_FlightBanner","color")
     texture.set_editor_property("never_stream",True)
+    texture.set_editor_property("mip_gen_settings",unreal.TextureMipGenSettings.TMGS_SHARPEN2)
+    texture.set_editor_property("lod_group",unreal.TextureGroup.TEXTUREGROUP_WORLD)
+    texture.set_editor_property("filter",unreal.TextureFilter.TF_DEFAULT)
+    texture.set_editor_property("compression_settings",unreal.TextureCompressionSettings.TC_BC7)
+    texture.set_editor_property("address_x",unreal.TextureAddress.TA_CLAMP)
+    texture.set_editor_property("address_y",unreal.TextureAddress.TA_CLAMP)
     ASSETS.save_loaded_asset(texture)
     uv=expression(asset,unreal.MaterialExpressionTextureCoordinate)
     face=expression(asset,unreal.MaterialExpressionTwoSidedSign)
     both=shader(asset,"return float2(Face>0?UV.x:1-UV.x,UV.y);",{"Face":face,"UV":uv},OUTPUT.CMOT_FLOAT2)
     ink=sample_texture(asset,texture,both)
+    ink.set_editor_property("automatic_view_mip_bias",False)
     # Diffuse transmission through thin fabric follows daylight on either side.
     light=expression(asset,unreal.MaterialExpressionSkyAtmosphereLightIlluminanceOnGround)
     colour=shader(asset,"return Ink.rgb*lerp(.055,1.15,smoothstep(0.,15000.,Sun.g));",

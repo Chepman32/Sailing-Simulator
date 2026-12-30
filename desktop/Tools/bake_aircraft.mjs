@@ -44,13 +44,15 @@ for(const [name,parts] of Object.entries(models)){
  output[name]={vertices,faces,colors};
 }
 const banner=document.createElement('canvas');
-banner.width=1024;banner.height=160;
+banner.width=4096;banner.height=1024;
 const ink=banner.getContext('2d');
-ink.fillStyle='#ffd43a';ink.fillRect(0,0,1024,160);
-ink.strokeStyle='#c81e1e';ink.lineWidth=8;ink.strokeRect(8,8,1008,144);
-ink.textAlign='center';ink.textBaseline='middle';ink.fillStyle='#a51b1d';
-ink.font='900 84px Arial Black,Arial,sans-serif';ink.fillText('VOLCANO TOURS',512,62,960);
-ink.font='bold 35px Arial,sans-serif';ink.fillStyle='#25202a';ink.fillText('BOOK YOUR FLIGHT TODAY',512,126,924);
+ink.fillStyle='#ffdc43';ink.fillRect(0,0,4096,1024);
+ink.textAlign='center';ink.textBaseline='alphabetic';
+ink.font='900 532px Arial Black,Arial,sans-serif';
+ink.fillStyle='#6b110d';ink.fillText('VOLCANO TOURS',2048,535,3880);
+ink.fillStyle='#221d29';ink.fillRect(0,644,4096,380);
+ink.fillStyle='#fff9da';ink.font='900 282px Arial Black,Arial,sans-serif';
+ink.fillText('BOOK YOUR FLIGHT TODAY',2048,941,3860);
 output.banner=banner.toDataURL().split(',')[1];
 document.querySelector('pre').textContent=JSON.stringify(output);
 </script>`);
@@ -60,6 +62,7 @@ const html=execFileSync(process.env.CHROME_BIN||'/Applications/Google Chrome.app
  {encoding:'utf8',maxBuffer:20*1024*1024});
 const meshes=JSON.parse(html.match(/<pre>([^<]+)<\/pre>/)[1]);
 writeFileSync(resolve('desktop/Saved/CoastalSources/T_FlightBanner.png'),Buffer.from(meshes.banner,'base64'));
+if(process.argv.includes('--banner-only')) process.exit(0);
 delete meshes.banner;
 writeFileSync(join(dir,'models.json'),JSON.stringify(meshes));
 execFileSync(process.env.BLENDER_BIN||'/Applications/Blender.app/Contents/MacOS/Blender',['-b','-P',

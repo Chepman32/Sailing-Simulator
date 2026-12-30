@@ -425,6 +425,7 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
             {
                 R.Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
                 R.Mesh->SetComponentTickEnabled(false);
+                R.Mesh->ClearMorphTargets();
                 R.Agent=INDEX_NONE; R.Playing=nullptr; R.Mesh->SetVisibility(false);
             }
             else Selected[R.Agent]=false;
@@ -450,9 +451,9 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
                 R.Body->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
             }
             const double Range=FVector::DistSquared(Focus,R.Mesh->GetComponentLocation());
-            // The face occupies only part of the full-body sheet. Keep the four
+            // The face occupies only part of the full-body sheet. Keep the
             // maps sharp at talking distance and release them as we walk away.
-            if (Quality>=2 && Range<FMath::Square(620.) &&
+            if (Range<FMath::Square(850.) &&
                 (!R.Mesh->IsVisible() || FMath::FloorToInt(CityTime)!=FMath::FloorToInt(CityTime-Step)))
                 R.Mesh->PrestreamTextures(2.5f,false);
             R.FloorOffset=0.;
@@ -519,12 +520,20 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
                 else Yaw*=.4f;
             }
             Motion->Attend(bNear ? Yaw : 0.f,bNear ? Nod : 0.f,bNear ? Gesture : 0.f,Dt);
-            // Shift the blink cycle for each walker. Fade facial animation before
-            // the first distance LOD and clear it when a pool slot changes owner.
-            const double FaceWeight=1.-FMath::SmoothStep(800.,1350.,FVector::Distance(Focus,Goal));
-            R.Mesh->SetMorphTarget(TEXT("Blink"),float(FaceWeight)*BlinkWeight(Elapsed,R.Agent));
-            const float Jaw=FaceWeight>0. && Audio ? Audio->JawOpening(R.Agent) : 0.f;
-            R.Mesh->SetMorphTarget(TEXT("Speak"),float(FaceWeight)*Jaw);
+            const float FaceWeight=float(1.-FMath::SmoothStep(800.,1350.,FVector::Distance(Focus,Goal)));
+            const float Attention=float(FMath::SmoothStep(0.,.65,Agent.TalkUntil-CityTime)*
+                (1.-FMath::SmoothStep(2.07,2.45,Agent.GreetingUntil-CityTime)));
+            const FRotator Head=Motion->HeadTurn();
+            const FRotator Forward(0.,R.Mesh->GetComponentRotation().Yaw+90.+Head.Yaw,0.);
+            const float Sun=Weather.IsValid() ? Weather->DirectSunlight()*
+                float(FMath::Max(0.,Forward.Vector().Dot(Weather->SunDirection()))) : 0.f;
+            const double Height=StreetPeople[R.Role].Frame ? 154. : 166.;
+            const FRotator LookAt=(Focus-Goal-FVector(0,0,Height)).Rotation();
+            const float Error=float(FMath::FindDeltaAngleDegrees(Forward.Yaw,LookAt.Yaw));
+            const float Track=Attention*(1.f-FMath::SmoothStep(24.f,55.f,FMath::Abs(Error)));
+            AnimateFace(*R.Mesh,R.Agent,Elapsed,FaceWeight,Attention,Sun,
+                FMath::Lerp(float(Yaw-Head.Yaw)*.34f,Error,Track),float(LookAt.Pitch)*Track,
+                FaceWeight>0.f && Audio ? Audio->Articulation(R.Agent) : FArticulation{});
         }
         const FVector Old=R.Mesh->GetComponentLocation(), Next=FMath::VInterpTo(Old,Goal,Dt,20.);
         const FVector FootOffset(0,0,R.FootOffset);

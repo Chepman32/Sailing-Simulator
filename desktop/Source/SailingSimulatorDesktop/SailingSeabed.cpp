@@ -4,6 +4,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
 #include "SailingIslandCoast.h"
 #include "UObject/ConstructorHelpers.h"
@@ -200,7 +201,7 @@ void USailingSeabed::Populate(bool bCoralPass)
         Bed->RegisterComponent();
     }
 
-    constexpr int32 Ranges[][2]={{0,5300},{0,5100},{3400,6700},{4300,7300},{1300,2450}};
+    constexpr int32 Ranges[][2]={{0,5300},{0,5100},{7300,12600},{8200,14200},{1300,2450}};
     for (int32 I=0; I<int32(EGrowth::Count); ++I)
     {
         if (!GrowthModels[I]) continue;
@@ -215,6 +216,11 @@ void USailingSeabed::Populate(bool bCoralPass)
         Mesh->SetAffectDynamicIndirectLighting(false);
         Mesh->SetVisibleInRayTracing(false);
         Mesh->SetCullDistances(Ranges[I][0],Ranges[I][1]);
+        if (I==int32(EGrowth::Coral) || I==int32(EGrowth::Reef))
+        {
+            Mesh->SetBoundsScale(1.12f);
+            Mesh->bAllowCullDistanceVolume=false;
+        }
         Mesh->SetWorldPositionOffsetDisableDistance(3300);
         Mesh->SetCastShadow(I!=int32(EGrowth::Urchin));
         Mesh->ComponentTags.Add(TEXT("SailingSeabedGrowth"));
@@ -244,7 +250,9 @@ namespace
 {
 constexpr double GrowthCellCm=355.;
 constexpr int32 CellsPerBlock=3;
-constexpr int32 LifeRadiusCells=25;
+// Pad for block snapping, the 0.24-cell planting jitter and colony extents.
+constexpr int32 LifeRadiusCells=44;
+static_assert((LifeRadiusCells-3)*GrowthCellCm>14200.);
 }
 
 USailingSeabed::FPatch USailingSeabed::Plant(FIntPoint Cell) const
@@ -323,7 +331,19 @@ void USailingSeabed::Advance(FVector Eye)
 {
     constexpr double BlockCm=GrowthCellCm*CellsPerBlock;
     const FIntPoint Block(FMath::FloorToInt(Eye.X/BlockCm),FMath::FloorToInt(Eye.Y/BlockCm));
-    if (!Terrain || Eye.Z>1600. || (LastBlock && *LastBlock==Block)) return;
+    if (!Terrain || Eye.Z>1600.) return;
+    // Use the same fade in Nanite and fallback passes. The Nanite instance
+    // stream does not always contain an interpolated PerInstanceFadeAmount.
+    static const auto* ViewScale=IConsoleManager::Get().FindConsoleVariable(TEXT("r.ViewDistanceScale"));
+    const float Scale=FMath::Min(1.f,ViewScale->GetFloat());
+    if (Scale!=LastGrowthScale)
+    {
+        for (const auto Kind : {EGrowth::Coral,EGrowth::Reef})
+            if (auto* Mesh=Growth[int32(Kind)].Get())
+                Mesh->SetCustomPrimitiveDataFloat(12,Mesh->InstanceEndCullDistance*Scale*.97f);
+        LastGrowthScale=Scale;
+    }
+    if (LastBlock && *LastBlock==Block) return;
     LastBlock=Block;
     const FIntPoint Centre=Block*CellsPerBlock+FIntPoint(1,1);
     TArray<FTransform> Transforms[int32(EGrowth::Count)];
@@ -336,13 +356,22 @@ void USailingSeabed::Advance(FVector Eye)
             const FIntPoint Key=Centre+FIntPoint(X,Y);
             auto* Patch=Patches.Find(Key);
             if (!Patch) Patch=&Patches.Add(Key,Plant(Key));
-            for (int32 I=0; I<Patch->Poses.Num(); ++I) Transforms[int32(Patch->Kinds[I])].Add(Patch->Poses[I]);
+            for (int32 I=0; I<Patch->Poses.Num(); ++I)
+            {
+                const EGrowth Kind=Patch->Kinds[I];
+                // Keep the extra outer band for reefs, without tripling the
+                // grass and urchin buffers or drawing the square's corners.
+                const bool Reef=Kind==EGrowth::Coral || Kind==EGrowth::Reef;
+                if (X*X+Y*Y<=FMath::Square(Reef ? LifeRadiusCells : 19))
+                    Transforms[int32(Kind)].Add(Patch->Poses[I]);
+            }
         }
     for (int32 I=0; I<int32(EGrowth::Count); ++I)
         if (auto* Mesh=Growth[I].Get())
         {
             Mesh->ClearInstances();
             Mesh->AddInstances(Transforms[I],false,false,false);
+            Mesh->UpdateBounds();
         }
 }
 

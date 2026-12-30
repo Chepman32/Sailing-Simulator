@@ -15,8 +15,9 @@ constexpr double WhaleGravityCmS2 = 981.;
 constexpr double RunUpS = 4.8, DiveS = 3.5;
 constexpr double DeepApproachS = 2.3;
 constexpr double ViewLeadS = RunUpS - DeepApproachS + .9;
-constexpr double BreachViewOuter = .925, BreachViewInner = .979;
-constexpr double ShoreStandOffM = 50.;
+// Leave room for both the roll across the screen and a change of helm.
+constexpr double BreachViewOuter = .935, BreachViewInner = .970;
+constexpr double SwimStandOffM = 50., BreachStandOffM = 100.;
 const FVector MassCentre(110., 0., -130.);
 const FVector ContactPoints[] = {
     {550., 0., -175.}, {105., -178., -135.}, {105., 178., -135.},
@@ -67,6 +68,7 @@ void ASailingWhales::BeginPlay()
 bool ASailingWhales::FindLane(const ASailingYachtPawn& Yacht, bool bBreach, FVector& Site, FVector& Course) const
 {
     const auto* Shore = Yacht.ShoreGeometry();
+    if (bBreach && !Shore) return false;
     const auto Bounds = WhaleMesh->GetBounds();
     const FVector Pivot = bBreach ? MassCentre : FVector::ZeroVector;
     const double BodyRadiusM = (Bounds.SphereRadius + (Bounds.Origin - Pivot).Size() + 95.) * .01;
@@ -75,6 +77,7 @@ bool ASailingWhales::FindLane(const ASailingYachtPawn& Yacht, bool bBreach, FVec
     FVector Eye = Yacht.GetActorLocation() + FVector(0, 0, 450.);
     FVector Ahead = Bow;
     double ViewSide = -1.;
+    FVector ViewTravel=FVector::ZeroVector;
     const auto* Player = Cast<APlayerController>(Yacht.GetController());
     const bool bYachtView = Player && Player->GetViewTarget() == &Yacht;
     if (bYachtView)
@@ -85,14 +88,20 @@ bool ASailingWhales::FindLane(const ASailingYachtPawn& Yacht, bool bBreach, FVec
         if (Ahead.IsNearlyZero()) Ahead = Bow;
         if (bBreach)
         {
-            // Lead the chase camera through the turn while the whale is still deep.
-            const auto* Hull = CastChecked<UPrimitiveComponent>(Yacht.GetRootComponent());
-            const double Turn = FMath::Clamp(FMath::RadiansToDegrees(Hull->GetPhysicsAngularVelocityInRadians().Z)
-                * ViewLeadS, -48., 48.);
-            if (Turn > 6.) ViewSide = 1.;
+            // A sharp helm change can carry the whole lane out of frame
+            // before launch. Wait at depth until the turn fits the spare
+            // angle between the breaching lane and the edge of the view.
+            const double Turn=SteadyYawRate*ViewLeadS;
+            if (FMath::Abs(Turn)>7.) return false;
+            if (Turn>0.) ViewSide=1.;
             Ahead = Ahead.RotateAngleAxis(Turn, FVector::UpVector);
             const FVector Boat = Yacht.GetActorLocation();
-            Eye = Boat + (Eye - Boat).RotateAngleAxis(Turn, FVector::UpVector);
+            // Predict the viewpoint at the apex, including displacement over
+            // the run-up. The entire translated lane must pass both surveys.
+            ViewTravel=(Yacht.GetVelocity()*ViewLeadS).RotateAngleAxis(.5*Turn,FVector::UpVector);
+            ViewTravel.Z=0.;
+            ViewTravel=ViewTravel.GetClampedToMaxSize(3200.);
+            Eye = Boat + ViewTravel + (Eye - Boat).RotateAngleAxis(Turn, FVector::UpVector);
         }
     }
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(WhalePass), true, &Yacht);
@@ -101,11 +110,13 @@ bool ASailingWhales::FindLane(const ASailingYachtPawn& Yacht, bool bBreach, FVec
     const auto Ranges = bBreach ? MakeArrayView(JumpRanges) : MakeArrayView(SwimRanges);
     const double Direction = bBreach && BreachRandom.FRand() < .5f ? -1. : 1.;
     const FVector YachtXY(Yacht.GetActorLocation().X, Yacht.GetActorLocation().Y, 0.);
-    for (double Bearing : {17.*ViewSide, -18.*ViewSide, 25.*ViewSide, -26.*ViewSide, 0., -42., 44., -70., 76., 125., -125., 180.})
+    const double Primary=bBreach ? 20. : 17.;
+    const double Alternate=bBreach ? -20. : -18.;
+    for (double Bearing : {Primary*ViewSide,Alternate*ViewSide,25.*ViewSide,-26.*ViewSide,0.,-42.,44.,-70.,76.,125.,-125.,180.})
     for (double Range : Ranges)
     {
         const FVector Ray = Ahead.RotateAngleAxis(Bearing, FVector::UpVector);
-        const FVector Middle = YachtXY + Ray*Range;
+        const FVector Middle = YachtXY + ViewTravel + Ray*Range;
         if (bBreach && bYachtView)
         {
             // Reserve room beside the yacht's sails and inside the edge of the view.
@@ -113,9 +124,12 @@ bool ASailingWhales::FindLane(const ASailingYachtPawn& Yacht, bool bBreach, FVec
             if (Alignment < BreachViewOuter || Alignment > BreachViewInner) continue;
         }
         FVector Across = FVector::CrossProduct(FVector::UpVector, Ray)*Direction;
-        if (Shore && !Shore->CorridorClear(FVector2D(Middle - Across * LaneHalfSpanCm) * .01,
-                                          FVector2D(Middle + Across * LaneHalfSpanCm) * .01,
-                                          ShoreStandOffM + BodyRadiusM)) continue;
+        const FVector2D From=FVector2D(Middle-Across*LaneHalfSpanCm)*.01;
+        const FVector2D To=FVector2D(Middle+Across*LaneHalfSpanCm)*.01;
+        // Reserve the entire swept body before starting the dive/run-up.
+        // Reversing the course below leaves the same capsule on the survey.
+        if (bBreach && !Shore->OffshoreLane(From,To,BreachStandOffM+BodyRadiusM)) continue;
+        if (Shore && !Shore->CorridorClear(From,To,SwimStandOffM+BodyRadiusM)) continue;
         const FVector Depth(0, 0, -580.);
         const FVector Start = Middle - Across*3450. + Depth, End = Middle + Across*3450. + Depth;
         if (GetWorld()->SweepTestByChannel(Start, End, FQuat::Identity, ECC_Visibility,
@@ -243,7 +257,9 @@ void ASailingWhales::Jump(ASailingYachtPawn& Yacht, float Dt)
         Far.RiseSpeed = ExitSpeed * FMath::Sin(ExitPitch);
         Far.ForwardSpeed = ExitSpeed * FMath::Cos(ExitPitch);
         Far.Roll = BreachRandom.FRandRange(62.f, 104.f) * (BreachRandom.FRand() < .5f ? -1. : 1.);
-        Far.Next = Now + BreachRandom.FRandRange(33.f, 56.f);
+        Far.Next = Now + BreachRandom.FRandRange(66.f, 112.f);
+        UE_LOG(LogTemp,Verbose,TEXT("Whale lane reserved at %.2f s, heading %.2f deg/s, offset %s"),
+            Now,SteadyYawRate,*(Far.Launch-Yacht.GetActorLocation()).ToCompactString());
         Far.Age = DeepApproachS;
         Far.LandedAt = -1.;
         Far.bLaunched = false;
@@ -334,6 +350,11 @@ void ASailingWhales::Tick(float Dt)
     Super::Tick(Dt);
     auto* Yacht = Cast<ASailingYachtPawn>(UGameplayStatics::GetPlayerPawn(this,0));
     if (!Yacht || !WhaleMesh) return;
+    // A single wave can briefly rotate the hull much faster than the helm.
+    // Avoid projecting that instantaneous impulse over the whole run-up.
+    const auto* Hull=CastChecked<UPrimitiveComponent>(Yacht->GetRootComponent());
+    const double Rate=FMath::RadiansToDegrees(Hull->GetPhysicsAngularVelocityInRadians().Z);
+    SteadyYawRate=FMath::Lerp(SteadyYawRate,Rate,1.-FMath::Exp(-Dt/.65));
     Swim(*Yacht, Dt);
     Jump(*Yacht, Dt);
 }

@@ -79,8 +79,8 @@ def glass_roughness(asset, world, dry, moisture, grain):
     return scalar(asset,"""
         float footprint=max(length(ddx(P)),length(ddy(P)));
         float resolved=1.-smoothstep(29.,190.,footprint);
-        float clean=lerp(Dry,.084,Moisture*.76);
-        return clamp(clean+.066*Grain+.088*(1.-resolved),.095,.32);
+        float clean=lerp(.69*Dry,.057,Moisture*.76);
+        return clamp(clean+.026*Grain+.052*(1.-resolved),.055,.215);
         """,{"P":world,"Dry":dry,"Moisture":moisture,"Grain":grain})
 
 
@@ -133,7 +133,7 @@ def bay_finish(asset, key, world, uv):
     # Fresnel response, including reflections of nearby trees and buildings.
     mat.assign(scalar(asset,"return Frame*(1.-Bays.x);",
                       {"Frame":mat.number(asset,.89 if is_metal else 0.),"Bays":panel}),PROP.MP_METALLIC)
-    mat.assign(scalar(asset,"return lerp(.33,.52,Bays.x);",{"Bays":panel}),PROP.MP_SPECULAR)
+    mat.assign(scalar(asset,"return lerp(.33,.532,Bays.x);",{"Bays":panel}),PROP.MP_SPECULAR)
     # Small pane-to-pane changes break the sun highlight into individual sheets.
     grain=vector(asset,"return normalize(float3((Bays.yw-.5)*.015*Bays.x,1.));",{"Bays":panel})
     weight=scalar(asset,"return (1.-Bays.x)*.32;",{"Bays":panel})
@@ -244,7 +244,12 @@ def clear_glazing(asset, world, pigment, normal, rough, metal, mask, wet, profil
         "alpha_glass":(.91,.97,1.), "blue_atlas":(.36,.47,.52),
         "roughness_glass":(.81,.91,.98), "glass":(.69,.77,.82),
     }[profile]
-    glass=vector(asset,"return clamp(Pigment*Tint,.016,.185)*Room.x;",{
+    # London encodes clear panes as transparent black. Preserve the blue-green
+    # backing behind those panes without tinting the opaque frame pixels.
+    glass=vector(asset,"""
+        float3 backing=clamp(Pigment*Tint,float3(.016,.039,.058),float3(.091,.123,.15));
+        return backing*Room.x;
+        """,{
         "Pigment":pigment,"Tint":mat.number(asset,multiplier),"Room":room})
     mat.assign(vector(asset,"return lerp(Pigment*(1.-.14*Wet),Glass,Mask);",{
         "Pigment":pigment,"Wet":wet,"Glass":glass,"Mask":mask}),PROP.MP_BASE_COLOR)
@@ -253,7 +258,8 @@ def clear_glazing(asset, world, pigment, normal, rough, metal, mask, wet, profil
     mat.assign(scalar(asset,"return lerp(clamp(Rough*(1.-.18*Wet),.28,.91),Glass,Mask);",{
         "Rough":rough,"Wet":wet,"Glass":reflecting,"Mask":mask}),PROP.MP_ROUGHNESS)
     mat.assign(scalar(asset,"return lerp(Metal,0.,Mask);",{"Metal":metal,"Mask":mask}),PROP.MP_METALLIC)
-    mat.assign(scalar(asset,"return lerp(.39,.545,Mask);",{"Mask":mask}),PROP.MP_SPECULAR)
+    # Air/glass IOR 1.52 gives F0=0.04258. UE maps Specular to F0/0.08.
+    mat.assign(scalar(asset,"return lerp(.39,.532,Mask);",{"Mask":mask}),PROP.MP_SPECULAR)
     mat.assign(vector(asset,"return normalize(lerp(Source,normalize(float3(.027*Room.zw,1.)),Mask*.91));",{
         "Source":normal,"Room":room,"Mask":mask}),PROP.MP_NORMAL)
     mat.assign(vector(asset,"""
@@ -319,7 +325,7 @@ def author(asset,key,desc,texture):
         mat.assign(mat.number(asset,{"lobby_glass":(.025,.057,.065),"balustrade":(.10,.22,.24),"lamp_red":(.32,.009,.002)}[key]),PROP.MP_BASE_COLOR)
         rough=glass_roughness(asset,world,mat.number(asset,.12),wet,(samples["surface"],"R"))
         mat.assign(rough,PROP.MP_ROUGHNESS)
-        mat.assign(mat.number(asset,.52),PROP.MP_SPECULAR)
+        mat.assign(mat.number(asset,.532),PROP.MP_SPECULAR)
         if key=="lamp_red":
             mat.assign(mat.number(asset,(13.,.11,.035)),PROP.MP_EMISSIVE_COLOR)
         return

@@ -27,6 +27,11 @@ def main():
         coast.storm_spindrift(source)
         coast.water(source)
         return
+    if os.environ.get("SAILING_REEF_ONLY") == "1":
+        from import_seabed_life import benthic_material
+        benthic_material()
+        coast.reef_coral_skin("M_ReefCoral")
+        return
     if os.environ.get("SAILING_REBUILD_MATERIALS"):
         coast.create_materials(source)
         return

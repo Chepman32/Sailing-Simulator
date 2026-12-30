@@ -37,6 +37,7 @@ static_assert(UE_ARRAY_COUNT(StepSounds) == int32(USailingExplorer::EFootSurface
 constexpr int Rate = 24000, Block = 1024;
 constexpr int BufferedBlocks = 5;
 constexpr float RadioGain = .43f;
+constexpr double ImpactRadiusM = 365.;
 constexpr double WhaleQuietRadiusM = 100.;
 constexpr double WhaleFullVolumeM = 125.;
 constexpr float FirstWhaleCallDelayS = .65f;
@@ -213,13 +214,9 @@ void USailingVoyageSound::StartSpeaker()
             Whale = MakeVoice(WhaleRecording, TEXT("WhaleImpactVoice"));
             Whale->bAllowSpatialization = true;
             FSoundAttenuationSettings Attenuation;
-            Attenuation.bSpatialize = Attenuation.bAttenuate = Attenuation.bAttenuateWithLPF = true;
-            Attenuation.AttenuationShapeExtents = FVector(6500., 0., 0.);
-            Attenuation.FalloffDistance = 30000.f;
-            Attenuation.LPFRadiusMin = 4500.f;
-            Attenuation.LPFRadiusMax = 31500.f;
-            Attenuation.LPFFrequencyAtMin = 11000.f;
-            Attenuation.LPFFrequencyAtMax = 1800.f;
+            // The component pans in 3D. A second engine rolloff would defeat the gain floor.
+            Attenuation.bSpatialize = true;
+            Attenuation.bAttenuate = Attenuation.bAttenuateWithLPF = false;
             Whale->AdjustAttenuation(Attenuation);
         }
         PCM.SetNumUninitialized(Block);
@@ -420,7 +417,15 @@ void USailingVoyageSound::WhaleSurface(FVector Position, bool bBlow, float Stren
     {
         SurfaceWhale=MakeVoice(nullptr,TEXT("WhaleSurfaceVoice"));
         SurfaceWhale->bAllowSpatialization=true;
-        SurfaceWhale->AdjustAttenuation(Whale->AttenuationOverrides);
+        FSoundAttenuationSettings Attenuation;
+        Attenuation.bSpatialize = Attenuation.bAttenuate = Attenuation.bAttenuateWithLPF = true;
+        Attenuation.AttenuationShapeExtents = FVector(6500., 0., 0.);
+        Attenuation.FalloffDistance = 30000.f;
+        Attenuation.LPFRadiusMin = 4500.f;
+        Attenuation.LPFRadiusMax = 31500.f;
+        Attenuation.LPFFrequencyAtMin = 11000.f;
+        Attenuation.LPFFrequencyAtMax = 1800.f;
+        SurfaceWhale->AdjustAttenuation(Attenuation);
     }
     SurfaceGain=bBlow ? .22f : .23f+.22f*Strength;
     SurfaceWhale->SetSound(bBlow ? SpoutRecording.Get() : FlukeRecording.Get());
@@ -432,15 +437,15 @@ void USailingVoyageSound::WhaleSurface(FVector Position, bool bBlow, float Stren
 void USailingVoyageSound::WhaleImpact(FVector Position, float Force)
 {
     const auto* Player = Cast<APlayerController>(GetOwner());
-    if (!bEnabled || !Whale || !Player) return;
-    FVector Listener;
-    FRotator Orientation;
-    Player->GetPlayerViewPoint(Listener, Orientation);
-    const double DistanceCm = FVector::Dist(Listener, Position);
-    if (DistanceCm > Whale->AttenuationOverrides.GetMaxDimension()) return;
+    const auto* Yacht=Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
+    if (!bEnabled || !Whale || !Yacht) return;
+    // Moving the chase camera must not move the skipper or the sound delay.
+    const double DistanceCm=FVector::Dist(Yacht->WorldFocus(),Position);
+    if (DistanceCm > ImpactRadiusM*100.) return;
+    Force=FMath::Clamp(Force,0.f,1.f); // Keep the 0.82 peak ceiling even on hard landings.
     Whale->SetWorldLocation(Position);
     WhaleGain = FMath::Lerp(.55f, .82f, Force);
-    Whale->SetVolumeMultiplier(WhaleImpactVolume());
+    UpdateImpactMix();
     Whale->SetPitchMultiplier(FMath::Lerp(1.04f, .94f, Force));
     constexpr double SoundSpeedCmS = 34300.;
     const float Delay = FMath::Max(.01, DistanceCm / SoundSpeedCmS);
@@ -449,12 +454,39 @@ void USailingVoyageSound::WhaleImpact(FVector Position, float Force)
 
 void USailingVoyageSound::PlayWhaleImpact()
 {
-    if (bEnabled && Whale && (!bUnderwater || OffshoreWhaleGain > 0.f)) Whale->Play();
+    if (!bEnabled || !Whale) return;
+    UpdateImpactMix();
+    if (Whale->VolumeMultiplier>0.f) Whale->Play();
+}
+
+float USailingVoyageSound::ImpactAttenuation(double DistanceM)
+{
+    if (DistanceM>ImpactRadiusM) return 0.f;
+    const double Range=FMath::Max(0.,DistanceM-30.)/105.;
+    return float(.30+.70/(1.+Range*Range));
 }
 
 float USailingVoyageSound::WhaleImpactVolume() const
 {
-    return WhaleGain * Volume(ESailingAudioBus::World) * (bUnderwater ? OffshoreWhaleGain : 1.f);
+    const auto* Player = Cast<APlayerController>(GetOwner());
+    const auto* Yacht=Player ? Player->GetPawn<ASailingYachtPawn>() : nullptr;
+    if (!Whale || !Yacht) return 0.f;
+    const double DistanceM=FVector::Distance(Whale->GetComponentLocation(),Yacht->WorldFocus())*.01;
+    return WhaleGain*Volume(ESailingAudioBus::World)*ImpactAttenuation(DistanceM);
+}
+
+void USailingVoyageSound::UpdateImpactMix()
+{
+    Whale->SetVolumeMultiplier(WhaleImpactVolume());
+    // UE's filter setters only enqueue commands for already active voices.
+    // Seed the component as well so delayed playback starts with the right filter.
+    if (Whale->bEnableLowPassFilter!=bUnderwater)
+    {
+        Whale->bEnableLowPassFilter=bUnderwater;
+        Whale->LowPassFilterFrequency=2300.f;
+        Whale->SetLowPassFilterEnabled(bUnderwater);
+        Whale->SetLowPassFilterFrequency(Whale->LowPassFilterFrequency);
+    }
 }
 
 void USailingVoyageSound::UpdateUnderwater(const ASailingYachtPawn& Yacht, float Depth, float DeltaTime)
@@ -463,6 +495,7 @@ void USailingVoyageSound::UpdateUnderwater(const ASailingYachtPawn& Yacht, float
     // Use two depths so a wave brushing the camera does not restart the sound.
     bUnderwater = Depth >= (bWasUnderwater ? .06f : .22f);
     const bool bEntering = bUnderwater && !bWasUnderwater;
+    if (Whale && (Whale->IsPlaying() || bWasUnderwater!=bUnderwater)) UpdateImpactMix();
     if (bEntering)
     {
         if (SurfaceWhale) SurfaceWhale->Stop();
@@ -479,11 +512,7 @@ void USailingVoyageSound::UpdateUnderwater(const ASailingYachtPawn& Yacht, float
     const double Distance = Shore ? Shore->OffshoreDistanceM(ListenerM, WhaleFullVolumeM) : 0.;
     const float CoastGain = FMath::SmoothStep(WhaleQuietRadiusM, WhaleFullVolumeM, Distance);
     const bool bWasOffshore = OffshoreWhaleGain > 0.f;
-    if (bWasUnderwater != bUnderwater || OffshoreWhaleGain != CoastGain)
-    {
-        OffshoreWhaleGain = CoastGain;
-        if (Whale) Whale->SetVolumeMultiplier(WhaleImpactVolume());
-    }
+    OffshoreWhaleGain = CoastGain;
     ImmersionGain = FMath::FInterpConstantTo(ImmersionGain, bUnderwater ? 1.f : 0.f,
         DeltaTime, bUnderwater ? 1.8f : 2.7f);
     if (!bUnderwater && ImmersionGain <= 0)

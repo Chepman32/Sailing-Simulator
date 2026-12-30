@@ -10,7 +10,7 @@ import coastal_materials as mat
 import world_surfaces as surfaces
 
 
-def build_life(import_mesh):
+def benthic_material():
     asset = mat.material("M_BenthicLife")
     paint = mat.expression(asset,unreal.MaterialExpressionVertexColor)
     world = surfaces.position(asset)
@@ -29,7 +29,11 @@ def build_life(import_mesh):
     mat.assign(mat.number(asset,.17),mat.PROP.MP_SPECULAR)
     for usage in (unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES,unreal.MaterialUsage.MATUSAGE_NANITE):
         mat.EDIT.set_material_usage(asset,usage)
-    mat.save(asset)
+    return mat.save(asset)
+
+
+def build_life(import_mesh):
+    asset=benthic_material()
     grass = mat.ASSETS.load_asset(f"{mat.ROOT}/Materials/M_SeaGrass")
     import_mesh("SeaFronds",grass,foliage=True)
     import_mesh("ReefHead",asset)

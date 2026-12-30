@@ -482,10 +482,10 @@ def bind_people(mesh):
 
 SKY_MATERIALS = {}
 
-def skyline_material(key, desc):
+def skyline_material(key, desc, texture_loader=texture):
     if key not in SKY_MATERIALS:
         asset = material("M_" + key)
-        meridian_facades.author(asset,key,desc,texture)
+        meridian_facades.author(asset,key,desc,texture_loader)
         EDIT.set_material_usage(asset,unreal.MaterialUsage.MATUSAGE_NANITE)
         SKY_MATERIALS[key] = finish(asset)
     return SKY_MATERIALS[key]

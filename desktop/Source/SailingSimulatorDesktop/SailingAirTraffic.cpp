@@ -71,15 +71,18 @@ FVector ASailingWeather::FlightPosition(double Age, bool Stunt) const
 void ASailingWeather::UpdateBanner(double Age)
 {
     const FVector Tow=FlightPosition(Age,false)-4.8*FlightAxis;
-    const FVector Nose=Tow-32.*FlightAxis-FVector(0,0,5.);
+    // Let the renderer track the rigid flight between frames. Only the small
+    // residual flutter deforms the strip in local space, with fixed print UVs.
+    TowBanner->SetWorldLocation(Tow*100.);
+    const FVector Nose=-32.*FlightAxis-FVector(0,0,5.);
     for (int32 I=0; I<=ClothSections; ++I)
     {
         const double U=double(I)/ClothSections;
-        const double Flutter=U*(1.1*FMath::Sin(13.*U-4.3*Age)+.38*FMath::Sin(24.*U-6.8*Age));
+        const double Flutter=U*(.56*FMath::Sin(11.*U-3.1*Age)+.12*FMath::Sin(21.*U-5.*Age));
         FVector Top=Nose-FlightAxis*(46.*U)+FlightAcross*Flutter;
         Top.Z+=.42*Flutter-.75*U;
         BannerVertices[2*I]=Top*100.;
-        BannerVertices[2*I+1]=(Top-FVector(0,0,7.4)+FlightAcross*(.33*Flutter))*100.;
+        BannerVertices[2*I+1]=(Top-FVector(0,0,11.5)+FlightAcross*(.33*Flutter))*100.;
     }
     for (int32 I=0; I<=ClothSections; ++I)
     {
@@ -91,7 +94,7 @@ void ASailingWeather::UpdateBanner(double Age)
     TArray<FVector> Cord;
     for (int32 I=0; I<2; ++I)
     {
-        FVector A=Tow*100., B=BannerVertices[I], Width(0,0,5.);
+        FVector A=FVector::ZeroVector, B=BannerVertices[I], Width(0,0,5.);
         Cord.Append({A-Width,A+Width,B-Width,B+Width});
     }
     TowBanner->UpdateMeshSection_LinearColor(1,Cord,{},{},{},{});

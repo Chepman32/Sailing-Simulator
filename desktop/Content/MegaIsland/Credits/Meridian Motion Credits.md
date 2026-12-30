@@ -1,6 +1,6 @@
 # Meridian Island character performances
 
-The 18 island residents were generated from the [MPFB anatomical model, morph targets and weighting data](https://github.com/makehumancommunity/mpfb2/tree/30c159e4632ce72a6c0c6ec9650987cf432608cc) and the [MakeHuman Community system pack](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html). The source artwork is [CC0](https://github.com/makehumancommunity/mpfb2/blob/30c159e4632ce72a6c0c6ec9650987cf432608cc/LICENSE.md). The island adaptations include character-specific facial and body proportions, fitted garments, hair, eye and skin shading, an articulated skeleton, and original cyclic animations with independent heel and toe contact.
+The 18 island residents were generated from the [MPFB anatomical model, morph targets and weighting data](https://github.com/makehumancommunity/mpfb2/tree/30c159e4632ce72a6c0c6ec9650987cf432608cc) and the [MakeHuman Community system pack](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html). The source artwork is [CC0](https://github.com/makehumancommunity/mpfb2/blob/30c159e4632ce72a6c0c6ec9650987cf432608cc/LICENSE.md). The island adaptations include character-specific facial and body proportions, fitted garments, teeth and tongue, iris and eyelash textures, generated hair cards, eye and skin shading, an articulated skeleton, and original cyclic animations with independent heel and toe contact.
 
 ## Original Meridian library
 

@@ -258,7 +258,7 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
     Set(TEXT("r.TSR.ShadingRejection.SampleCount"),3.f);
     Set(TEXT("r.TSR.History.UpdateQuality"),bUltra ? 3 : P.ScalabilityLevel);
     Set(TEXT("r.TSR.RejectionAntiAliasingQuality"),bUltra ? 2 : P.ScalabilityLevel > 0 ? 1 : 0);
-    Set(TEXT("r.MaxAnisotropy"),bUltra ? 16 : bDetailedWater ? 8 : 4);
+    Set(TEXT("r.MaxAnisotropy"),bUltra ? 16 : 8);
     // Reconstruct a glossy lobe from neighbouring rays on rough water and
     // keep the cheaper screen traces for the frame-rate preset.
     Set(TEXT("r.Water.SingleLayer.Reflection.DownsampleFactor"),bUltra && !bFast ? 1 : 2);

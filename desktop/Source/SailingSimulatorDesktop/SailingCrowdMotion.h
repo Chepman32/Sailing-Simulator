@@ -35,7 +35,13 @@ FString ResidentMeshPath(int32 Person);
 FString ResidentClipPath(int32 Person,EPerformance Action,int32 Take);
 int32 PerformanceIndex(int32 Role,EPerformance Action,int32 Take);
 uint8 NextPerformance(int32 Agent,EPerformance Action,uint16 Ordinal);
+struct FArticulation
+{
+    float Jaw=0.f, Round=0.f, Spread=0.f, Seal=0.f, Stress=0.f;
+};
 float BlinkWeight(double Elapsed,int32 Agent);
+void AnimateFace(USkeletalMeshComponent& Mesh,int32 Agent,double Elapsed,float Weight,
+                 float Attention,float Sun,float YawError,float PitchError,const FArticulation& Voice);
 }
 
 UCLASS(Transient)

@@ -171,30 +171,30 @@ bool FSailingCoastalVisibility::RunTest(const FString&)
     // and use its own draw range, including the renderer's view-distance scaling.
     auto* Bed=Yacht->FindComponentByClass<USailingSeabed>();
     if (Bed) Bed->Advance(FVector(-15470.,53050.,-2160.));
-    UInstancedStaticMeshComponent* Reef = nullptr;
-    for (TActorIterator<AActor> It(World); It && !Reef; ++It)
+    TMap<FName,UInstancedStaticMeshComponent*> Colonies;
+    for (TActorIterator<AActor> It(World); It; ++It)
+        for (auto* Mesh : TInlineComponentArray<UInstancedStaticMeshComponent*>(*It))
+            if (Mesh->ComponentHasTag(TEXT("SailingSeabedGrowth")) && Mesh->GetStaticMesh() && Mesh->GetInstanceCount()>0)
+                Colonies.Add(Mesh->GetStaticMesh()->GetFName(),Mesh);
+    for (const TCHAR* Name : {TEXT("SM_ReefCoral"),TEXT("SM_ReefHead")})
     {
-        TInlineComponentArray<UInstancedStaticMeshComponent*> Components(*It);
-        for (auto* Mesh : Components)
-            if (Mesh->ComponentHasTag(TEXT("SailingSeabedGrowth")) && Mesh->GetStaticMesh() &&
-                Mesh->GetStaticMesh()->GetFName()==TEXT("SM_ReefCoral") && Mesh->GetInstanceCount()>0)
-                Reef=Mesh;
-    }
-    if (TestNotNull(TEXT("The map has a coral colony"), Reef))
-    {
+        auto* Reef=Colonies.FindRef(FName(Name));
+        if (!TestNotNull(Name,Reef)) continue;
         FTransform Pose;
         Reef->GetInstanceTransform(0, Pose, true);
-        const auto Bounds = Reef->GetStaticMesh()->GetBounds().TransformBy(Pose);
-        const auto* Scale = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ViewDistanceScale"));
-        const double End = Reef->InstanceEndCullDistance * Scale->GetFloat();
-        UE_LOG(LogTemp, Display, TEXT("Coastal visibility capture coral"));
+        const auto Bounds=Reef->GetStaticMesh()->GetBounds().TransformBy(Pose);
+        const auto* Scale=IConsoleManager::Get().FindConsoleVariable(TEXT("r.ViewDistanceScale"));
+        const double End=Reef->InstanceEndCullDistance*FMath::Min(1.f,Scale->GetFloat());
         Capture->ShowOnlyComponent(Reef);
-        const int32 Near = CoveredPixels(Bounds.Origin, End * .40, Bounds.SphereRadius);
-        const int32 Middle = CoveredPixels(Bounds.Origin, End * .75, Bounds.SphereRadius);
-        const int32 Far = CoveredPixels(Bounds.Origin, End * 1.06, Bounds.SphereRadius);
-        AddInfo(FString::Printf(TEXT("Coral colony depth pixels at 40, 75 and 106 percent of draw range: %d, %d, %d"), Near, Middle, Far));
-        TestTrue(TEXT("Coral colonies fade before the renderer removes the instance"),
-            Near > 20 && Middle > Near * .18 && Middle < Near * .85 && Far < Near * .02);
+        const int32 Near=CoveredPixels(Bounds.Origin, End*.40, Bounds.SphereRadius);
+        const int32 Middle=CoveredPixels(Bounds.Origin, End*.75, Bounds.SphereRadius);
+        const int32 Faint=CoveredPixels(Bounds.Origin, End*.90, Bounds.SphereRadius);
+        const int32 Far=CoveredPixels(Bounds.Origin, End*1.06, Bounds.SphereRadius);
+        AddInfo(FString::Printf(TEXT("%s depth pixels at 40, 75, 90 and 106 percent of draw range: %d, %d, %d, %d"),
+            Name, Near, Middle, Faint, Far));
+        TestTrue(TEXT("Reef coverage fades before the renderer removes the instance"),
+            Near>20 && Middle>Near*.18 && Middle<Near*.85 && Faint<Middle*.55 && Faint>0 && Far<Near*.02);
+        Capture->RemoveShowOnlyComponent(Reef);
     }
     Player->SetViewTarget(PreviousView);
     Player->PlayerCameraManager->UpdateCamera(0.f);

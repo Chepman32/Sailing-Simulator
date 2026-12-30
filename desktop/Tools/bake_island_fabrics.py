@@ -38,6 +38,36 @@ def knit(actor,grey):
         grey[chest&(stripe>.37)&(stripe<.42)]*=.77
 
 
+def skin_detail():
+    """Seamless, linear data. RG tangent slopes, B roughness, A scatter modulation."""
+    rng=np.random.default_rng(413)
+    size=(2048,2048)
+
+    def blur(a,stride):
+        for axis in (0,1):
+            a=(np.roll(a,stride,axis)+2*a+np.roll(a,-stride,axis))*.25
+        return a
+
+    def field(steps):
+        a=rng.standard_normal(size,dtype=np.float32)
+        for i in range(steps):
+            a=blur(a,2**i)
+        return a/a.std()
+
+    # Fine raised rims around irregular pits. Use wrapped derivatives so
+    # the normal field tiles across the atlas without a lighting seam.
+    pores=(rng.random(size,dtype=np.float32)<.038)*rng.uniform(.4,1.,size).astype(np.float32)
+    core=blur(pores,1)
+    rim=blur(blur(core,1),1)
+    grain,oil,blood=field(1),field(4),field(6)
+    height=5.*(rim-core)+grain*.045
+    slope=[np.roll(height,1,i)-np.roll(height,-1,i) for i in (1,0)]
+    finish=.51-.12*oil+.07*grain+.62*core
+    scatter=.5+.13*blood-.45*core
+    packed=np.dstack((.5+slope[0],.5+slope[1],finish,scatter))
+    Image.fromarray((255*np.clip(packed,0,1)).round().astype('uint8')).save(WORK/'T_SkinDetail.png')
+
+
 def bake(actor):
     skin = Image.open(next((SYSTEM/'skins'/actor.skin).glob('*.png'))).convert('RGB')
     skin.save(WORK/f'{actor.name}_Skin.png')
@@ -89,6 +119,9 @@ def bake(actor):
 
 
 if __name__=='__main__':
+    skin_detail()
+    if sys.argv[1:]==['--skin-detail']:
+        sys.exit(0)
     for actor in CAST:
         if len(sys.argv)==1 or actor.name in sys.argv[1:]:
             bake(actor)

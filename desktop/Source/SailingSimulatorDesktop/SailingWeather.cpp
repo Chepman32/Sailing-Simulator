@@ -892,6 +892,12 @@ void ASailingWeather::SetGraphicsQuality(int32 Level, bool bTarget60, bool bHard
         Settings.LumenMaxReflectionBounces = bHitLighting ? 2 : 1;
         Settings.bOverride_LumenSceneLightingUpdateSpeed = bDetailed;
         Settings.LumenSceneLightingUpdateSpeed = bUltra && !bTarget60 ? 1.5f : 1.f;
+        // Opaque window masks use the same live scene as the water and sky.
+        // On the 60 Hz path use screen traces with the SkyLight fallback.
+        Settings.bOverride_ReflectionMethod = true;
+        Settings.ReflectionMethod = bDetailed && !bTarget60 ? EReflectionMethod::Lumen : EReflectionMethod::ScreenSpace;
+        Settings.bOverride_ScreenSpaceReflectionIntensity = true;
+        Settings.ScreenSpaceReflectionIntensity = 100.f;
         Settings.bOverride_ScreenSpaceReflectionQuality = bDetailed;
         Settings.ScreenSpaceReflectionQuality = bUltra ? 85.f : 68.f;
         // Start neutral. Tick blends local contrast with shelter and immersion.

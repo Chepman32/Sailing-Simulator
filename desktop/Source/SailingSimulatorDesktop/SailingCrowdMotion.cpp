@@ -4,6 +4,7 @@
 #include "Animation/AnimNodeSpaceConversions.h"
 #include "Animation/AnimSequence.h"
 #include "TwoBoneIK.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Animation/Skeleton.h"
 #include "AnimNodes/AnimNode_Slot.h"
 #include "BoneControllers/AnimNode_ModifyBone.h"
@@ -39,8 +40,64 @@ FString ResidentClipPath(int32 Person,EPerformance Action,int32 Take)
 
 float BlinkWeight(double Elapsed,int32 Agent)
 {
-    const double T=FMath::Fmod(Elapsed,3.3+.217*(Agent%9));
-    return float(FMath::SmoothStep(.0,.075,T)*(1.-FMath::SmoothStep(.085,.205,T)));
+    // One irregular onset per window, with an occasional second, softer blink.
+    const double Window=3.37+.117*(Agent%11);
+    const int32 Index=FMath::FloorToInt(Elapsed/Window);
+    FRandomStream Draw(HashCombineFast(uint32(Agent)+107u,uint32(Index)));
+    const float T=float(Elapsed-Index*Window)-Draw.FRandRange(.26f,float(Window)-.72f);
+    const float Duration=Draw.FRandRange(.17f,.235f);
+    const auto Pulse=[&](float Time)
+    {
+        return FMath::SmoothStep(0.f,.33f*Duration,Time)*(1.f-FMath::SmoothStep(.45f*Duration,Duration,Time));
+    };
+    return Pulse(T)+(Draw.FRand()<.13f ? .8f*Pulse(T-.32f) : 0.f);
+}
+
+void AnimateFace(USkeletalMeshComponent& Mesh,int32 Agent,double Elapsed,float Weight,
+                 float Attention,float Sun,float YawError,float PitchError,const FArticulation& Voice)
+{
+    if (Weight<=0.f)
+    {
+        if (!Mesh.GetMorphTargetCurves().IsEmpty()) Mesh.ClearMorphTargets();
+        return;
+    }
+    // A held fixation and a short saccade, independent of the slower neck
+    // motion. Keep the same seed across pool changes and frame rates.
+    const auto Fixation=[Agent,Elapsed](double Period,int32 Salt,float Transition)
+    {
+        const int32 K=FMath::FloorToInt(Elapsed/Period);
+        const auto Value=[Agent,Salt](int32 Index)
+        {
+            FRandomStream R(HashCombineFast(uint32(Agent+Salt),uint32(Index)));
+            return R.FRandRange(-1.f,1.f);
+        };
+        const float T=FMath::SmoothStep(0.f,Transition,float(Elapsed-K*Period));
+        return FMath::Lerp(Value(K-1),Value(K),T);
+    };
+    const float Blink=BlinkWeight(Elapsed,Agent);
+    const float Interest=Fixation(1.68+.037*(Agent%8),728,.43f);
+    const float Lift=FMath::Max(Interest,0.f);
+    const float Focus=FMath::Max(-Interest,0.f);
+    const float Glance=Fixation(.92+.045*(Agent%11),311,.086f);
+    const float LookUp=Fixation(1.15+.09*(Agent%5),190,.106f);
+    const float EyesX=Glance*(.69f-.5f*Attention)+.052f*Fixation(.32,876,.052f);
+    const float EyesY=LookUp*(.28f-.20f*Attention)-.07f;
+    const float Smile=(.065f+.12f*Lift+Attention*(.42f+.18f*Lift))*(1.f-.61f*Voice.Jaw);
+    const float Narrow=(.13f*Focus+.21f*Sun+.16f*Smile)*(1.f-Blink);
+    // Component +Y faces forward. Positive world yaw turns towards -X.
+    Mesh.SetMorphTarget(TEXT("GazeX"),Weight*FMath::Clamp(EyesX-YawError/7.f,-1.f,1.f));
+    Mesh.SetMorphTarget(TEXT("GazeY"),Weight*FMath::Clamp(EyesY+PitchError/7.f,-.75f,.75f));
+    Mesh.SetMorphTarget(TEXT("Blink"),Weight*Blink);
+    Mesh.SetMorphTarget(TEXT("Squint"),Weight*Narrow);
+    Mesh.SetMorphTarget(TEXT("Brow"),Weight*(.14f*Lift+Attention*.25f+.36f*Voice.Stress));
+    Mesh.SetMorphTarget(TEXT("Knit"),Weight*(.23f*Focus+.09f*Sun)*(1.f-.51f*Attention));
+    Mesh.SetMorphTarget(TEXT("Cheek"),Weight*(Smile*.72f+.18f*Narrow));
+    Mesh.SetMorphTarget(TEXT("Smile"),Weight*Smile);
+    Mesh.SetMorphTarget(TEXT("Neck"),Weight*(.32f*Voice.Jaw+.12f*Voice.Stress));
+    Mesh.SetMorphTarget(TEXT("Speak"),Weight*Voice.Jaw*(1.f-.91f*Voice.Seal-.28f*Voice.Spread));
+    Mesh.SetMorphTarget(TEXT("Purse"),Weight*.74f*Voice.Round);
+    Mesh.SetMorphTarget(TEXT("Seal"),Weight*.78f*Voice.Seal);
+    Mesh.SetMorphTarget(TEXT("Stretch"),Weight*.61f*Voice.Spread);
 }
 
 uint8 NextPerformance(int32 Agent,EPerformance Action,uint16 Ordinal)

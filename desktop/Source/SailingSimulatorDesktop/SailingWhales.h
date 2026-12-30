@@ -45,5 +45,6 @@ private:
     UPROPERTY(Transient) TObjectPtr<ASailingWeather> Weather;
     FPass Near;
     FBreach Far;
+    double SteadyYawRate=0.;
     FRandomStream BreachRandom{7349};
 };

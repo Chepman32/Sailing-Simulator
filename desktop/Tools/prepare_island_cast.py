@@ -6,10 +6,12 @@ import re
 import sys
 
 import bpy
+import bmesh
 import numpy as np
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from island_cast import CAST, DATA, SYSTEM, TILES, WORK
+from island_cast import CAST, DATA, SYSTEM, TILES, WORK, FACE_SHAPES
+from island_groom import groom
 from prepare_meridian_people import export_rig
 
 
@@ -81,6 +83,11 @@ def sculpt(actor):
         p+=abs(amount)*target(feature.split('-')[0]+'/'+feature+('-incr' if amount>0 else '-decr'))
     p+=rng.uniform(.09,.23)*target('mouth/mouth-angles-up')
     p+=.08*target(f'expression/units/{origin}/mouth-corner-puller')
+    # Slightly different lid heights, creases and bag volumes on each side.
+    for side in ('l','r'):
+        p+=rng.uniform(.04,.16)*target(f'eyes/{side}-eye-eyefold-convex')
+        p+=(.045+actor.age*.21)*target(f'eyes/{side}-eye-bag-incr')
+        p+=rng.uniform(.012,.065)*target(f'eyes/{side}-eye-corner1-up')
     return p
 
 
@@ -184,11 +191,35 @@ def build(actor):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     points,ref,scale,offset=conform(actor)
     unit=f"expression/units/{actor.skin.split('_')[1]}/"
-    delta=np.array([target(unit+'eye-left-closure')+target(unit+'eye-right-closure'),
-                    target(unit+'mouth-open')*.42+target(unit+'mouth-parling')*.24])
+    def expression(name):
+        return target(unit+name)
+    smile=expression('mouth-corner-puller')
+    cheek=expression('nose-left-elevation')+.92*expression('nose-right-elevation')
+    brow=expression('eyebrows-left-up')+.85*expression('eyebrows-right-up')
+    delta=np.array([expression('eye-left-closure')+expression('eye-right-closure'),
+                    expression('mouth-open')*.42+expression('mouth-parling')*.24,
+                    smile*.55+cheek*.17+expression('mouth-elevation')*.10,
+                    brow*.43,expression('neck-platysma')*.36,
+                    expression('mouth-pursing')*.45,
+                    .54*(expression('eye-left-slit')+expression('eye-right-slit')),
+                    .38*expression('eyebrows-left-down')+.47*expression('eyebrows-right-down'),
+                    .64*expression('mouth-compression'),
+                    .37*expression('mouth-part-later')+.17*expression('mouth-retraction'),
+                    .30*cheek+.11*expression('nose-compression'),
+                    np.zeros_like(points),np.zeros_like(points)])
+    assert len(delta)==len(FACE_SHAPES)
+    # Thin cartilage and vermilion scatter more strongly. Pack the masks on
+    # the skin cage so they follow the facial motion and survive atlas seams.
+    eye=points[[i for f in GROUPS['joint-l-eye'] for i,t in f]].mean(0)
+    x,y,z=((points-eye*[0,1,1])*scale*100.).T
+    ears=np.clip((abs(x)-5.9)/1.8,0.,1.)*np.exp(-((y+1.)/3.8)**2-((z+8.)/4.5)**2)
+    lips=np.clip(np.linalg.norm(expression('mouth-pursing'),axis=1)*10,0.,1.)
+    nose=np.clip(np.linalg.norm(expression('nose-left-dilatation')+expression('nose-right-dilatation'),axis=1)*24,0.,1.)
+    folds=np.clip(np.linalg.norm(cheek,axis=1)*7,0.,1.)
     parts={}
     hidden=set()
-    for part,key in actor.parts().items():
+    anatomy=dict(teeth='teeth/teeth_base',tongue='tongue/tongue01')
+    for part,key in {**actor.parts(),**anatomy}.items():
         parts[part],remove=proxy(key,points,delta)
         if part in ('suit','shoes'):
             hidden.update(remove)
@@ -196,6 +227,14 @@ def build(actor):
     # the iris and sclera, with a tighter specular lobe for the wet surface.
     _,uv,eyes,_,_=parts['eyes']
     eyes[:]=[f for f in eyes if not all(uv[t,0]>.87 and uv[t,1]<.13 for i,t in f)]
+    # Small-angle rotation about each globe centre, including the iris and
+    # sclera. Two signed morphs allow both eyes to fixate without moving lids.
+    globe=parts['eyes'][0]
+    for ids in panels(eyes):
+        pivot=(globe[ids].min(0)+globe[ids].max(0))*.5
+        relative=globe[ids]-pivot
+        for axis,key in (([0,1,0],'GazeX'),([-1,0,0],'GazeY')):
+            parts['eyes'][4][FACE_SHAPES.index(key),ids]=np.cross(axis,relative)*.123
     # Taper the sock inside the cuff instead of leaving two coincident layers.
     shoe,_,faces,_,_=parts['shoes']
     for panel in panels(faces):
@@ -214,6 +253,7 @@ def build(actor):
         c=np.exp(-((hair[:,0]+.16)/.65)**2)
         hair[:,0]-=(.25 if actor.hair=='short03' else .61)*a*b*c
         hair[:,1]+=(.34 if actor.hair=='short03' else .22)*a*b*c
+    parts['locks']=groom(actor,parts['hair'],eye,scale,CAST.index(actor),len(delta))
     # Keep one ring of skin underneath all hems.
     faces=[face for face in GROUPS['body'] if not all(i in hidden for i,t in face)]
     parts['skin']=(points,UV,faces,SKIN,delta)
@@ -226,16 +266,20 @@ def build(actor):
         remap={i:j for j,i in enumerate(ids,len(verts))}
         verts.extend(blender((pos[ids]-offset)*scale))
         shifts=blender(changes[:,ids]*scale)
-        if part not in ('skin','lashes'):
+        if part not in ('skin','lashes','brows','eyes','teeth','tongue'):
             shifts[:]=0.
         shapes.append(shifts)
         skin=influences[ids].copy()
-        if part in ('eyes','brows','lashes','hair'):
+        if part in ('eyes','brows','lashes','hair','locks','teeth','tongue'):
             skin[:]=0
             skin[:,list(BONES).index('head')]=1.
         weights.extend(skin)
-        layers=dict(skin=0,hair=2,brows=2,lashes=2)
+        layers=dict(skin=0,hair=2,brows=2,lashes=2,locks=2)
         tint=np.ones((len(pos),3))
+        if part=='skin':
+            tint=np.stack([np.maximum.reduce([ears,lips,nose]),lips,folds],axis=1)
+        if part=='locks':
+            tint[:]=linear(actor.hair_tint)
         if part=='suit':
             # Split at the waist by garment island to avoid bleeding dye at the belt.
             tint[:]=linear(actor.denim)
@@ -273,11 +317,30 @@ def build(actor):
     sub=body.modifiers.new('Tailoring','SUBSURF')
     sub.levels=1
     sub.uv_smooth='PRESERVE_BOUNDARIES'
+    refine=None
     def surface(p):
+        nonlocal refine
         mesh.vertices.foreach_set('co',np.asarray(p,np.float32).ravel())
         mesh.update()
         graph=bpy.context.evaluated_depsgraph_get()
-        return bpy.data.meshes.new_from_object(body.evaluated_get(graph),preserve_all_data_layers=True,depsgraph=graph)
+        cage=bpy.data.meshes.new_from_object(body.evaluated_get(graph),preserve_all_data_layers=True,depsgraph=graph)
+        # One more local subdivision on the face only. Select the same
+        # edges on every shape key, including those near the neck boundary.
+        bm=bmesh.new()
+        bm.from_mesh(cage)
+        bm.edges.ensure_lookup_table()
+        if refine is None:
+            cut=(eye[1]-offset[1])*scale-.117
+            refine=[e.index for e in bm.edges if min(v.co.z for v in e.verts)>cut
+                    and all(f.material_index==0 for f in e.link_faces)]
+            assert len(refine)>1000
+        bmesh.ops.subdivide_edges(bm,edges=[bm.edges[i] for i in refine],cuts=1,
+                                  use_grid_fill=True,smooth=.32)
+        bmesh.ops.triangulate(bm,faces=[f for f in bm.faces if len(f.verts)>4],ngon_method="EAR_CLIP")
+        bm.to_mesh(cage)
+        bm.free()
+        cage.update()
+        return cage
     result=surface(verts)
     morphs=[]
     for shape in np.concatenate(shapes,axis=1):
@@ -293,7 +356,7 @@ def build(actor):
     bpy.ops.object.vertex_group_normalize_all(lock_active=False)
     assert all(v.groups and abs(sum(g.weight for g in v.groups)-1)<.001 for v in result.vertices)
     body.shape_key_add(name='Basis')
-    for name,coords in zip(('Blink','Speak'),morphs):
+    for name,coords in zip(FACE_SHAPES,morphs):
         key=body.shape_key_add(name=name,from_mix=False)
         key.data.foreach_set('co',coords)
         key.value=0.
@@ -304,8 +367,22 @@ def build(actor):
     print('Island resident',actor.name,len(result.loop_triangles),'triangles',flush=True)
 
 
+def face_landmarks():
+    # The cast shares MPFB's body UV topology. Export a neutral centimetre
+    # chart so the texture baker can evaluate anatomical masks across seams.
+    p,_,scale,_=conform(CAST[0])
+    eye=p[[i for f in GROUPS['joint-l-eye'] for i,t in f]].mean(0)
+    pairs=sorted({(t,i) for face in GROUPS['body'] for i,t in face})
+    tex,vertex=np.asarray(pairs).T
+    xyz=(p[vertex]-eye*[0,1,1])*scale*100.
+    np.savez(WORK/'face-landmarks.npz',uv=UV[tex]*[1,-1]+[0,1],xyz=xyz)
+
+
 if __name__=='__main__':
+    face_landmarks()
     selected=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
+    if selected==['--landmarks']:
+        sys.exit(0)
     for actor in CAST:
         if not selected or actor.name in selected:
             build(actor)

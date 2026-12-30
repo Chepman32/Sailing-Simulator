@@ -30,6 +30,7 @@ public:
     FShoreContact AtPier(FVector2D CenterM, FVector2D Bow) const;
     FShoreContact AtHull(FVector2D CenterM, FVector2D Bow) const;
     bool CorridorClear(FVector2D StartM, FVector2D EndM, double MarginM) const;
+    bool OffshoreLane(FVector2D StartM, FVector2D EndM, double MarginM) const;
     // Zero on land and inside the marina. Distances above LimitM are clamped.
     double OffshoreDistanceM(FVector2D ListenerM, double LimitM) const;
 
@@ -45,6 +46,7 @@ private:
         FBox2D Bounds{ForceInit};
         TArray<FEdge> Edges;
     };
+    static bool ClearOf(TConstArrayView<FBarrier> Polygons, FVector2D StartM, FVector2D EndM, double MarginM);
     TArray<FBarrier> Barriers, Shorelines;
     TArray<FBox2D> PierFenders;
     struct FWaterObstacle { FVector2D Center; double Radius; };

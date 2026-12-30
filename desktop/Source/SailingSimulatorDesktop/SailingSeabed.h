@@ -64,4 +64,5 @@ private:
     UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Growth[5];
     TMap<FIntPoint,FPatch> Patches;
     TOptional<FIntPoint> LastBlock;
+    float LastGrowthScale=-1.f;
 };

@@ -269,6 +269,22 @@ FShoreContact FShoreMap::AtHull(FVector2D CenterM, FVector2D Bow) const
 
 bool FShoreMap::CorridorClear(FVector2D StartM, FVector2D EndM, double MarginM) const
 {
+    const FVector2D Course = EndM - StartM;
+    const double InverseLengthSquared = Course.IsNearlyZero() ? 0. : 1. / Course.SizeSquared();
+    for (const FWaterObstacle& Obstacle : WaterObstacles)
+        if (OffsetFromSegment(Obstacle.Center-StartM,Course,InverseLengthSquared).SizeSquared()<FMath::Square(MarginM+Obstacle.Radius))
+            return false;
+    return ClearOf(Barriers,StartM,EndM,MarginM);
+}
+
+bool FShoreMap::OffshoreLane(FVector2D StartM, FVector2D EndM, double MarginM) const
+{
+    // Quay faces and the waterline can differ from the yacht's keel contour.
+    return !Shorelines.IsEmpty() && ClearOf(Shorelines,StartM,EndM,MarginM);
+}
+
+bool FShoreMap::ClearOf(TConstArrayView<FBarrier> Polygons, FVector2D StartM, FVector2D EndM, double MarginM)
+{
     FBox2D Corridor(ForceInit);
     Corridor += StartM;
     Corridor += EndM;
@@ -276,10 +292,7 @@ bool FShoreMap::CorridorClear(FVector2D StartM, FVector2D EndM, double MarginM) 
     const double LimitSquared = FMath::Square(MarginM);
     const FVector2D Course = EndM - StartM;
     const double InverseLengthSquared = Course.IsNearlyZero() ? 0. : 1. / Course.SizeSquared();
-    for (const FWaterObstacle& Obstacle : WaterObstacles)
-        if (OffsetFromSegment(Obstacle.Center-StartM,Course,InverseLengthSquared).SizeSquared()<FMath::Square(MarginM+Obstacle.Radius))
-            return false;
-    for (const FBarrier& Barrier : Barriers)
+    for (const FBarrier& Barrier : Polygons)
     {
         if (!Barrier.Bounds.Intersect(Corridor)) continue;
         bool bStartsOnLand = false;
