@@ -5,6 +5,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "SailingExplorer.h"
 #include "SailingJetSki.h"
+#include "SailingSpray.h"
 #include "SailingTrial.h"
 
 ASailingWake::ASailingWake()
@@ -43,16 +44,36 @@ void ASailingWake::Tick(float DeltaSeconds)
         Water->SetTextureParameterValue(TEXT("WakeFieldB"),Maps[1]);
         BoundWater=Water;
     }
-    const ASailingJetSki* Ski = Yacht->Explorer().MountedJetSki();
-    const float Now = Yacht->SeaFrame().TimeS;
+    ASailingJetSki* Ski = Yacht->Explorer().MountedJetSki();
+    const bool bMounted=Ski!=nullptr;
+    const auto Frame=Yacht->SeaFrame();
+    const float Now = Frame.TimeS;
+    const FVector2D Drift=.018*FVector2D(Sailing::TrueWind(Now,Frame.Scale));
     const bool bTravel = TravelSerial != Yacht->TravelSequence();
-    if (bTravel) { Field = {}; TravelSerial = Yacht->TravelSequence(); }
+    if (bTravel) { Field = {}; LastRide.Reset(); TravelSerial = Yacht->TravelSequence(); }
+    // Let the last wash drain beside a dismounted swimmer or deck observer.
+    // Returning to the yacht helm or travelling resets the field immediately.
+    if (bMounted)
+    {
+        if (LastRide.Get()!=Ski) Field={};
+        LastRide=Ski;
+        LastRideTime=Now;
+    }
+    else if (Yacht->Explorer().Away() && Now>=LastRideTime && Now-LastRideTime<Sailing::FFoamField::PoweredLifetime)
+        Ski=LastRide.Get();
+    else LastRide.Reset();
+    TOptional<FVector2D> ObserverM;
+    if (!bMounted && Yacht->Explorer().Away())
+        ObserverM=FVector2D(Yacht->Explorer().GetComponentLocation())*.01;
     bool Reset;
     if (Ski)
     {
         const auto& Drive = Ski->Drive();
         const float Speed = Drive.SurgeMps();
-        Reset = Field.Record({FVector2D(Ski->GetActorLocation()) * .01, Drive.Bow(), Speed, Speed, float(Drive.Jet), true}, Now);
+        const auto Sheet=bMounted ? Sailing::ChineSpray(Drive) : FVector2f::ZeroVector;
+        const float Wet=Drive.IntakeWet;
+        Reset = Field.Record({FVector2D(Ski->GetActorLocation())*.01,Drive.Bow(),Speed,Speed,float(Drive.Jet),true,
+            Sheet.X,Sheet.Y,{Wet,Wet},Sailing::JetDeflection(Drive),Ski->WaterlineSizeM(),Drift,float(Drive.HullWet)},Now,ObserverM);
     }
     else
     {
@@ -68,7 +89,7 @@ void ASailingWake::Tick(float DeltaSeconds)
         const auto Contacts = Yacht->BowContacts();
         Reset = Field.Record({FVector2D(Yacht->GetActorLocation())*.01,Bow,Surge(-1),Surge(1),
             float(Helm.bEngineOn ? Helm.Throttle : 0),false,Contacts[0].Sheet,Contacts[1].Sheet,
-            Yacht->PropImmersion(),float(Helm.Rudder)},Now);
+            Yacht->PropImmersion(),float(Helm.Rudder),{10.,5.},Drift},Now,ObserverM);
         for (int32 Side=0; Side<Contacts.Num(); ++Side)
         {
             const auto& Contact = Contacts[Side];
@@ -80,26 +101,21 @@ void ASailingWake::Tick(float DeltaSeconds)
         }
     }
     constexpr int32 Size = Sailing::FFoamField::Size;
-    constexpr float Interval = Sailing::FFoamField::Interval;
+    // Interpolating two world-space maps delays the live end by one update.
+    // Keep that gap below a hull length for fast planing craft.
+    const float Interval = Sailing::FFoamField::Interval*(bMounted ? 1.f/3.f : 1.f);
     Reset |= bTravel;
     if (Reset || Now-Published>=Interval)
     {
-        Latest=1-Latest;
-        auto Pixels=MakeShared<TArray<FColor>,ESPMode::ThreadSafe>();
-        Field.Rasterize(*Pixels);
-        static const FUpdateTextureRegion2D Region(0,0,0,0,Size,Size);
-        const auto Upload = [&](UTexture2D* Map)
+        using FUpload=Sailing::TWaterUpload<FColor>;
+        auto FrameData=FUpload::Acquire(FoamUploads,Size*Size);
+        FIntRect Occupied;
+        if (MapPair.Publish(Field.Rasterize(FrameData->Pixels,&Occupied),Reset))
         {
-            // Each upload owns its pixels until the render thread consumes them.
-            Map->UpdateTextureRegions(0,1,&Region,Size*sizeof(FColor),sizeof(FColor),
-                reinterpret_cast<uint8*>(Pixels->GetData()),[Pixels](uint8*,const FUpdateTextureRegion2D*){});
-        };
-        Upload(Maps[Latest]);
-        if (Reset) Upload(Maps[1-Latest]);
+            MapPair.UpdateRegions(Occupied,FrameData->Regions);
+            FUpload::Submit(*Maps[MapPair.Latest],MoveTemp(FrameData));
+        }
         Published=Now;
     }
-    const float Fraction=FMath::Clamp((Now-Published)/Interval,0.f,1.f);
-    const FVector2D Center=Field.Center();
-    Water->SetVectorParameterValue(TEXT("WakeFieldView"),FLinearColor(Center.X,Center.Y,
-        1.f/Sailing::FFoamField::Metres,Latest ? Fraction : 1.f-Fraction));
+    Water->SetVectorParameterValue(TEXT("WakeFieldView"), MapPair.View(Field.Center(),(Now-Published)/Interval));
 }

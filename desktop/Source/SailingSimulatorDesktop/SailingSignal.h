@@ -16,7 +16,7 @@ class ASailingSignal : public AActor
     GENERATED_BODY()
 public:
     ASailingSignal();
-    void Light(bool bGreen, ASailingYachtPawn& Yacht);
+    void Light(bool bGreen, ASailingYachtPawn& Yacht, const FTransform* Muzzle = nullptr);
     void Tick(float Dt) override;
     float Age() const { return FMath::Max(0.f, Elapsed - LaunchLeadSeconds); }
     bool IsGreen() const { return bGreenSignal; }
@@ -30,6 +30,7 @@ private:
     UPROPERTY() TObjectPtr<UMaterialInterface> Emission;
     TWeakObjectPtr<ASailingYachtPawn> LaunchYacht;
     FVector Heading=FVector::ForwardVector;
+    FVector LaunchAxis=FVector::ZeroVector;
     float Elapsed=0;
     bool bGreenSignal=false;
 };

@@ -19,6 +19,7 @@ FThumbPose PhoneThumb(FVector Contact,double Reach);
 
 struct FSurface
 {
+    static constexpr int32 SleeveSides=40;
     TArray<FVector> Vertices,Normals;
     TArray<FVector2D> UV;
     TArray<FColor> Colors;
@@ -30,8 +31,9 @@ struct FSurface
 
     void Apply(UProceduralMeshComponent& Mesh,int32 Slot,bool bCollide=false) const;
     struct FDigit { FVector A, B, C, D, Across; };
+    void Sleeve(FVector Shoulder,FVector Elbow,FVector Wrist,FVector Across);
     void Arm(FVector Shoulder,FVector Elbow,FVector Wrist,FVector Across,
-             const FDigit (&Pose)[5],int32 Side,bool bPhone=false);
+             const FDigit (&Pose)[5],int32 Side,bool bPhone=false,bool bWithSleeve=true);
     void PhoneGrip(FVector Contact=FVector::ZeroVector,double Reach=0.,double Flex=0.);
 };
 }

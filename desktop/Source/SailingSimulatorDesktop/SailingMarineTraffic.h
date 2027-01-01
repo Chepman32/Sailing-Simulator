@@ -2,6 +2,7 @@
 
 #include "Components/ActorComponent.h"
 #include "SailingPhysics.h"
+#include "SailingWaterUpload.h"
 #include "SailingMarineTraffic.generated.h"
 
 class ASailingYachtPawn;
@@ -26,8 +27,11 @@ public:
 private:
     UPROPERTY() TObjectPtr<UStaticMesh> Hulls[2];
     UPROPERTY(Transient) TArray<TObjectPtr<AStaticMeshActor>> Ships;
+    Sailing::FWaterplaneMotion ShipMotion[2];
+    float LastSeaTime=-1.f;
     UPROPERTY(Transient) TObjectPtr<UTexture2D> TrackMap;
     TWeakObjectPtr<UMaterialInstanceDynamic> BoundWater;
     Sailing::FTrafficWater Wakes;
+    Sailing::TWaterUpload<FLinearColor>::FPool TrailUploads;
     float LastUpload=-10.f;
 };

@@ -103,14 +103,13 @@ struct FGripSkin
 };
 }
 
-void FSurface::Arm(FVector Shoulder,FVector Elbow,FVector Wrist,FVector Across,
-                   const FDigit (&Pose)[5],int32 Side,bool bPhone)
+void FSurface::Sleeve(FVector Shoulder,FVector Elbow,FVector Wrist,FVector Across)
 {
     const FVector Fore=(Wrist-Elbow).GetSafeNormal();
     const auto At=[&](double D){return Wrist-Fore*D;};
     // The sleeve, forearm and wristband share their boundary rings, even
     // when looking directly along the arm during the draw.
-    const FRing Sleeve[]={{Shoulder,8.4,9.3,Jacket},{FMath::Lerp(Shoulder,Elbow,.53),7.1,7.7,Jacket},
+    const FRing Rings[]={{Shoulder,8.4,9.3,Jacket},{FMath::Lerp(Shoulder,Elbow,.53),7.1,7.7,Jacket},
         {Elbow,6.4,6.2,Jacket},{Elbow+Fore*4.,6.2,5.8,Jacket},{At(12),5.35,4.8,Jacket},
         {At(10.6),5.06,4.6,Jacket},{At(10),5.25,4.84,Jacket},{At(9.6),5.03,4.61,Binding},
         {At(9.45),5.08,4.62,Welting},{At(8.3),4.93,4.53,Welting},{At(8.15),4.8,4.3,Binding},
@@ -122,7 +121,14 @@ void FSurface::Arm(FVector Shoulder,FVector Elbow,FVector Wrist,FVector Across,
         {At(.72),3.67,2.88,Binding},{At(.65),3.69,2.90,Welting},{At(.56),3.68,2.89,Welting},
         {At(.49),3.65,2.86,Binding},{At(.32),3.65,2.85,Webbing},{At(-.14),3.54,2.74,Binding},
         {At(-.26),3.18,2.44,Binding}};
-    Loft(Sleeve,Across,40);
+    Loft(Rings,Across,SleeveSides);
+}
+
+void FSurface::Arm(FVector Shoulder,FVector Elbow,FVector Wrist,FVector Across,
+                   const FDigit (&Pose)[5],int32 Side,bool bPhone,bool bWithSleeve)
+{
+    const FVector Fore=(Wrist-Elbow).GetSafeNormal();
+    if (bWithSleeve) Sleeve(Shoulder,Elbow,Wrist,Across);
     Fingers=Vertices.Num();
     if (bPhone)
         for (auto& V : Vertices)

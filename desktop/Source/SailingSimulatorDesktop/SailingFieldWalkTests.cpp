@@ -14,6 +14,8 @@
 #include "Misc/ScopeExit.h"
 #include "SailingArchipelago.h"
 #include "SailingCollection.h"
+#include "SailingPortBalance.h"
+#include "SailingPhonePhotos.h"
 #include "SailingExplorer.h"
 #include "SailingFinds.h"
 #include "SailingIslandCoast.h"
@@ -234,7 +236,8 @@ bool FSailingFieldWalk::RunTest(const FString&)
     const auto& Cay=Sailing::Islands::FirstStop(EMeridianService::Port);
     const double StartAngle=West ? -1.99 : -1.25;
     const double Turn=West ? -.2 : .2;
-    uint32 Recorded=0;
+    uint32 Recorded=0, SampleMask=0;
+    int32 SamplePay=0;
     int32 Collected=0,Missed=0,Steps=0;
     double WalkM=0.,SwimM=0.,Deepest=0.;
     TSet<FIntVector> Examined;
@@ -261,26 +264,39 @@ bool FSailingFieldWalk::RunTest(const FString&)
         Tap(Key);
         Tap(EKeys::I);
     };
+    const auto SurfaceForPhone=[&]()
+    {
+        // The real handset stays pocketed at depth. Rise without moving
+        // to a different patch before using the store or sending an order.
+        for (int32 I=0; I<600 && FPhonePhotos::Submerged(*Player,*Yacht); ++I)
+        {
+            Diver.SetMovement(FVector2D::ZeroVector,false,true,false);
+            Diver.Advance(*Yacht,Dt);
+        }
+        Diver.ClearInput();
+        return TestFalse(TEXT("The swimmer surfaced before opening the phone"),FPhonePhotos::Submerged(*Player,*Yacht));
+    };
     const auto CheckPurchases=[&]()
     {
         using namespace Sailing::Collection;
-        if (!Continuing || Yacht->Meridian()->HasSonar()) return;
-        if (Phone && !PhoneBought && Wallet.Balance()>=3500)
+        using namespace Sailing::Balance;
+        if (!Continuing || Yacht->Meridian()->HasSonar() || FPhonePhotos::Submerged(*Player,*Yacht)) return;
+        if (Phone && !PhoneBought && Wallet.Balance()>=PhonePrice)
         {
             const int64 Before=Wallet.Balance();
             if (Tutorial)
                 TestTrue(TEXT("The base phone points to Store when an upgrade is affordable"),
-                    Island.PhoneRows(0,Wallet).Last()==Sailing::Localization::String(Before>=6000 ?
+                    Island.PhoneRows(0,Wallet).Last()==Sailing::Localization::String(Before>=SonarPrice ?
                         TEXT("Sonar available · 3 Store") : TEXT("Survey Phone available · 3 Store")));
             StoreKey(EKeys::Four);
-            PhoneBought=TestEqual(TEXT("Buy survey handset"),Wallet.Balance(),Before-3500);
+            PhoneBought=TestEqual(TEXT("Buy survey handset"),Wallet.Balance(),Before-PhonePrice);
         }
-        if (PhoneBought && Wallet.Find(Sailing::Cargo::EItem::FullFlask)==INDEX_NONE && Wallet.Balance()>=260)
+        if (PhoneBought && Wallet.Find(Sailing::Cargo::EItem::FullFlask)==INDEX_NONE && Wallet.Balance()>=Sailing::Cargo::Get(Sailing::Cargo::EItem::FullFlask).Buy)
         {
             StoreKey(EKeys::Seven);
             TestTrue(TEXT("Buy the optional reserve cylinder"),Wallet.Find(Sailing::Cargo::EItem::FullFlask)!=INDEX_NONE);
         }
-        if (PhoneBought && SurveyPairs(Recorded)>=3 && (!ThreePaid || (!FourthPaid && SurveyPairs(Recorded)>=4 && Wallet.Balance()<6000)))
+        if (PhoneBought && SurveyPairs(Recorded)>=3 && (!ThreePaid || (!FourthPaid && SurveyPairs(Recorded)>=4 && Wallet.Balance()<SonarPrice)))
         {
             const int64 Before=Wallet.Balance();
             Tap(EKeys::I);
@@ -295,7 +311,7 @@ bool FSailingFieldWalk::RunTest(const FString&)
             TestEqual(TEXT("Report cannot pay twice"),Wallet.Balance(),After);
             Tap(EKeys::I);
         }
-        if ((!Phone || (ThreePaid && Wallet.Find(Sailing::Cargo::EItem::FullFlask)!=INDEX_NONE)) && Wallet.Balance()>=6000)
+        if ((!Phone || (ThreePaid && Wallet.Find(Sailing::Cargo::EItem::FullFlask)!=INDEX_NONE)) && Wallet.Balance()>=SonarPrice)
         {
             const int64 Before=Wallet.Balance();
             if (Recover)
@@ -345,7 +361,7 @@ bool FSailingFieldWalk::RunTest(const FString&)
             }
             else StoreKey(EKeys::Five);
             TestTrue(TEXT("Fit sonar through the normal store"),Yacht->Meridian()->HasSonar());
-            TestEqual(TEXT("Pay for sonar"),Wallet.Balance(),Before-6000);
+            TestEqual(TEXT("Pay for sonar"),Wallet.Balance(),Before-SonarPrice);
             AddInfo(FString::Printf(TEXT("Sonar bought at coast %d, reef %d; wallet %lld -> %lld"),
                 Count(Recorded,EHabitat::Coast),Count(Recorded,EHabitat::Reef),Before,Wallet.Balance()));
         }
@@ -422,6 +438,7 @@ bool FSailingFieldWalk::RunTest(const FString&)
                             Tap(EKeys::I);
                         }
                         Recorded|=Bit;
+                        SamplePay+=Sailing::Collection::RecordSample(Entry.Item,Recorded,SampleMask);
                     }
                 CheckPurchases();
                 return;
@@ -469,7 +486,7 @@ bool FSailingFieldWalk::RunTest(const FString&)
         AddInfo(FString::Printf(TEXT("Checkpoint: journal %u, cargo CRC %u, wallet %lld"),Recorded,
             FCrc::MemCrc32(Cargo.GetData(),Cargo.Num()*sizeof(int32)),Wallet.Balance()));
         if (!TestTrue(TEXT("Matched western checkpoint"),Count(Recorded,EHabitat::Coast)==3 &&
-            Count(Recorded,EHabitat::Reef)==2 && Wallet.Balance()==2020)) return false;
+            Count(Recorded,EHabitat::Reef)==2 && SamplePay>=CoastBatch && Wallet.Balance()==2020+SamplePay)) return false;
         if (Tutorial)
         {
             if (!TestTrue(TEXT("The western shore left real nacre in the hold"),
@@ -479,27 +496,29 @@ bool FSailingFieldWalk::RunTest(const FString&)
             auto* Legacy=DuplicateObject(Checkpoint,&Island);
             Legacy->Schema=1;
             Legacy->State.FieldJournal=0;
+            Legacy->State.SampleBatch=0;
             if (!ReloadProgress(Legacy)) return false;
             TestTrue(TEXT("A schema 1 profile with untracked cargo sees its ready order"),
                 Island.Economy->State.FieldJournal==0 && TeachesNacreOrder());
             Island.Economy->State.FieldJournal=ItemBit(Sailing::Cargo::EItem::Nacre);
             TestTrue(TEXT("An order can be ready after only one recorded find type"),TeachesNacreOrder());
 
-            if (!ReloadProgress(Checkpoint)) return false;
+            if (!ReloadProgress(Checkpoint) || !SurfaceForPhone()) return false;
             Tap(EKeys::I);
             Tap(EKeys::One);
             TestTrue(TEXT("Reopening the actual checkpoint shows the ready order"),TeachesNacreOrder());
             const int64 BeforeOrder=Wallet.Balance();
             Tap(EKeys::Six);
             TestEqual(TEXT("6 ships the naturally collected nacre and pays the usual reward"),Wallet.Balance(),BeforeOrder+900);
-            TestEqual(TEXT("After payment the base phone points to Collection while upgrades are out of reach"),
+            TestEqual(TEXT("After payment the first upgrade is within reach"),
                 Island.PhoneRows(0,Wallet).Last(),
-                Sailing::Localization::String(TEXT("Set bonuses help fund upgrades · 2 Collection")));
+                Sailing::Localization::String(TEXT("Survey Phone available · 3 Store")));
             TestFalse(TEXT("The submission tip is gone after payment"),TeachesNacreOrder());
             AddInfo(FString::Printf(TEXT("Tutorial order: natural nacre, wallet %lld -> %lld"),BeforeOrder,Wallet.Balance()));
             Tap(EKeys::I);
         }
         Continuing=true;
+        CheckPurchases();
         if (Branch==TEXT("Pier"))
         {
             // Cross offshore of the pier, then walk the beach on its far side.
@@ -515,7 +534,8 @@ bool FSailingFieldWalk::RunTest(const FString&)
             for (int32 I=12; I<=22; ++I) if (!Go(Rim(StartAngle-.2*I,-7.),true,false)) return false;
         }
         else return false;
-        Diver.ClearInput();
+        if (!SurfaceForPhone()) return false;
+        CheckPurchases();
         AddInfo(FString::Printf(TEXT("End %s: coast %d, reef %d, wallet %lld, sonar %d, misses %d"),
             *Branch,Count(Recorded,EHabitat::Coast),Count(Recorded,EHabitat::Reef),Wallet.Balance(),Yacht->Meridian()->HasSonar(),Missed));
         TestTrue(TEXT("Two field sets and sonar reached by normal play"),Count(Recorded,EHabitat::Coast)>=4 &&
@@ -585,7 +605,7 @@ bool FSailingFieldWalk::RunTest(const FString&)
             return false;
         }
         Tap(EKeys::E);
-        const int32 Reward=3300+640*Nearest;
+        const int32 Reward=Sailing::Balance::CacheRewards[Nearest];
         TestEqual(TEXT("Recover through E into the active wallet"),Wallet.Balance(),Before+Reward);
         TestEqual(TEXT("The receipt names the credited amount"),Player->NoticeText(),
             Sailing::Localization::Format(TEXT("Survey cache recovered · +{0} credits · +3 influence"),{Reward}));
@@ -627,19 +647,8 @@ bool FSailingFieldWalk::RunTest(const FString&)
         const auto SecondSite=Island.SurveyLocation(Second);
         if (!TestTrue(TEXT("East Cay remains available after loading"),SecondSite.IsSet())) return false;
         Target=*SecondSite;
-        if (Tutorial)
+        const auto StageDive=[&]()
         {
-            const FVector From=Diver.GetComponentLocation();
-            const double ChannelY=FMath::Min(From.Y,Target.Y)-4500.;
-            const double SwimBefore=SwimM;
-            if (!SwimTo({From.X,ChannelY,0.}) || !SwimTo({Target.X,ChannelY,0.}) || !SwimTo(Target)) return false;
-            const double Crossed=SwimM-SwimBefore;
-            if (!TestTrue(TEXT("The Long Cay to East Cay leg crosses open water by swimming"),Crossed>400.)) return false;
-            AddInfo(FString::Printf(TEXT("Long Cay to East Cay: %.0f m of continuous swimming"),Crossed));
-        }
-        else
-        {
-            // The older probe stages the approach and covers only the second dive.
             TOptional<FVector> Entry;
             for (int32 I=0; I<8 && !Entry.IsSet(); ++I)
             {
@@ -650,12 +659,24 @@ bool FSailingFieldWalk::RunTest(const FString&)
                 if (SailingCoastalGround(*Yacht,FVector2D(Candidate),Ground,Normal,30000.) && Ground.Z<Candidate.Z-200.)
                     Entry=Candidate;
             }
-            if (!TestTrue(TEXT("Open water entry near East Cay"),Entry.IsSet())) return false;
+            if (!TestTrue(TEXT("Open water entry near the next crate"),Entry.IsSet())) return false;
             Diver.Arrive(*Yacht,*Entry,false);
+            return true;
+        };
+        if (Tutorial)
+        {
+            const FVector From=Diver.GetComponentLocation();
+            const double ChannelY=FMath::Min(From.Y,Target.Y)-4500.;
+            const double SwimBefore=SwimM;
+            if (!SwimTo({From.X,ChannelY,0.}) || !SwimTo({Target.X,ChannelY,0.}) || !SwimTo(Target)) return false;
+            const double Crossed=SwimM-SwimBefore;
+            if (!TestTrue(TEXT("The Long Cay to East Cay leg crosses open water by swimming"),Crossed>400.)) return false;
+            AddInfo(FString::Printf(TEXT("Long Cay to East Cay: %.0f m of continuous swimming"),Crossed));
         }
+        else if (!StageDive()) return false;
         if (!TestTrue(TEXT("Dive to the East Cay recovery prompt"),SeekCrate())) return false;
         const int64 SecondBefore=Wallet.Balance();
-        constexpr int32 SecondReward=3300+640*Second;
+        constexpr int32 SecondReward=Sailing::Balance::CacheRewards[Second];
         Tap(EKeys::E);
         TestEqual(TEXT("East Cay pays its distinct recovery reward"),Wallet.Balance(),SecondBefore+SecondReward);
         TestFalse(TEXT("East Cay signal disappears"),Island.SurveyLocation(Second).IsSet());
@@ -668,19 +689,33 @@ bool FSailingFieldWalk::RunTest(const FString&)
         {
             if (!TestTrue(TEXT("Launch probe has the field phone and naturally collected nacre"),
                 PhoneBought && Wallet.Find(Sailing::Cargo::EItem::Nacre)!=INDEX_NONE)) return false;
+            // The optional launch run budgets for the remaining contacts too.
+            // As with the second probe, stage the surface entry only and dive for each reward.
+            for (int32 I=0; I<UE_ARRAY_COUNT(Sailing::Balance::CacheRewards); ++I)
+            {
+                const auto Site=Island.SurveyLocation(I);
+                if (!Site) continue;
+                Target=*Site;
+                if (!StageDive() || !TestTrue(TEXT("Additional dive reaches its recovery prompt"),SeekCrate())) return false;
+                const int64 Funds=Wallet.Balance();
+                Tap(EKeys::E);
+                TestEqual(TEXT("Each additional crate pays its rate"),Wallet.Balance(),Funds+Sailing::Balance::CacheRewards[I]);
+            }
+            if (!SurfaceForPhone()) return false;
             const int64 BeforeOrders=Wallet.Balance();
+            const int32 Unpaid=SurveyPairs(Recorded)-Island.PhoneAccount().PaidSurveyPairs;
+            const int64 Report=Unpaid*SurveyPairCredit;
             Tap(EKeys::I);
             Tap(EKeys::One);
             Tap(EKeys::Seven);
-            TestEqual(TEXT("Send the remaining report on four naturally found pairs"),
-                Wallet.Balance(),BeforeOrders+900);
+            TestEqual(TEXT("Only outstanding field reports pay"),Wallet.Balance(),BeforeOrders+Report);
             Tap(EKeys::Six);
             TestEqual(TEXT("Complete the nacre order using the actual field inventory"),
-                Wallet.Balance(),BeforeOrders+1800);
+                Wallet.Balance(),BeforeOrders+Report+900);
             Tap(EKeys::Three);
             Tap(EKeys::Six);
             TestEqual(TEXT("Buy the launch using only field-route earnings"),
-                Wallet.Balance(),BeforeOrders+1800-9500);
+                Wallet.Balance(),BeforeOrders+Report+900-Sailing::Balance::LaunchPrice);
             Tap(EKeys::I);
             Island.Advance(*Yacht,.1f);
             ASailingJetSki* Launch=nullptr;

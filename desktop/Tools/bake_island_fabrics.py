@@ -10,7 +10,7 @@ def rgb(code):
 
 
 def knit(actor,grey):
-    """Replace stock prints with a fine cotton knit and alternating Breton stripes."""
+    """Replace stock prints with a fine cotton knit. Stripes follow rest-space height in the material."""
     if not (actor.sex=='female' or actor.suit in ('casualsuit04','casualsuit06')):
         return
     y,x=np.indices(grey.shape,dtype=np.float32)
@@ -18,24 +18,14 @@ def knit(actor,grey):
     v=y/grey.shape[0]
     if actor.sex=='female':
         patch=(u-.791)**2+(v-.229)**2<.079**2
-        across=np.where(u<.5,u,1-u)
-        chest=(v<.40)&(u>.025)&(u<.970)
     elif actor.suit=='casualsuit06':
         patch=(v>.085)&(v<.23)
-        across=v
-        chest=v<.4
     else:
         patch=(u-.557)**2+(v-.164)**2<.067**2
-        across=v
-        chest=(v<.38)&(u<.72)
     if actor.suit!='sportsuit01':
         grey[patch]=np.median(grey[(v>.15)&(v<.25)&(u>.09)&(u<.14)])
     weave=np.random.default_rng(CAST.index(actor)).normal(1.,.026,grey.shape)
     grey*=weave
-    if actor.name in ('Mara','Ren','Inez','Teo','Pia'):
-        stripe=(across*24.)%1.
-        grey[chest&(stripe<.26)]*=.63
-        grey[chest&(stripe>.37)&(stripe<.42)]*=.77
 
 
 def skin_detail():

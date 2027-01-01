@@ -1,0 +1,13 @@
+// The uniform 2x2 footprint is in bounds (tile 00 is clamped to ViewSize
+// - 2). Gather at the shared corner without filtering. Preserve the bit
+// pattern of negative depths used to mark invalid probes.
+#if COMPILER_METAL && METAL_SM6_PROFILE
+if (bIsUpsamplePass)
+{
+    uint Width, Height;
+    ScreenProbeSceneDepth.GetDimensions(Width, Height);
+    float2 CornerUV = (float2(ScreenTileCoord00) + 1.0f) / float2(Width, Height);
+    CornerDepths = asfloat(ScreenProbeSceneDepth.GatherRed(GlobalPointClampedSampler, CornerUV).wzxy);
+}
+else
+#endif

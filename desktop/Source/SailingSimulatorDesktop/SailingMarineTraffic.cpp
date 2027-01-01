@@ -84,6 +84,10 @@ TOptional<FVector> USailingMarineTraffic::EnginePosition(int32 Index) const
 void USailingMarineTraffic::Advance(const ASailingYachtPawn& Yacht,float Time)
 {
     if (!TrackMap) return;
+    const auto Frame=Yacht.SeaFrame();
+    const double Dt=Time-LastSeaTime;
+    const bool bReset=LastSeaTime<0.f || Dt<0. || Dt>1.;
+    LastSeaTime=Time;
     for (int32 I=0; I<Ships.Num(); ++I)
     {
         if (!IsValid(Ships[I])) continue;
@@ -91,18 +95,29 @@ void USailingMarineTraffic::Advance(const ASailingYachtPawn& Yacht,float Time)
         FVector2D Dir;
         const FVector2D P=Position(L,Time,Dir);
         const FVector2D Across(-Dir.Y,Dir.X);
-        // A long hull averages the sea at separated stations.
-        const auto Frame=Yacht.SeaFrame();
-        const double Bow=Sailing::SeaHeight(P+Dir*(.35*L.Length),Frame,true);
-        const double Stern=Sailing::SeaHeight(P-Dir*(.35*L.Length),Frame,true);
-        const double Side=Sailing::SeaHeight(P+Across*(.43*L.Beam),Frame,true);
-        FRotator Rot=FVector(Dir,0).Rotation();
-        Rot.Pitch=FMath::RadiansToDegrees(FMath::Atan2(Bow-Stern,.70*L.Length))*.55;
-        Rot.Roll=FMath::Clamp((Side-(Bow+Stern)*.5)/L.Beam*36.,-3.,3.);
-        Ships[I]->SetActorLocationAndRotation(FVector(P*100.,100*(L.DraftOffset+.28*(Bow+Stern))),Rot);
+        // A long hull rides on both sides at the shoulders, midships and
+        // quarters. The fuller middle section carries half the displacement.
+        const FVector2D Span(.70*L.Length,.78*L.Beam);
+        const auto Pair=[&](double X)
+        {
+            const FVector2D At=P+Dir*X, Offset=Across*(.5*Span.Y);
+            return FVector2D(Sailing::SeaHeight(At-Offset,Frame,true),Sailing::SeaHeight(At+Offset,Frame,true));
+        };
+        auto& Motion=ShipMotion[I];
+        if (bReset || Dt>0.)
+        {
+            const FVector2D Middle=Pair(0.);
+            FVector Target=Sailing::FWaterplaneMotion::Fit(Pair(.5*Span.X),Pair(-.5*Span.X),Span);
+            Target.X=.5*Target.X+.25*(Middle.X+Middle.Y);
+            Target.Z=FMath::Clamp(.5*(Target.Z+FMath::RadiansToDegrees(FMath::Atan2(Middle.X-Middle.Y,Span.Y))),-3.,3.);
+            Motion.Advance(Target,{1.50,1.16,.83},bReset ? 0. : Dt);
+        }
+        const FRotator Rot(Motion.Pose.Y,FVector(Dir,0).Rotation().Yaw,Motion.Pose.Z);
+        Ships[I]->SetActorLocationAndRotation(FVector(P*100.,100*(L.DraftOffset+Motion.Pose.X)),Rot);
         Wakes.Trails[I].Record(P-Dir*(L.Length*.47),Dir,FMath::Abs(L.Speed),.8f,Time);
     }
     auto& Cat=Wakes.Trails[2];
+    Cat.bTwinHull=true;
     Cat.LengthM=11.2f; Cat.BeamM=4.65f;
     const auto Boat=Yacht.BoatWake();
     Cat.Record(Boat.SternM,Boat.Forward,Boat.SpeedMps,0.f,Time);
@@ -125,7 +140,7 @@ void USailingMarineTraffic::Advance(const ASailingYachtPawn& Yacht,float Time)
         Trail.LengthM=LengthM;
         Trail.BeamM=BeamM;
         const FVector2D Stern=FVector2D(Ski->GetActorLocation())*.01-Dir*(.47*LengthM);
-        Trail.Record(Stern,Dir,Drive.SpeedMps(),FMath::Abs(Drive.Jet),Time);
+        Trail.Record(Stern,Dir,Drive.SpeedMps(),FMath::Abs(Drive.Jet)*Drive.IntakeWet,Time,Drive.HullWet);
     }
 }
 void USailingMarineTraffic::Publish(UMaterialInstanceDynamic& Water,float Time)
@@ -134,31 +149,38 @@ void USailingMarineTraffic::Publish(UMaterialInstanceDynamic& Water,float Time)
     const bool New=BoundWater.Get()!=&Water;
     if (!New && Time>=LastUpload && Time-LastUpload<1.f/20.f) return;
     LastUpload=Time;
-    auto Data=MakeShared<TArray<FLinearColor>,ESPMode::ThreadSafe>();
-    Data->SetNumZeroed(TrailTextureWidth*Sailing::FTrafficWater::Capacity);
+    using FUpload=Sailing::TWaterUpload<FLinearColor>;
+    auto Upload=FUpload::Acquire(TrailUploads,TrailTextureWidth*Sailing::FTrafficWater::Capacity);
+    auto& Data=Upload->Pixels;
     static const FName Names[]={TEXT("TrainBox0"),TEXT("TrainBox1"),TEXT("TrainBox2"),TEXT("TrainBox3")};
     FBox2D Skis(ForceInit);
+    // Keep the merchant and yacht rows fixed. Compact only the upload,
+    // never the per-vessel history used by physics or the foam solver.
+    int32 ActiveCraft=0;
     for (int32 I=0; I<Sailing::FTrafficWater::Capacity; ++I)
     {
         const auto& Trail=Wakes.Trails[I];
         const auto& Box=Trail.Bounds;
+        if (I>=3 && !Box.bIsValid) continue;
         const FLinearColor Bounds=Box.bIsValid ? FLinearColor(Box.Min.X,Box.Min.Y,Box.Max.X,Box.Max.Y)
                 : FLinearColor(1,1,-1,-1);
         if (I<3) Water.SetVectorParameterValue(Names[I],Bounds);
-        else if (Box.bIsValid) Skis+=Box;
-        const int32 Row=I*TrailTextureWidth;
-        (*Data)[Row+TrailTextureWidth-1]=Bounds;
-        (*Data)[Row]={Trail.LengthM,Trail.BeamM,0,0};
+        else Skis+=Box;
+        const int32 Row=(I<3 ? I : 3+ActiveCraft++)*TrailTextureWidth;
+        Data[Row+TrailTextureWidth-1]=Bounds;
+        Data[Row]={Trail.LengthM,Trail.BeamM,Trail.bTwinHull ? 1.f : 0.f,0};
         for (int32 J=0; J<Sailing::FTrafficTrail::Samples; ++J)
         {
-            (*Data)[Row+1+2*J]=Trail.Mark[J];
-            (*Data)[Row+2+2*J]=Trail.Axis[J];
+            Data[Row+1+2*J]=Trail.Mark[J];
+            Data[Row+2+2*J]=Trail.Axis[J];
         }
     }
     Water.SetVectorParameterValue(Names[3],Skis.bIsValid ? FLinearColor(Skis.Min.X,Skis.Min.Y,Skis.Max.X,Skis.Max.Y) : FLinearColor(1,1,-1,-1));
-    static const FUpdateTextureRegion2D Region(0,0,0,0,TrailTextureWidth,Sailing::FTrafficWater::Capacity);
-    TrackMap->UpdateTextureRegions(0,1,&Region,TrailTextureWidth*sizeof(FLinearColor),sizeof(FLinearColor),
-        reinterpret_cast<uint8*>(Data->GetData()),[Data](uint8*,const FUpdateTextureRegion2D*){});
+    Water.SetScalarParameterValue(TEXT("ActiveWakeRows"),float(ActiveCraft));
+    // The shader cannot read rows beyond ActiveWakeRows. The three fixed
+    // rows are fully written even when their bounds reject all samples.
+    Upload->Regions.Emplace(0,0,TrailTextureWidth,3+ActiveCraft);
+    FUpload::Submit(*TrackMap,MoveTemp(Upload));
     if (New) { Water.SetTextureParameterValue(TEXT("TrainTracks"),TrackMap); BoundWater=&Water; }
 }
 void USailingMarineTraffic::EndPlay(const EEndPlayReason::Type Reason)

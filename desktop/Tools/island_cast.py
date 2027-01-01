@@ -59,16 +59,18 @@ CAST = [
 ]
 # Pixel origins measured from the top left. Skin gets its own full-resolution sheet.
 # Extra UV islands address the separate strand and oral textures in the shader.
-TILES = dict(locks=(768,1792,256), teeth=(1280,1280,384), tongue=(1664,1280,384),
+TILES = dict(locks=(768,1792,256), wisps=(1024,1792,256), teeth=(1280,1280,384), tongue=(1664,1280,384),
              suit=(0,0,1280), shoes=(1280,0,768), hair=(0,1280,768),
              eyes=(768,1280,512), brows=(1280,768,512), lashes=(1792,768,256))
 
 FACE_SHAPES=('Blink','Speak','Smile','Brow','Neck','Purse','Squint','Knit','Seal',
-             'Stretch','Cheek','GazeX','GazeY')
+             'Stretch','Cheek','GazeX','GazeY','LidOffset','InnerBrow',
+             'HalfSmile','LookUp','Converge','Flare','BrowSide','LipRoll','ChinRaise','SmileEye',
+             'LowerLid','Dimple','JawSide','LipLower')
 
-LINEAR_MAPS=('T_SkinDetail','T_FaceZones','T_HairStrands','T_HairBody')
+LINEAR_MAPS=('T_SkinDetail','T_FaceZones','T_HairStrands','T_HairBody','T_IrisFibre','T_Jersey','T_Twill')
+LINEAR_MAPS+=tuple('T_Dermis_'+actor.name for actor in CAST)
 FACE_TEXTURES={name:WORK/(name+'.png') for name in LINEAR_MAPS}
 FACE_TEXTURES.update({'T_Iris_'+r.iris:SYSTEM/f'eyes/materials/{r.iris}_eye.png' for r in CAST})
-FACE_TEXTURES.update(T_Lashes=SYSTEM/'eyelashes/eyelashes01/eyelashes01.png',
-                     T_Enamel=SYSTEM/'teeth/teeth_base/teeth.png',
+FACE_TEXTURES.update(T_Enamel=SYSTEM/'teeth/teeth_base/teeth.png',
                      T_Tongue=SYSTEM/'tongue/tongue01/tongue01_diffuse.png')

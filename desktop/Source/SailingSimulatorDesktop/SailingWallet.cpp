@@ -9,20 +9,51 @@ USailingWallet::USailingWallet()
 void USailingWallet::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
+    BeginVoyage();
+}
+
+void USailingWallet::BeginVoyage()
+{
+    Funds={};
+    for (int32 I=GearCount; I<SlotCount; ++I) Hold[I]={};
     int32 Starting=0;
     GConfig->GetInt(TEXT("Sailing.Testing"), TEXT("StartingCoins"), Starting, GGameIni);
-    Coins = FMath::Max(0, Starting);
+    Funds.Coins = FMath::Max(0, Starting);
 }
-bool USailingWallet::Spend(int32 Price)
+namespace
 {
-    if (Price <= 0 || Coins < Price) return false;
-    Coins -= Price;
+int64 AddTurnover(int64 Value,int64 Amount)
+{
+    return Value+FMath::Min(Amount,MAX_int64-Value);
+}
+}
+
+int64 USailingWallet::Income() const
+{
+    int64 Sum=0;
+    for (int32 I=0; I<int32(ESailingFlow::Assets); ++I) Sum=AddTurnover(Sum,Funds.Totals[I]);
+    return Sum;
+}
+
+int64 USailingWallet::Expenses() const
+{
+    int64 Sum=0;
+    for (int32 I=int32(ESailingFlow::Assets); I<int32(ESailingFlow::Count); ++I) Sum=AddTurnover(Sum,Funds.Totals[I]);
+    return Sum;
+}
+
+bool USailingWallet::Spend(int32 Price,ESailingFlow Flow)
+{
+    if (Price<=0 || Funds.Coins<Price || Flow<ESailingFlow::Assets || Flow>=ESailingFlow::Count) return false;
+    Funds.Coins-=Price;
+    Funds.Totals[int32(Flow)]=AddTurnover(Total(Flow),Price);
     return true;
 }
-bool USailingWallet::Credit(int64 Amount)
+bool USailingWallet::Credit(int64 Amount,ESailingFlow Flow)
 {
-    if (Amount<=0 || Coins>MAX_int64-Amount) return false;
-    Coins+=Amount;
+    if (Amount<=0 || Funds.Coins>MAX_int64-Amount || Flow>=ESailingFlow::Assets) return false;
+    Funds.Coins+=Amount;
+    Funds.Totals[int32(Flow)]=AddTurnover(Total(Flow),Amount);
     return true;
 }
 
@@ -32,7 +63,7 @@ void USailingWallet::ReadSnapshot(TArray<int32>& Cargo) const
     for (int32 I=GearCount; I<SlotCount; ++I) Cargo.Append({int32(Hold[I].Item),Hold[I].Count});
 }
 
-bool USailingWallet::RestoreSnapshot(int64 Balance,TConstArrayView<int32> Cargo)
+bool USailingWallet::ValidSnapshot(int64 Balance,TConstArrayView<int32> Cargo)
 {
     if (Balance<0 || Cargo.Num()!=2*(SlotCount-GearCount)) return false;
     for (int32 I=0; I<Cargo.Num(); I+=2)
@@ -40,9 +71,22 @@ bool USailingWallet::RestoreSnapshot(int64 Balance,TConstArrayView<int32> Cargo)
         const int32 Count=Cargo[I+1], Item=Cargo[I];
         if (Count<0 || Count>StackLimit || (Count>0 && (Item<GearCount || Item>=int32(EItem::None)))) return false;
     }
+    return true;
+}
+
+bool USailingWallet::RestoreSnapshot(int64 Balance,TConstArrayView<int32> Cargo)
+{
+    if (!ValidSnapshot(Balance,Cargo)) return false;
     for (int32 I=0; I<Cargo.Num(); I+=2)
         Hold[GearCount+I/2]=Cargo[I+1]>0 ? FStack{EItem(Cargo[I]),Cargo[I+1]} : FStack{};
-    Coins=Balance;
+    Funds.Coins=Balance;
+    return true;
+}
+
+bool USailingWallet::RestoreSnapshot(const FSailingBalance& Before,TConstArrayView<int32> Cargo)
+{
+    if (!RestoreSnapshot(Before.Coins,Cargo)) return false;
+    RestoreBalance(Before);
     return true;
 }
 int32 USailingWallet::Occupied() const
@@ -181,7 +225,7 @@ bool USailingWallet::CanSwapCylinder(int32 I) const
     if (I < GearCount || I >= SlotCount) return false;
     const FStack& Stack = Hold[I];
     const bool bRefill = Stack.Item == EItem::EmptyFlask;
-    if (bRefill ? Coins < RefillPrice : Stack.Item != EItem::FullFlask) return false;
+    if (bRefill ? Balance() < RefillPrice : Stack.Item != EItem::FullFlask) return false;
     return Stack.Count == 1 || RoomFor(bRefill ? EItem::FullFlask : EItem::EmptyFlask) != INDEX_NONE;
 }
 bool USailingWallet::SwapCylinder(int32 I)
@@ -197,7 +241,7 @@ bool USailingWallet::CanBuy(EItem Item) const
 {
     if (Item >= EItem::None) return false;
     const int32 Price = Get(Item).Buy;
-    return Price > 0 && Coins >= Price && RoomFor(Item) != INDEX_NONE;
+    return Price > 0 && Balance() >= Price && RoomFor(Item) != INDEX_NONE;
 }
 bool USailingWallet::Buy(EItem Item)
 {
@@ -210,12 +254,12 @@ int32 USailingWallet::Sell(int32 I, bool bWholeStack)
     if (I < GearCount || I >= SlotCount || Hold[I].Count == 0) return 0;
     const int32 Units = bWholeStack ? Hold[I].Count : 1;
     const int32 Value = Units * Get(Hold[I].Item).Sell;
-    if (!Credit(Value)) return 0;
+    if (!Credit(Value,ESailingFlow::Sales)) return 0;
     Hold[I].Count -= Units;
     if (Hold[I].Count == 0) Hold[I] = {};
     return Value;
 }
-bool USailingWallet::CanTravel() const { return Coins >= TravelFare || Find(EItem::Ticket) != INDEX_NONE; }
+bool USailingWallet::CanTravel() const { return Balance() >= TravelFare || Find(EItem::Ticket) != INDEX_NONE; }
 void USailingWallet::PayFare()
 {
     const int32 Ticket = Find(EItem::Ticket);

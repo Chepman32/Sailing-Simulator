@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "SailingSpray.h"
+#include "SailingSpraySheet.h"
 #include "SailingBreakers.h"
 #include "SailingWeather.generated.h"
 
@@ -13,10 +14,13 @@ class APostProcessVolume;
 class ASkyLight;
 class ASailingYachtPawn;
 class ASailingSea;
+class ASailingWake;
+class ASailingJetSki;
 class AStaticMeshActor;
 class AVolumetricCloud;
 class UExponentialHeightFogComponent;
 class USailingGroundCover;
+class USailingWeatherQuads;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
@@ -68,6 +72,7 @@ public:
     void RequestLightning() { bLightningRequested = true; }
 
 private:
+    friend class USailingVoyageState;
     friend class FSailingLocalFlights;
     friend class FSailingAircraftSoundTest;
     friend class FSailingVolcanoCadence;
@@ -98,6 +103,7 @@ private:
     void UpdateRain(float Strength, float DeltaSeconds, const FVector& Eye, const FVector& Right, const FVector& Wind);
     void UpdateAirborne(float Amount, float Dt, const FVector& Eye, FRotator View, FVector Wind);
     void UpdateSpindrift(const ASailingYachtPawn& Yacht, float Air, const FVector& Eye, const FVector& Forward, const FVector& Right);
+    void EmitCraftSpray(const ASailingYachtPawn& Yacht,const ASailingJetSki& Ski,const FVector& Wind,float Now);
     void EmitShoreSpray(Sailing::FSeaFrame Frame, const FVector& EyeM, const FVector& Forward, const FVector& Right, const FVector& Wind);
     Sailing::FSprayPuff* AcquireBowPuff(int32 Side, float Now, bool bStrike);
     void ShedDrops(const Sailing::FSprayPuff& Fan, int32 Count);
@@ -117,14 +123,14 @@ private:
     UPROPERTY(EditAnywhere, Category = "Weather") TObjectPtr<UMaterialInterface> LightningMaterial;
     UPROPERTY(EditAnywhere, Category = "Weather") TObjectPtr<UMaterialParameterCollection> CoastalWeather;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> Rain;
-    UPROPERTY() TObjectPtr<UProceduralMeshComponent> Airborne;
+    UPROPERTY() TObjectPtr<USailingWeatherQuads> Aerosols;
     TArray<FVector4> AirSeeds;
     TArray<FVector> AirVertices;
     TArray<FLinearColor> AirColors;
     FVector AirTravel=FVector::ZeroVector;
     float AirDensity=0.f;
     UPROPERTY() TObjectPtr<USailingGroundCover> GroundCover;
-    UPROPERTY() TObjectPtr<UProceduralMeshComponent> Spindrift;
+    UPROPERTY() TObjectPtr<USailingWeatherQuads> SprayQuads;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> BreakerLips;
     Sailing::FBreakingSheets BreakingSheets;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> Bolt;
@@ -137,6 +143,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> UnderwaterOptics;
     UPROPERTY(Transient) TObjectPtr<UExponentialHeightFogComponent> HeightFog;
     UPROPERTY(Transient) TObjectPtr<ASailingSea> SeaActor;
+    TWeakObjectPtr<ASailingWake> Wake;
     FVector RainTravel = FVector::ZeroVector;
     float SurfaceWetness = 0.f;
     FLinearColor GrassContact = FLinearColor::Transparent;
@@ -159,6 +166,8 @@ private:
     static constexpr int32 ShorePuffCount = 48;
     Sailing::FSprayPuff SprayPuffs[FirstShorePuff + ShorePuffCount + SkipperPuffCount];
     Sailing::FSprayDrop SprayDrops[384];
+    Sailing::FSpraySheet ChineSheets[2];
+    TWeakObjectPtr<ASailingJetSki> SheetCraft;
     int32 NextDrop=0;
     FRandomStream DropRandom{2591};
     FRandomStream SprayRandom{4387};
@@ -176,6 +185,7 @@ private:
     int32 NextSkipperPuff = 0;
     float LastThrown[2] = {-10.f,-10.f};
     float NextSheet[2] = {};
+    float NextCraftSpray = 0.f;
     float NextSprayTime = 0;
     TArray<FVector> SprayVertices;
     TArray<FVector2D> SprayUVs;

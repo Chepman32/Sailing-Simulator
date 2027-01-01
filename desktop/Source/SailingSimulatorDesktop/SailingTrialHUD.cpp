@@ -19,6 +19,7 @@
 #include "SailingJetSki.h"
 #include "SailingVoyageSound.h"
 #include "SailingMegaIsland.h"
+#include "SailingPortState.h"
 
 namespace
 {
@@ -59,6 +60,41 @@ struct FHelmPainter
             Loc::Font(Bold ? TEXT("Bold") : TEXT("Regular"), Size), Color, MaxWidth);
     }
 };
+
+void DrawMissionBearing(const FHelmPainter& Paint,const ASailingPlayerController& Player,
+                        const ASailingYachtPawn& Yacht,float ScreenWidth)
+{
+    const auto& Chart=Player.ChartView();
+    if (Chart.MissionKind()==ESailingMission::None || !Chart.HasWaypoint() || !Player.PlayerCameraManager) return;
+    const auto& Explorer=Yacht.Explorer();
+    const FVector Offset=Chart.WaypointOffsetM(Yacht);
+    // Keep the compass horizontal even when the swimmer looks straight down.
+    // Use the actual camera yaw so looking astern reverses the arrow.
+    const double Yaw=FMath::DegreesToRadians(Player.PlayerCameraManager->GetCameraRotation().Yaw);
+    const double Relative=FMath::Atan2(Offset.Y,Offset.X)-Yaw;
+    const FVector2D Ahead(FMath::Sin(Relative),-FMath::Cos(Relative));
+    const FVector2D Side(-Ahead.Y,Ahead.X);
+    const FLinearColor Tint(.37f,.94f,.79f);
+    const float X=ScreenWidth*.5f-153.f, Y=Explorer.Away() ? 16.f : 88.f;
+    const FVector2D Centre(X+25,Y+25);
+    Paint.Box(ETile::Card,X,Y,306,50,12);
+    if (Offset.Size2D()>.6)
+    {
+        const auto Tip=Centre+12.*Ahead;
+        const auto Tail=Centre-10.*Ahead;
+        for (double Sign : {-1.,1.}) Paint.Canvas.K2_DrawLine(Tip,Centre+Sign*8.*Side,2.4f,Tint);
+        Paint.Canvas.K2_DrawLine(Tip,Tail,2.4f,Tint);
+    }
+    else Paint.Canvas.K2_DrawPolygon(nullptr,Centre,FVector2D(5.),16,Tint);
+    Paint.Label(Chart.WaypointCaption(),X+48,Y+3,13,FLinearColor::White,true,246);
+    FString Distance=Chart.WaypointDistance(Yacht);
+    if (Explorer.Mode()!=ESkipperMode::SurveyCraft && FMath::Abs(Offset.Z)>.5)
+    {
+        Distance+=Offset.Z<0. ? TEXT("    ↓ ") : TEXT("    ↑ ");
+        Distance+=Loc::Format(TEXT("{0} m"),{FMath::RoundToInt(FMath::Abs(Offset.Z))});
+    }
+    Paint.Label(Distance,X+48,Y+24,13,Tint,true,246);
+}
 
 void DrawDamageVignette(UCanvas& Canvas, FVector2D Size, float Opacity)
 {
@@ -145,7 +181,7 @@ void ASailingTrialHUD::DrawHUD()
     Super::DrawHUD();
     const ASailingYachtPawn* Yacht = Cast<ASailingYachtPawn>(GetOwningPawn());
     const ASailingPlayerController* Player = Cast<ASailingPlayerController>(GetOwningPlayerController());
-    if (!Yacht || !Player || !Canvas || !Canvas->Canvas || Yacht->IsCinematic()) return;
+    if (!Yacht || !Player || Player->VoyageMenu() || !Canvas || !Canvas->Canvas || Yacht->IsCinematic()) return;
 
     UIScale = FMath::Min(Canvas->ClipX / 1305.f, Canvas->ClipY / 816.f);
     if (UIScale <= 0.f) return;
@@ -235,6 +271,7 @@ void ASailingTrialHUD::DrawHUD()
                 {TEXT("MMB"), TEXT("Hold to look astern")},
                 {TEXT("T   ·   E"), TEXT("Overboard / return   ·   Board / take helm")},
                 {TEXT("J / B   ·   F / G"), TEXT("Horn / bell   ·   Red / green signal flare")},
+                {TEXT("U   ·   1 / 2 / 3"), TEXT("Hold U to choose a tool")},
                 {TEXT("1–4   ·   L"), TEXT("Weather presets   ·   Squall lightning")}
             };
             static const FBinding Afoot[]={
@@ -266,6 +303,7 @@ void ASailingTrialHUD::DrawHUD()
     const FString Notice = Player->NoticeText();
     if (const float Fade=Explorer.RecoveryFade(); Fade>0.f)
         DrawRect(FLinearColor(0.f,0.f,0.f,Fade),0.,0.,ScreenWidth,ScreenHeight);
+    if (Player->CanEquip(*Yacht) && DrawTools(*Player,{ScreenWidth,ScreenHeight})) return;
     constexpr float BarWidth=78.f*1.75f, VitalsWidth=BarWidth+80.f, BarHeight=6.f*1.3f;
     const float HealthX=ScreenWidth-VitalsWidth-16.f, HealthY=Explorer.Away() ? 16.f : 52.f;
     const bool bShowAir=Explorer.ShowAirGauge();
@@ -296,6 +334,7 @@ void ASailingTrialHUD::DrawHUD()
         Vital(HealthY+28,Explorer.AirFraction(),AirTint);
     }
     if (Explorer.Incapacitated()) return;
+    DrawMissionBearing(Paint,*Player,*Yacht,ScreenWidth);
     if (!Notice.IsEmpty())
     {
         const FString Display = Loc::String(Notice);
@@ -307,8 +346,20 @@ void ASailingTrialHUD::DrawHUD()
         FCanvasShapedTextItem Item({X, 151}, Glyphs, FLinearColor::White);
         Canvas->DrawItem(Item);
     }
-    if (City && !Explorer.Climbing())
-        Paint.Label(TEXT("I  Phone"),16,ScreenHeight-92,12,Muted,false,104);
+    const bool bToolHint=Player->CanEquip(*Yacht) && Player->Tools().Equipped==ESailingTool::None;
+    if (bToolHint)
+    {
+        const float HintY=Explorer.Away() ? ScreenHeight-91.f : 161.f;
+        const float HintX=Explorer.Away() && City ? 180.f : 18.f;
+        Paint.Box(ETile::Card,HintX,HintY,224,29,8);
+        Paint.Label(TEXT("Hold U to choose a tool"),HintX+10,HintY+5,12,Muted,false,204);
+    }
+    if (City && !Explorer.Climbing() && !Explorer.Away())
+    {
+        const bool Intro=City->PhoneAccount().LocalAwards==0;
+        Paint.Label(Intro ? FString(TEXT("I → 7  "))+Loc::String(TEXT("Tasks")) : FString(TEXT("I  "))+Loc::String(TEXT("Phone")),
+                    16,ScreenHeight-92,12,Muted,false,144);
+    }
     if (const auto* Ski = Explorer.MountedJetSki())
     {
         Paint.Box(ETile::Card, 16, 16, 208, 88);
@@ -346,12 +397,15 @@ void ASailingTrialHUD::DrawHUD()
             Paint.Box(ETile::Card,16,16,134,42);
             Paint.Label(Loc::Format(TEXT("{0} m"),{FMath::RoundToInt(Explorer.GetComponentLocation().Z*.01)}),28,22,22,Accent,true);
         }
-        Paint.Box(ETile::Card, 16, ScreenHeight - 55, 388, 39);
+        Paint.Box(ETile::Card, 16, ScreenHeight - 55, 399, 39);
         const TCHAR* Actions = Explorer.Mode()==ESkipperMode::SurveyCraft ? TEXT("WASD   Pilot     Space / C   Elevation     Q   Chart") : Explorer.Mode()==ESkipperMode::RoadCar ? TEXT("WASD   Drive     E   Leave car     T   Back to helm") : Explorer.Mode() == ESkipperMode::Swim
             ? TEXT("C / Ctrl   Dive     Space   Rise     T   Back to helm     H   Controls")
             : TEXT("T   Back to helm     Q   Map     ,   World     H   Controls");
-        Paint.Label(Actions, 29, ScreenHeight-46, 11, Muted, false, 362);
-        const FString Prompt = Explorer.Prompt(*Yacht);
+        const bool bPhoneHint=City && !Explorer.Climbing();
+        Paint.Label(Actions, 29, ScreenHeight-46, 11, Muted, false, bPhoneHint ? 280 : 370);
+        if (bPhoneHint)
+            Paint.Label(FString(TEXT("I  "))+Loc::String(TEXT("Phone")),321,ScreenHeight-46,11,Muted,false,85);
+        const FString Prompt = Player->Tools().Equipped==ESailingTool::None ? Explorer.Prompt(*Yacht) : FString();
         if (Explorer.Mode() == ESkipperMode::Shore || Explorer.Mode() == ESkipperMode::Swim)
         {
             const float CentreX = ScreenWidth * .5f, CentreY = ScreenHeight * .5f;
@@ -378,6 +432,7 @@ void ASailingTrialHUD::DrawHUD()
         }
         return;
     }
+    if (Player->Tools().Equipped!=ESailingTool::None) return;
     if (City)
         if (const FString Prompt=City->HelmPrompt(*Yacht); !Prompt.IsEmpty())
         {

@@ -24,8 +24,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingCargoEconomy, "Sailing.Cargo.Economy",
     EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 bool FSailingCargoEconomy::RunTest(const FString&)
 {
-    constexpr int32 Prices[][2] = {{40,10},{40,10},{70,20},{50,20},{50,20},{80,30},{70,20},{100,40},{160,60},
-        {90,30},{140,50},{0,240},{0,550},{90,30},{210,80},{180,80},{260,100},{0,160},{400,180},{90,30}};
+    constexpr int32 Prices[][2] = {{65,40},{65,35},{90,50},{85,50},{120,75},{110,65},{110,65},{155,105},{160,110},
+        {140,85},{190,130},{0,380},{0,800},{135,95},{295,215},{320,245},{235,150},{0,415},{540,425},{90,30}};
     static_assert(UE_ARRAY_COUNT(Prices) == ItemCount - int32(EItem::Driftwood));
     for (int32 I = 0; I < UE_ARRAY_COUNT(Prices); ++I)
     {
@@ -55,20 +55,21 @@ bool FSailingCargoEconomy::RunTest(const FString&)
     auto* Bag = NewObject<USailingWallet>(NewObject<UGameInstance>(GEngine));
     TestFalse(TEXT("Empty purse cannot buy"), Bag->Buy(EItem::Wire));
     Bag->Add(EItem::Pearl);
-    TestEqual(TEXT("Selling one pearl funds a voyage"), Bag->Sell(Bag->Find(EItem::Pearl), false), 550);
+    TestEqual(TEXT("Selling one pearl funds a voyage"), Bag->Sell(Bag->Find(EItem::Pearl), false), 800);
     TestFalse(TEXT("Sale-only goods cannot be bought"), Bag->Buy(EItem::Pearl));
     TestTrue(TEXT("Buy a wire"), Bag->Buy(EItem::Wire));
-    TestEqual(TEXT("Reselling loses the port spread"), Bag->Sell(Bag->Find(EItem::Wire), false), 40);
+    TestEqual(TEXT("Reselling loses the port spread"), Bag->Sell(Bag->Find(EItem::Wire), false), 105);
     TestTrue(TEXT("Buy an empty reserve"), Bag->Buy(EItem::EmptyFlask));
     TestTrue(TEXT("Pay once to refill"), Bag->SwapCylinder(Bag->Find(EItem::EmptyFlask)));
-    TestEqual(TEXT("Refill deducted"), Bag->Balance(), int64(260));
+    TestEqual(TEXT("Refill deducted"), Bag->Balance(), int64(520));
     TestTrue(TEXT("Breathing returns the empty cylinder"), Bag->SwapCylinder(Bag->Find(EItem::FullFlask)));
     TestTrue(TEXT("Buy a passage ticket"), Bag->Buy(EItem::Ticket));
     Bag->PayFare();
-    TestEqual(TEXT("Ticket covers one crossing"), Bag->Balance(), int64(170));
+    TestEqual(TEXT("Ticket covers one crossing"), Bag->Balance(), int64(430));
     TestEqual(TEXT("Ticket used once"), Bag->Find(EItem::Ticket), INDEX_NONE);
     Bag->PayFare();
-    TestEqual(TEXT("Next crossing uses cash"), Bag->Balance(), int64(70));
+    TestEqual(TEXT("Next crossing uses cash"), Bag->Balance(), int64(330));
+    TestTrue(TEXT("Spend to just below the next fare"), Bag->Spend(231));
     TestFalse(TEXT("Insufficient balance cannot travel"), Bag->CanTravel());
     return true;
 }
@@ -86,7 +87,7 @@ bool FSailingCargoCapacity::RunTest(const FString&)
     TestEqual(TEXT("100 cells filled"), Bag->Occupied(), SlotCount);
     TestFalse(TEXT("Full hold cannot collect a crab"), Bag->AddCrab(ESailingCrab::Shore));
     TestFalse(TEXT("No space for purchase"), Bag->Buy(EItem::Wire));
-    TestEqual(TEXT("Failed purchase preserves coins"), Bag->Balance(), int64(240));
+    TestEqual(TEXT("Failed purchase preserves coins"), Bag->Balance(), int64(380));
     TestFalse(TEXT("Cannot lose an empty flask when there is no slot for it"), Bag->SwapCylinder(GearCount));
     TestEqual(TEXT("Failed exchange keeps the whole stack"), Bag->Slot(GearCount).Count, 2);
     Bag->Take(GearCount);
@@ -129,8 +130,8 @@ bool FSailingCargoHabitats::RunTest(const FString&)
             if (Find.Item == EItem::None) continue;
             ++Loot[int32(Find.Item)];
             const int32 Price = Get(Find.Item).Sell;
-            if (Type == EKind::Plain && Price > 30) AddError(TEXT("High-value loot appeared on exposed flats"));
-            if (Type == EKind::Trench && Price < 150) AddError(TEXT("Trench reward is beneath its depth tier"));
+            if (Type == EKind::Plain && Price > Get(EItem::Kelp).Sell) AddError(TEXT("High-value loot appeared on exposed flats"));
+            if (Type == EKind::Trench && Price < Get(EItem::Token).Sell) AddError(TEXT("Trench reward is beneath its depth tier"));
             if (Type != EKind::Cave && Find.Item == EItem::Pearl) AddError(TEXT("A pearl appeared outside a cave"));
         }
     }

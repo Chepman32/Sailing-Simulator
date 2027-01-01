@@ -31,7 +31,7 @@ public:
     float AllocationFraction() const;
     float TemporalFraction() const { return ResolveLevels[ResolveLevel]; }
 private:
-    float Fraction = 1.f, InitialFraction = 1.f;
+    float Fraction = 1.f, ReservedFraction = 1.f;
     float NormalFloor = 1.f, EmergencyFloor = 1.f, PeakMs = 0.f, TargetMs = 22.f;
     int32 Samples = 0, FastWindows = 0, SlowWindows = 0;
     float ResolveLevels[3] = {1.f,1.f,1.f};

@@ -229,10 +229,13 @@ void ASailingMegaIsland::AnimateResident(FResident& R,FWalker& Agent,double Trav
             Phase=FRandomStream(37231+R.Agent*139).FRand()*(bWalk ? 1.f : .55f);
         Agent.Started=CityTime-Phase*Duration;
         const int32 Strides=4+(GetTypeHash(R.Agent*71+Agent.Take*29)%5);
-        Agent.NextPhrase=Agent.Started+Duration*(bWalk ? Strides : 1)-.30;
+        Agent.NextPhrase=Agent.Started+Duration*(bWalk ? Strides : 1)-(bWalk ? .28 : .42);
     }
     else Phase=FMath::Fmod(FMath::Max(0.,CityTime-Agent.Started)/Duration,1.);
-    Animator->Perform(*Clip,bWalk,Rate,Phase,R.Playing ? (bWalk ? .24f : .36f) : 0.f);
+    // Strides switch at the same phase. Allow a longer weight transfer
+    // from a stationary stance, and let expressive gestures settle.
+    const float Blend=bWalk ? (bInStride ? .28f : .34f) : .42f;
+    Animator->Perform(*Clip,bWalk,Rate,Phase,R.Playing ? Blend : 0.f);
     R.Playing=Clip;
 }
 
@@ -519,23 +522,44 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
                 }
                 else Yaw*=.4f;
             }
+            // Suppress unrelated idle glances while addressing the visitor.
+            if (Agent.TalkUntil>CityTime)
+            {
+                const double ToVisitor=FMath::FindDeltaAngleDegrees(R.Mesh->GetComponentRotation().Yaw+90.,Facing.Rotation().Yaw);
+                Yaw=float(FMath::Clamp(ToVisitor*.64,-22.,22.));
+            }
             Motion->Attend(bNear ? Yaw : 0.f,bNear ? Nod : 0.f,bNear ? Gesture : 0.f,Dt);
             const float FaceWeight=float(1.-FMath::SmoothStep(800.,1350.,FVector::Distance(Focus,Goal)));
             const float Attention=float(FMath::SmoothStep(0.,.65,Agent.TalkUntil-CityTime)*
                 (1.-FMath::SmoothStep(2.07,2.45,Agent.GreetingUntil-CityTime)));
             const FRotator Head=Motion->HeadTurn();
-            const FRotator Forward(0.,R.Mesh->GetComponentRotation().Yaw+90.+Head.Yaw,0.);
+            FRotator Forward(0.,R.Mesh->GetComponentRotation().Yaw+90.+Head.Yaw,0.);
+            const bool ShortFrame=StreetPeople[R.Role].Frame!=0;
+            FVector Eyes=Goal+FVector(0,0,ShortFrame ? 155. : 167.);
+            if (Attention>0.f && FaceWeight>0.f)
+            {
+                // Use the last evaluated skull transform, including the head
+                // keys in the active clip and the lean through the spine.
+                const int32 Skull=R.Mesh->GetBoneIndex(TEXT("head"));
+                const auto& InverseBind=R.Mesh->GetSkeletalMeshAsset()->GetRefBasesInvMatrix();
+                if (InverseBind.IsValidIndex(Skull))
+                {
+                    const FMatrix HeadToWorld=FMatrix(InverseBind[Skull])*R.Mesh->GetBoneTransform(Skull).ToMatrixWithScale();
+                    Forward=HeadToWorld.GetUnitAxis(EAxis::Y).Rotation();
+                    Eyes=HeadToWorld.TransformPosition(ShortFrame ? FVector(0.,12.,155.5) : FVector(0.,14.,167.5));
+                }
+            }
             const float Sun=Weather.IsValid() ? Weather->DirectSunlight()*
                 float(FMath::Max(0.,Forward.Vector().Dot(Weather->SunDirection()))) : 0.f;
-            const double Height=StreetPeople[R.Role].Frame ? 154. : 166.;
-            const FRotator LookAt=(Focus-Goal-FVector(0,0,Height)).Rotation();
+            const FVector EyeToVisitor=Focus-Eyes;
+            const FRotator LookAt=EyeToVisitor.Rotation();
             const float Error=float(FMath::FindDeltaAngleDegrees(Forward.Yaw,LookAt.Yaw));
             const float Track=Attention*(1.f-FMath::SmoothStep(24.f,55.f,FMath::Abs(Error)));
-            AnimateFace(*R.Mesh,R.Agent,Elapsed,FaceWeight,Attention,Sun,
-                FMath::Lerp(float(Yaw-Head.Yaw)*.34f,Error,Track),float(LookAt.Pitch)*Track,
+            AnimateFace(*R.Mesh,R.Agent,Elapsed,FaceWeight,Attention,Sun,float(EyeToVisitor.Size()),
+                FMath::Lerp(float(Yaw-Head.Yaw)*.34f,Error,Track),float(FMath::FindDeltaAngleDegrees(Forward.Pitch,LookAt.Pitch))*Track,
                 FaceWeight>0.f && Audio ? Audio->Articulation(R.Agent) : FArticulation{});
         }
-        const FVector Old=R.Mesh->GetComponentLocation(), Next=FMath::VInterpTo(Old,Goal,Dt,20.);
+        const FVector Old=R.Mesh->GetComponentLocation(), Next=FMath::Lerp(Old,Goal,1.-FMath::Exp(-20.*Dt));
         const FVector FootOffset(0,0,R.FootOffset);
         const bool bHeld=(bPedestrian && ReachesPedestrian(Old-FootOffset,Next-FootOffset,PlayerFeet)) ||
             Residents.ContainsByPredicate([&](const FResident& Other)
@@ -550,8 +574,11 @@ void ASailingMegaIsland::AdvanceLife(ASailingYachtPawn& Yacht, float Dt)
         AnimateResident(R,Agent,FMath::Min(TravelSpeed,Agent.Speed*1.4));
         const int32 Detail=FVector::DistSquared(Focus,Old)<FMath::Square(3200.) ? 1 : 0;
         if (R.Mesh->GetForcedLOD()!=Detail) R.Mesh->SetForcedLOD(Detail);
-        R.Mesh->SetWorldLocationAndRotation(bHeld ? Old : Next,
-            FMath::RInterpTo(R.Mesh->GetComponentRotation(),Turn,Dt,10.));
+        const FRotator Current=R.Mesh->GetComponentRotation();
+        const double Angle=FMath::FindDeltaAngleDegrees(Current.Yaw,Turn.Yaw);
+        const double MaxTurn=Dt*(Agent.Pace>.21 ? 198. : 257.);
+        const double Arc=FMath::Clamp(Angle*(1.-FMath::Exp(-9.8*Dt)),-MaxTurn,MaxTurn);
+        R.Mesh->SetWorldLocationAndRotation(bHeld ? Old : Next,FRotator(0.,Current.Yaw+Arc,0.));
         if (!R.Mesh->IsVisible() && R.Playing)
         {
             // A newly assigned body enters the frame in its actual recorded pose.

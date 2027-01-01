@@ -11,6 +11,7 @@
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
 #include "SailingPortState.h"
+#include "SailingPortBalance.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -28,6 +29,7 @@
 #include "SailingPlayerController.h"
 #include "SailingTrial.h"
 #include "SailingWallet.h"
+#include "SailingPhoneFinance.h"
 #include "SailingPhonePhotos.h"
 #include "SailingHands.h"
 
@@ -142,7 +144,7 @@ bool FSailingPhoneFirstFindTest::RunTest(const FString&)
     const int64 BeforeUpgrade=Wallet.Balance();
     Tap(EKeys::Three);
     Tap(EKeys::Four);
-    TestEqual(TEXT("3 then 4 buys the existing Survey Phone"),Wallet.Balance(),BeforeUpgrade-3500);
+    TestEqual(TEXT("3 then 4 buys the existing Survey Phone"),Wallet.Balance(),BeforeUpgrade-Sailing::Balance::PhonePrice);
     TestTrue(TEXT("The Store shows the owned handset"),Island->PhoneHeading(2).Contains(Sailing::Localization::String(TEXT("Survey Phone"))));
     Tap(EKeys::One);
     TestFalse(TEXT("Owning an upgrade does not restart the order tutorial"),HasOrderHint());
@@ -175,6 +177,7 @@ bool FSailingPhoneTest::RunTest(const FString&)
         Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Released,0.f));
     };
     const int64 Start=Wallet.Balance();
+    const auto OriginalFunds=Wallet.Checkpoint();
     // This test spends and earns credits, and swaps in a deserialized save. Leave the
     // initial volatile wallet and field journal intact for the next automation test.
     Island.InitFieldCollection(Wallet);
@@ -185,7 +188,7 @@ bool FSailingPhoneTest::RunTest(const FString&)
     ON_SCOPE_EXIT
     {
         Island.Economy=Original.Get();
-        TestTrue(TEXT("Restore volatile wallet"),Wallet.RestoreSnapshot(Start,OriginalCargo));
+        TestTrue(TEXT("Restore volatile wallet"),Wallet.RestoreSnapshot(OriginalFunds,OriginalCargo));
     };
     TestFalse(TEXT("No old event on the chart"),Island.EventLocation().IsSet());
     TestFalse(TEXT("No old contract on the chart"),Island.ContractLocation().IsSet());
@@ -249,7 +252,7 @@ bool FSailingPhoneTest::RunTest(const FString&)
     const int64 BeforeShore=Wallet.Balance();
     for (const auto Item : {EItem::Driftwood,EItem::Fibre,EItem::Sailcloth,EItem::Salt})
         if (!PickOnStarterCay(Item)) return false;
-    TestEqual(TEXT("Four different shore finds pay the first set bonus"),Wallet.Balance(),BeforeShore+2720);
+    TestEqual(TEXT("Four different shore finds pay the first set bonus"),Wallet.Balance(),BeforeShore+2130);
     const FVector ShoreEye=Diver.GetComponentLocation();
     const auto Surface=[&]{ Diver.Arrive(*Yacht,ShoreEye-FVector(0,0,162.),true); };
     if (!PickOnStarterCay(EItem::Kelp)) return false;
@@ -274,15 +277,15 @@ bool FSailingPhoneTest::RunTest(const FString&)
     Tap(EKeys::Three);
     Tap(EKeys::Four);
     TestTrue(TEXT("Display the upgraded handset"),Island.PhoneHeading(2).Contains(Sailing::Localization::String(TEXT("Survey Phone"))));
-    TestEqual(TEXT("Charge for the handset once"),Wallet.Balance(),BeforePhone-3500);
+    TestEqual(TEXT("Charge for the handset once"),Wallet.Balance(),BeforePhone-Sailing::Balance::PhonePrice);
     Tap(EKeys::Four);
     Tap(EKeys::One);
     Tap(EKeys::Seven);
-    TestEqual(TEXT("Earlier field records qualify"),Wallet.Balance(),BeforePhone-3500+900);
+    TestEqual(TEXT("Earlier field records qualify"),Wallet.Balance(),BeforePhone-Sailing::Balance::PhonePrice+Sailing::Collection::SurveyPairCredit);
     TestTrue(TEXT("Duplicate kelp still goes into cargo"),Island.CollectFieldFind(Wallet,EItem::Kelp,nullptr,Discovery));
     TestEqual(TEXT("Duplicate kelp earns no new discovery credit"),Discovery,0);
     Tap(EKeys::Seven);
-    TestEqual(TEXT("A duplicate cannot form another pair"),Wallet.Balance(),BeforePhone-3500+900);
+    TestEqual(TEXT("A duplicate cannot form another pair"),Wallet.Balance(),BeforePhone-Sailing::Balance::PhonePrice+Sailing::Collection::SurveyPairCredit);
     Tap(EKeys::I);
     for (const auto Item : {EItem::Wire,EItem::EmptyFlask})
         if (!PickOnStarterCay(Item)) return false;
@@ -291,17 +294,19 @@ bool FSailingPhoneTest::RunTest(const FString&)
     Tap(EKeys::One);
     const int64 BeforeReport=Wallet.Balance();
     const int64 Revision=Island.Economy->Revision;
+    const auto ReportIncome=Wallet.Total(ESailingFlow::Orders);
     Island.Economy->Revision=MAX_int64;
     Tap(EKeys::Seven);
     TestEqual(TEXT("Failed save reverses the report credit"),Wallet.Balance(),BeforeReport);
+    TestEqual(TEXT("Failed report does not count towards income"),Wallet.Total(ESailingFlow::Orders),ReportIncome);
     TestEqual(TEXT("Failed save leaves the report available"),Island.Economy->State.PaidSurveyPairs,1);
     Island.Economy->Revision=Revision;
     TArray<int32> BeforeCargo;
     Wallet.ReadSnapshot(BeforeCargo);
     Tap(EKeys::Seven);
-    TestEqual(TEXT("Two newly matched pairs pay together"),Wallet.Balance(),BeforeReport+1800);
+    TestEqual(TEXT("Two newly matched pairs pay together"),Wallet.Balance(),BeforeReport+1500);
     TestTrue(TEXT("Reporting keeps the physical finds"),Island.Economy->Cargo==BeforeCargo);
-    TestTrue(TEXT("Field route alone can now buy sonar"),Wallet.Balance()>=6000);
+    TestTrue(TEXT("Field route alone can now buy sonar"),Wallet.Balance()>=Sailing::Balance::SonarPrice);
 
     // Leave a manual course and chart view in place before fitting the sonar.
     Tap(EKeys::I);
@@ -320,7 +325,7 @@ bool FSailingPhoneTest::RunTest(const FString&)
     Tap(EKeys::Three);
     Tap(EKeys::Five);
     TestTrue(TEXT("Sonar purchase activates the coast's existing search sites"),Island.HasSonar());
-    TestEqual(TEXT("Coast and reef route accounts for every credit"),Wallet.Balance(),Start+2720+3270+2700-9500);
+    TestEqual(TEXT("Coast and reef route accounts for every credit"),Wallet.Balance(),Start+2130+3218+2250-2800-5200);
 
     // Use a different surveyed cave from the Cargo.Seabed test.
     using namespace Sailing::Seabed;
@@ -351,7 +356,7 @@ bool FSailingPhoneTest::RunTest(const FString&)
     Tap(EKeys::I);
     Tap(EKeys::One);
     Tap(EKeys::Seven);
-    TestEqual(TEXT("The deep find pairs with the remaining shore type"),Wallet.Balance(),BeforeDive+1200+900);
+    TestEqual(TEXT("The deep find pairs with the remaining shore type"),Wallet.Balance(),BeforeDive+1200+750);
     const int64 BeforeOrder=Wallet.Balance();
     for (int32 I=0; I<3; ++I)
         if (!TestTrue(TEXT("Seed a crab in the real inventory"),Wallet.Add(EItem::ShoreCrab))) return false;
@@ -397,7 +402,7 @@ bool FSailingPhoneTest::RunTest(const FString&)
     TestTrue(TEXT("Purchased launch spawns with navigable clearance"),bLaunch);
     Tap(EKeys::Seven);
     TestTrue(TEXT("Reserve cylinder is ready in the hold"),Wallet.Find(EItem::FullFlask)!=INDEX_NONE);
-    TestEqual(TEXT("Pay the wallet catalogue price for a refill cylinder"),Wallet.Balance(),SavedBalance+240);
+    TestEqual(TEXT("Pay the wallet catalogue price for a refill cylinder"),Wallet.Balance(),SavedBalance+265);
     Tap(EKeys::I);
     TestTrue(TEXT("I closes the phone"),Player->GetPanel()==ESailingPanel::None);
     return true;
@@ -432,14 +437,24 @@ bool FCollectionBalanceTest::RunTest(const FString&)
     }
     TestEqual(TEXT("16 valid discovery types"),Catalog().Num(),16);
     TestEqual(TEXT("Exhaustive coast, reef, and deep set combinations"),Cases[0]+Cases[1]+Cases[2],83);
-    TestTrue(TEXT("Any four coast types fund the handset from a fresh wallet"),1000+Cheapest[0]>=3500);
-    TestTrue(TEXT("Any coast and reef set can fund sonar without paid orders"),1000+Cheapest[0]+Cheapest[1]>=6000);
-    TestTrue(TEXT("Any three sets can fund the launch without optional orders"),1000+Cheapest[0]+Cheapest[1]+Cheapest[2]>=9500);
+    // Seven distinct finds always include two trios, at least one with a reef sample.
+    const int32 Coast=1000+Cheapest[0]+CoastBatch;
+    const int32 CoastAndReef=Coast+Cheapest[1]+ReefBatch;
+    TestTrue(TEXT("Any four coast types fund the handset from a fresh wallet"),Coast>=Sailing::Balance::PhonePrice);
+    TestTrue(TEXT("Any coast and reef set can fund sonar without paid orders"),CoastAndReef>=Sailing::Balance::SonarPrice);
+    TestTrue(TEXT("Any three sets can fund the launch without optional orders"),CoastAndReef+Cheapest[2]>=Sailing::Balance::LaunchPrice);
     TestTrue(TEXT("Caves carry a deterministic black pearl route"),
         Sailing::Seabed::Deposit({1,1},Sailing::Seabed::EKind::Cave,0).Item==Pearl);
-    const int32 CoastAndReef=1000+Cheapest[0]+Cheapest[1];
-    TestEqual(TEXT("Sonar-first balance after purchase"),CoastAndReef-6000,820);
-    TestEqual(TEXT("Phone-first balance after reports and sonar"),CoastAndReef-3500+3*SurveyPairCredit-6000,20);
+    TestEqual(TEXT("Sonar-first minimum balance"),CoastAndReef-Sailing::Balance::SonarPrice,870);
+    TestEqual(TEXT("Phone-first minimum after reports and sonar"),
+        CoastAndReef-Sailing::Balance::PhonePrice+3*SurveyPairCredit-Sailing::Balance::SonarPrice,320);
+    uint32 Batch=0;
+    for (auto Item : {ShoreCrab,Fibre,Fibre,FullFlask})
+        TestEqual(TEXT("An identical type or store supply cannot complete a trio"),RecordSample(Item,0,Batch),0);
+    TestEqual(TEXT("A mixed trio pays for its most challenging habitat"),RecordSample(Kelp,0,Batch),540);
+    TestEqual(TEXT("New trios start empty"),Batch,0u);
+    for (auto Item : {ShoreCrab,Fibre}) RecordSample(Item,AllowedMask(),Batch);
+    TestEqual(TEXT("The complete journal rewards later expeditions"),RecordSample(Token,AllowedMask(),Batch),1200);
     TestEqual(TEXT("Full journal supports eight reports"),SurveyPairs(AllowedMask()),8);
     uint32 Journal=0;
     TestEqual(TEXT("Shop supplies are not collection types"),Discover(FullFlask,Journal),0);
@@ -752,25 +767,45 @@ bool FSailingPhoneBankTest::RunTest(const FString&)
     City.InitFieldCollection(Wallet);
     const TStrongObjectPtr<USailingPortSave> Profile(City.Economy.Get());
     City.Economy=NewObject<USailingPortSave>(&City);
-    const auto Before=Wallet.Balance();
+    const auto Before=Wallet.Checkpoint();
     TArray<int32> Cargo;
     Wallet.ReadSnapshot(Cargo);
     ON_SCOPE_EXIT { City.Economy=Profile.Get(); Wallet.RestoreSnapshot(Before,Cargo); };
     auto& P=City.Economy->State;
-    Wallet.RestoreSnapshot(1000,Cargo);
+    City.Economy->Balance=700;
+    City.Economy->Cargo=Cargo;
+    City.Economy->Revision=1;
+    P.Savings=300;
+    P.ContactTransfers={55,0,0};
+    const int64 Income=Wallet.Income();
+    TestTrue(TEXT("The old account becomes spendable exactly once"),City.Economy->RestoreWallet(Wallet) &&
+        City.Economy->RestoreWallet(Wallet) && Wallet.Balance()==1000 && P.Savings==0 &&
+        P.ContactTransfers[0]==55 && Wallet.Income()==Income);
+    const FFinancePlan First(City,Wallet);
+    TestTrue(TEXT("First goal and its store row agree"),First.Focus==DealButton(EDeal::Tank) &&
+        First.Destination==EApp::Market && First.Goal.Price==City.PhoneOffer(EDeal::Tank).Price);
+    City.TrackSavingsGoal(First.Previous);
+    TestTrue(TEXT("Goal navigation wraps around"),FFinancePlan(City,Wallet).Next==First.Id);
+    City.TrackSavingsGoal(TEXT("Megayacht"));
+    const FFinancePlan YachtGoal(City,Wallet);
+    TestTrue(TEXT("Planning a refit includes both missing vessels"),YachtGoal.Service==EMeridianService::Yard &&
+        YachtGoal.Goal.Price==Sailing::Balance::ShipPrices[0]+Sailing::Balance::ShipPrices[1]+Sailing::Balance::LaunchPrice);
+    P.SurveyChapter=4;
+    TestEqual(TEXT("Survey chapters reduce the price shown for the refit"),
+        FFinancePlan(City,Wallet).Goal.Price,YachtGoal.Goal.Price-4*Sailing::Balance::ChapterDiscount);
+    P.SurveyChapter=0;
+    P.ProjectStage=3;
+    P.bResort=true;
+    TestEqual(TEXT("The total property discount is already included in the purchase quote"),
+        City.PhoneOffer(EDeal::Penthouse).Price,60000);
+    P.ProjectStage=0;
+    P.bResort=false;
     FState S;
-    const auto Pay=[&](EDeal Deal,int32 Amount=0)
+    const auto Pay=[&](EDeal Deal)
     {
         S.Pending=Deal;
-        S.Amount=Amount;
         City.PhoneTransaction(S,*Boat,Wallet);
     };
-    Pay(EDeal::Deposit,300);
-    Pay(EDeal::Withdraw,310);
-    TestTrue(TEXT("No overdraft"),Wallet.Balance()==700 && P.Savings==300);
-    Pay(EDeal::Withdraw,100);
-    Pay(EDeal::Send,55);
-    TestTrue(TEXT("Ledger balances"),Wallet.Balance()==745 && P.Savings==200 && P.ContactTransfers.Num()==3 && P.ContactTransfers[0]==55);
     Pay(EDeal::Tank);
     TestFalse(TEXT("No free tank"),P.bExtendedTank);
     Wallet.Credit(2000000);
@@ -779,7 +814,7 @@ bool FSailingPhoneBankTest::RunTest(const FString&)
     const auto Seconds=Boat->Explorer().AirSecondsAtDepth();
     const auto Budget=Wallet.Balance();
     Pay(EDeal::Tank); Pay(EDeal::Tank);
-    TestTrue(TEXT("Tank bought once and reserve volume conserved"),P.bExtendedTank && Wallet.Balance()==Budget-2800 &&
+    TestTrue(TEXT("Tank bought once and reserve volume conserved"),P.bExtendedTank && Wallet.Balance()==Budget-Sailing::Balance::TankPrice &&
         FMath::IsNearlyEqual(Boat->Explorer().AirSecondsAtDepth(),Seconds*1.5f,.01f) &&
         FMath::IsNearlyEqual(Boat->Explorer().ReserveFraction()*1.5f,Sailing::Cargo::FlaskAir));
     for (auto Deal : {EDeal::Car,EDeal::Buggy,EDeal::Offroad,EDeal::Launch})
@@ -789,20 +824,32 @@ bool FSailingPhoneBankTest::RunTest(const FString&)
         Pay(Deal); Pay(Deal); Pay(Deal);
         TestTrue(TEXT("Ownership and one engine upgrade"),City.PhoneOffer(Deal).bSold && Wallet.Balance()==Start-Price-Price/5);
     }
+    City.TrackSavingsGoal(First.Id);
+    TestTrue(TEXT("Completed goals leave the list"),FFinancePlan(City,Wallet).Id!=First.Id);
+    City.TrackSavingsGoal(YachtGoal.Id);
+    TestTrue(TEXT("The same refit no longer budgets a second launch"),
+        FFinancePlan(City,Wallet).Goal.Price==YachtGoal.Goal.Price-Sailing::Balance::LaunchPrice);
     const auto Funds=Wallet.Balance();
+    const auto Expenses=Wallet.Expenses();
     City.Economy->Revision=MAX_int64;
-    Pay(EDeal::Deposit,100);
-    TestTrue(TEXT("Failed save rolls back both accounts"),Wallet.Balance()==Funds && P.Savings==200);
-    City.Economy->Revision=20;
     P.Influence=80;
+    Pay(EDeal::Stake);
+    City.PhoneAction(2,0,Wallet);
+    TestTrue(TEXT("A failed save rolls back both the trade and the phone receipt"),
+        Wallet.Balance()==Funds && !P.bSurveyPhone && !P.CompanyShares && Wallet.Expenses()==Expenses);
+    City.Economy->Revision=20;
+    const int32 Investment=Sailing::Balance::StakePrices[0]+Sailing::Balance::ResortPrice+Sailing::Balance::PenthousePrice-Sailing::Balance::ResortDiscount;
+    const int64 PreviousInvestment=Wallet.Total(ESailingFlow::Business);
     Pay(EDeal::Stake); Pay(EDeal::Resort); Pay(EDeal::Penthouse);
-    TestTrue(TEXT("Tower projects use existing prices"),P.CompanyShares==1 && P.bResort && P.bPenthouse &&
-        Wallet.Balance()==Funds-68000-345000-920000);
+    TestTrue(TEXT("Tower projects charge the quoted prices to the correct category"),
+        P.CompanyShares==1 && P.bResort && P.bPenthouse && Wallet.Balance()==Funds-Investment &&
+        Wallet.Total(ESailingFlow::Business)==PreviousInvestment+Investment);
     TArray<uint8> Bytes;
     UGameplayStatics::SaveGameToMemory(City.Economy,Bytes);
     const auto* Saved=Cast<USailingPortSave>(UGameplayStatics::LoadGameFromMemory(Bytes));
     TestTrue(TEXT("Phone upgrades and account survive save/load"),Saved && Saved->State.Valid() && Saved->State.EngineKits==15 &&
-        Saved->State.bExtendedTank && Saved->State.Savings==200 && Saved->State.ContactTransfers==P.ContactTransfers);
+        Saved->State.bExtendedTank && Saved->State.Savings==0 && Saved->State.ContactTransfers==P.ContactTransfers);
+    TestTrue(TEXT("The tracked goal survives save/load"),Saved && Saved->State.SavingsGoal==TEXT("Megayacht"));
     return true;
 }
 
@@ -819,6 +866,9 @@ bool FSailingPhoneAppsTest::RunTest(const FString&)
     FString Dir,Motion;
     FParse::Value(FCommandLine::Get(),TEXT("SailingPhoneShots="),Dir);
     FParse::Value(FCommandLine::Get(),TEXT("SailingAppsMotion="),Motion);
+    const FName OriginalGoal=Boat->Meridian()->PhoneAccount().SavingsGoal;
+    const bool TestPhoto=FParse::Param(FCommandLine::Get(),TEXT("SailingMissionPhoto"));
+    const int64 InitialCash=PC->Coins();
     ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=,this,Frame=0,Step=0,Wait=0,Shot=false]() mutable
     {
         if (++Frame>900) { AddError(TEXT("Phone apps timed out")); return true; }
@@ -843,27 +893,28 @@ bool FSailingPhoneAppsTest::RunTest(const FString&)
             if (!Dir.IsEmpty() && Motion.IsEmpty()) FScreenshotRequest::RequestScreenshot(Dir/(FString(Label)+TEXT(".png")),false,false);
         };
         const auto& S=PC->Phone();
-        if (Step==0) { Tap(EKeys::I); ++Step; return false; }
-        if (Step==21) return Boat->PhoneLift()==0;
-        if (Step==17 && PC->PhoneTouch().Pressure()>.98 && PC->PhoneTouch().Age<PC->PhoneTouch().PressTime())
+        if (Step==0) { Boat->Meridian()->TrackSavingsGoal(NAME_None); Tap(EKeys::I); ++Step; return false; }
+        if (Step==25) { Boat->Meridian()->TrackSavingsGoal(OriginalGoal); return Boat->PhoneLift()==0; }
+        if (Step==21 && PC->PhoneTouch().Pressure()>.98 && PC->PhoneTouch().Age<PC->PhoneTouch().PressTime())
             Capture(TEXT("FarReach"));
         if (!Shot && Step==2 && PC->PhoneTouch().Pressure()>.97)
         {
             Capture(TEXT("Thumb"));
             Shot=true;
         }
-        if (Step==18 && S.bLocalMap && PC->PhoneTouch().Age>PC->PhoneTouch().PressTime()+.03f && PC->PhoneTouch().Age<.47f)
+        if (Step==22 && S.bLocalMap && PC->PhoneTouch().Age>PC->PhoneTouch().PressTime()+.03f && PC->PhoneTouch().Age<.47f)
             TestTrue(TEXT("Zoom passes through intermediate scales"),S.MapZoom>0 && S.MapZoom<1);
         if (Boat->PhoneLift()<1.f || PC->PhoneTouch().Age<FTouch::Release) return false;
         // A screenshot request captures the end of the frame. Let it finish before changing apps.
         constexpr const TCHAR* Labels[]={TEXT(""),TEXT("Grid"),TEXT("Camera"),TEXT(""),TEXT("Gallery"),TEXT("Photo"),
-            TEXT(""),TEXT("Finance"),TEXT(""),TEXT("Transfer"),TEXT(""),TEXT("Focus"),TEXT("Market"),
+            TEXT(""),TEXT("Finance"),TEXT("Activity"),TEXT(""),TEXT("Goal"),TEXT("Investments"),
+            TEXT(""),TEXT("GoalStore"),TEXT(""),TEXT("Focus"),TEXT("Market"),
             TEXT(""),TEXT("Transport"),TEXT("Confirm"),TEXT(""),TEXT(""),TEXT("LocalMap"),TEXT(""),TEXT("Recent")};
-        if (++Wait==4 && *Labels[Step] && Step!=18) Capture(Labels[Step]);
-        if (Step==18 && Wait==20) Capture(TEXT("LocalMap"));
+        if (++Wait==4 && *Labels[Step] && Step!=22) Capture(Labels[Step]);
+        if (Step==22 && Wait==20) Capture(TEXT("LocalMap"));
         if (Step==2 && (Wait==1 || Wait==(Motion.IsEmpty() ? 4 : 11)))
             PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::D,Wait==1 ? IE_Pressed : IE_Released,Wait==1 ? 1.f : 0.f));
-        if (Wait<(Step==18 || Step==19 ? 25 : Motion.IsEmpty() ? 6 : 17)) return false;
+        if (Wait<(Step==22 || Step==23 ? 25 : Motion.IsEmpty() ? 6 : 17)) return false;
         Wait=0;
         switch (Step++)
         {
@@ -874,7 +925,8 @@ bool FSailingPhoneAppsTest::RunTest(const FString&)
             PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseX,IE_Axis,80.f));
             Boat->CalcCamera(0.f,After);
             TestTrue(TEXT("Mouse turns the view with the phone up"),FMath::Abs(FRotator::NormalizeAxis(After.Rotation.Yaw-Before.Rotation.Yaw))>1.);
-            Select(AppButton(EApp::Camera),2);
+            if (TestPhoto) { Tap(EKeys::Seven); Tap(EKeys::Four); }
+            else Select(AppButton(EApp::Camera),2);
             break;
         }
         case 2: TestTrue(TEXT("Camera active"),S.App==EApp::Camera && PC->Photos() && HUD->PhoneTarget(TEXT("Shutter"),Button));
@@ -885,6 +937,8 @@ bool FSailingPhoneAppsTest::RunTest(const FString&)
             TestEqual(TEXT("Keyboard zooms lens"),S.Zoom,2.f);
             Tap(EKeys::SpaceBar); break;
         case 3: TestTrue(TEXT("Photo created"),PC->Photos() && PC->Photos()->Count()>0);
+            if (TestPhoto) TestTrue(TEXT("A saved image pays and completes the trial"),
+                PC->Coins()==InitialCash+Sailing::Missions::PhotoReward && S.Practice.Active==Sailing::Missions::ETrial::None);
             Tap(EKeys::Down); Tap(EKeys::Left); Tap(EKeys::Enter); break;
         case 4: TestTrue(TEXT("Photo decoded"),S.App==EApp::Gallery && PC->Photos() && PC->Photos()->Image(0));
             Tap(EKeys::Enter); break;
@@ -892,31 +946,39 @@ bool FSailingPhoneAppsTest::RunTest(const FString&)
             Tap(EKeys::Home); break;
         case 6: Select(AppButton(EApp::Finance),3); break;
         case 7: TestTrue(TEXT("Finance active"),S.App==EApp::Finance);
-            Select(TEXT("Transfer")); break;
-        case 8: Tap(EKeys::Five); Tap(EKeys::Zero); break;
-        case 9: TestEqual(TEXT("Number entry"),S.Amount,50);
+            Select(TEXT("FinanceActivity")); break;
+        case 8: TestTrue(TEXT("Breakdown opens without a transfer keypad"),S.FinancePage==EFinancePage::Activity);
+            Select(TEXT("FinanceOverview")); break;
+        case 9: Select(TEXT("NextGoal"),1,1); break;
+        case 10: TestFalse(TEXT("Tracking a purchase"),Boat->Meridian()->PhoneAccount().SavingsGoal.IsNone());
+            Select(TEXT("Investments"),2); break;
+        case 11: TestTrue(TEXT("Investments retain confirmation"),S.FinancePage==EFinancePage::Investments && S.Pending==EDeal::None);
+            Tap(EKeys::BackSpace); break;
+        case 12: Select(TEXT("OpenGoal"),2); break;
+        case 13: TestTrue(TEXT("The selected goal opens its row without buying"),
+            S.Focus==FFinancePlan(*Boat->Meridian(),PC->Wallet()).Focus && S.Pending==EDeal::None);
             Tap(EKeys::Home); break;
-        case 10: Tap(EKeys::Down); Tap(EKeys::Down); Tap(EKeys::Down); Tap(EKeys::Down); Tap(EKeys::Right); break;
-        case 11: TestTrue(TEXT("Grid keyboard navigation"),S.Focus==AppButton(EApp::Market));
+        case 14: Tap(EKeys::Down); Tap(EKeys::Down); Tap(EKeys::Down); Tap(EKeys::Down); Tap(EKeys::Right); break;
+        case 15: TestTrue(TEXT("Grid keyboard navigation"),S.Focus==AppButton(EApp::Market));
             Tap(EKeys::Enter); break;
-        case 12: TestTrue(TEXT("Market active"),S.App==EApp::Market);
+        case 16: TestTrue(TEXT("Market active"),S.App==EApp::Market);
             Tap(EKeys::Home); break;
-        case 13: Select(AppButton(EApp::Transport),3,2); break;
-        case 14: TestTrue(TEXT("Transport active"),S.App==EApp::Transport);
+        case 17: Select(AppButton(EApp::Transport),3,2); break;
+        case 18: TestTrue(TEXT("Transport active"),S.App==EApp::Transport);
             Tap(EKeys::Enter); break;
-        case 15: TestTrue(TEXT("Confirmation before spending"),S.Pending==EDeal::Car);
+        case 19: TestTrue(TEXT("Confirmation before spending"),S.Pending==EDeal::Car);
             Tap(EKeys::Home); break;
-        case 16: TestTrue(TEXT("Leaving cancels the invoice"),S.App==EApp::Home && S.Pending==EDeal::None);
+        case 20: TestTrue(TEXT("Leaving cancels the invoice"),S.App==EApp::Home && S.Pending==EDeal::None);
             Select(AppButton(EApp::Map)); break;
-        case 17: TestTrue(TEXT("Top-left target"),S.App==EApp::Map);
+        case 21: TestTrue(TEXT("Top-left target"),S.App==EApp::Map);
             PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseWheelAxis,IE_Axis,1.f));
             TestFalse(TEXT("Wheel leaves map alone"),S.bLocalMap);
             Select(TEXT("PhoneZoom")); break;
-        case 18: TestTrue(TEXT("Zoomed in"),S.MapZoom==1.f);
+        case 22: TestTrue(TEXT("Zoomed in"),S.MapZoom==1.f);
             Tap(EKeys::Hyphen); break;
-        case 19: TestTrue(TEXT("Zoomed out"),S.MapZoom==0.f);
+        case 23: TestTrue(TEXT("Zoomed out"),S.MapZoom==0.f);
             Tap(EKeys::End); break;
-        case 20: TestTrue(TEXT("Bottom-right target"),S.App==EApp::Recent && !S.Recent.IsEmpty() && S.Recent[0]==EApp::Map);
+        case 24: TestTrue(TEXT("Bottom-right target"),S.App==EApp::Recent && !S.Recent.IsEmpty() && S.Recent[0]==EApp::Map);
             Tap(EKeys::I); break;
         }
         return false;

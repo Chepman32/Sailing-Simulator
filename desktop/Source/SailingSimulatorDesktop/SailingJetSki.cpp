@@ -12,6 +12,7 @@
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/World.h"
+#include "PhysicsEngine/PhysicsSettings.h"
 #include "SailingTrial.h"
 #include "SailingExplorer.h"
 #include "SailingMegaIsland.h"
@@ -110,6 +111,7 @@ ASailingJetSki* ASailingJetSki::SpawnHarbourLaunch(ASailingYachtPawn& Yacht,USta
     auto* Boat=Yacht.GetWorld()->SpawnActor<ASailingJetSki>(FVector(BerthM*100.,0.),FRotator(0,90,0),Spawn);
     if (!Boat) return nullptr;
     Boat->bLaunch=true;
+    Boat->KeelDepthM=.29*2.08;
     Boat->Berth=TEXT("Shipwright Cay");
     Boat->SeatHeightCm=96.;
     Boat->PositionM=BerthM;
@@ -141,6 +143,7 @@ ASailingJetSki* ASailingJetSki::SpawnMotoryacht(ASailingYachtPawn& Yacht,UStatic
     auto* Boat=Yacht.GetWorld()->SpawnActor<ASailingJetSki>(FVector(BerthM*100.,0.),FRotator(0,Heading,0),Spawn);
     if (!Boat) return nullptr;
     Boat->bMotoryacht=true;
+    Boat->KeelDepthM=DraftM;
     if (Model->GetFName()!=TEXT("SM_MarinaYacht")) Boat->TenderSizeM=SizeM;
     Boat->Berth=Boat->VesselName();
     Boat->PositionM=BerthM;
@@ -192,8 +195,11 @@ void ASailingJetSki::PaintNavigation(UCanvas* Canvas,int32 Width,int32 Height)
     const double X=Height+8.;
     const FLinearColor Ink(.43,.89,.83);
     Sailing::DrawCanvasText(*Canvas,FString::Printf(TEXT("%03d°"),Bearing),{X,26.},Font,Ink,Width-X-4.);
-    Sailing::DrawCanvasText(*Canvas,FString::Printf(TEXT("%.1f kn"),Motion.SpeedMps()*Sailing::KnotsPerMps),
-        {X,67.},Font,Ink,Width-X-4.);
+    const FString SpeedLabel=FString::Printf(TEXT("%.1f kn"),Motion.SpeedMps()*Sailing::KnotsPerMps);
+    Sailing::DrawCanvasText(*Canvas,SpeedLabel,{X,67.},Font,Ink,Width-X-4.);
+#if WITH_DEV_AUTOMATION_TESTS
+    PaintedSpeedLabel=SpeedLabel;
+#endif
 }
 
 FVector ASailingJetSki::HelmControl() const
@@ -266,7 +272,10 @@ void ASailingJetSki::Advance(ASailingYachtPawn& Yacht, float Dt)
     const FTransform OldPose=GetActorTransform();
     if (bRidden || Motion.SpeedMps() > .045 || FMath::Abs(Motion.YawRate) > .01)
     {
-        Accumulator += FMath::Min(double(Dt), .12);
+        // Consume the same bounded game time as the sea and the yacht. Keep
+        // a hull sweep and a water sample for every 1/60 s of a long frame.
+        const float MaxPhysicsTime=UPhysicsSettings::Get()->MaxPhysicsDeltaTime;
+        Accumulator += MaxPhysicsTime>0.f ? FMath::Min(Dt,MaxPhysicsTime) : Dt;
         const FCollisionQueryParams Query(SCENE_QUERY_STAT(JetSkiHull), true, this);
         const FCollisionShape Hull = FCollisionShape::MakeBox(IsExpedition() ? FVector(1820.,395.,93.) : IsTender() ? FVector(TenderSizeM.X*46.,TenderSizeM.Y*44.,40.) : bMotoryacht ? FVector(535.,154.,57.) : bLaunch ? FVector(326.,113.,43.) : FVector(145.,60.,27.));
         while (Accumulator >= StepSeconds)
@@ -276,9 +285,10 @@ void ASailingJetSki::Advance(ASailingYachtPawn& Yacht, float Dt)
             if (IsExpedition())
             {
                 Motion.Jet=FMath::FInterpConstantTo(Motion.Jet,Throttle,StepSeconds,.34);
-                const double Demand=Motion.Jet*(Motion.Jet>=0. ? (bDeckLoad ? 9.3 : 10.4) : 2.9);
-                const double Surge=FMath::FInterpConstantTo(Motion.SurgeMps(),Demand,StepSeconds,bDeckLoad ? .62 : .77);
-                Motion.YawRate=FMath::FInterpTo(Motion.YawRate,Steering*(.018+.115*FMath::Clamp(FMath::Abs(Surge)/5.,0.,1.))*(Surge<-.12 ? -1. : 1.),StepSeconds,.65);
+                const double Demand=Motion.Jet*Motion.IntakeWet*(Motion.Jet>=0. ? (bDeckLoad ? 9.3 : 10.4) : 2.9);
+                const double Surge=FMath::FInterpConstantTo(Motion.SurgeMps(),Demand,StepSeconds*Motion.HullWet,bDeckLoad ? .62 : .77)
+                    -.2*Motion.EntryDragMps2()*StepSeconds;
+                Motion.YawRate=FMath::FInterpTo(Motion.YawRate,Steering*(.018*Motion.IntakeWet+.115*FMath::Clamp(FMath::Abs(Surge)/5.,0.,1.))*(Surge<-.12 ? -1. : 1.),StepSeconds*Motion.HullWet,.65);
                 Motion.YawRad=FMath::UnwindRadians(Motion.YawRad+Motion.YawRate*StepSeconds);
                 Motion.VelocityMps=Motion.Bow()*Surge;
             }
@@ -295,7 +305,7 @@ void ASailingJetSki::Advance(ASailingYachtPawn& Yacht, float Dt)
 
             // Sweep the full beam through the waterline even in a trough.
             // The three keel soundings alone miss the corners while turning.
-            const double WaterZ=GetActorLocation().Z+20.;
+            const double WaterZ=CurrentPose.GetLocation().Z+20.;
             const double Z=FMath::Clamp(WaterZ,45.,70.);
             FVector Extent=Hull.GetBox();
             Extent.Z+=FMath::Abs(WaterZ-Z);
@@ -366,34 +376,27 @@ void ASailingJetSki::StepPose(const ASailingYachtPawn& Yacht, double Dt)
     if (Dt==StepSeconds) Frame.TimeS-=Accumulator;
     const auto Height = [&](FVector2D At) { return Yacht.RenderedSurfaceHeightM(At,Frame); };
     const FVector2D Waterline=WaterlineSizeM();
-    const double Length=Waterline.X, Width=Waterline.Y;
-    const double Fore = Height(PositionM + Bow * (Length*.5)), Aft = Height(PositionM - Bow * (Length*.5));
-    const double Left = Height(PositionM - Beam * (Width*.5)), Right = Height(PositionM + Beam * (Width*.5));
-    const double Plane = IsExpedition() ? 0. : Motion.Planing();
-    const double Pitch = FMath::RadiansToDegrees(FMath::Atan2(Fore - Aft, Length));
-    const double Roll = FMath::RadiansToDegrees(FMath::Atan2(Left - Right, Width));
-    const double Trim = IsExpedition() ? (bDeckLoad ? .51 : .16)+.36*Motion.Jet : FMath::Max(0., Motion.Jet) * FMath::Lerp(7., 2.6, Plane);
-    const double Rise = 100. * ((Fore + Aft + Left + Right) * .25 + .15 * Plane);
-    PreviousPose = CurrentPose;
-    FVector Target(Rise, FMath::Clamp(Pitch + Trim, -18., 18.), FMath::Clamp(Roll + Motion.BankDegrees, -32., 32.));
-    FVector State(CurrentPose.GetLocation().Z, CurrentPose.Rotator().Pitch, CurrentPose.Rotator().Roll);
-    if (Dt > 0.)
+    const FVector2D Span(.60*Waterline.X,.68*Waterline.Y);
+    const auto Pair=[&](double X)
     {
-        // Exact critically damped response to the four contact points. The
-        // planing hull bridges short crests while retaining sustained turn bank.
-        const double Rates[] = {8.5, 6.5, 5.8};
-        for (int32 Axis = 0; Axis < 3; ++Axis)
-        {
-            const double Rate = Rates[Axis], Attenuation = FMath::Exp(-Rate * Dt);
-            const double Offset = State[Axis]-Target[Axis];
-            const double Slope = SuspensionVelocity[Axis]+Rate*Offset;
-            State[Axis] = Target[Axis]+(Offset+Slope*Dt)*Attenuation;
-            SuspensionVelocity[Axis] = (SuspensionVelocity[Axis]-Rate*Slope*Dt)*Attenuation;
-        }
-    }
-    else State = Target;
-    const FRotator Pose(State.Y, FMath::RadiansToDegrees(Motion.YawRad), State.Z);
-    CurrentPose = FTransform(Pose, FVector(PositionM*100., State.X));
+        const FVector2D At=PositionM+Bow*X, Offset=Beam*(.5*Span.Y);
+        return FVector2D(Height(At-Offset),Height(At+Offset));
+    };
+    const FVector2D Fore=Pair(.5*Span.X), Aft=Pair(-.5*Span.X);
+    const double Plane = IsExpedition() ? 0. : Motion.Planing();
+    const double Trim = IsExpedition() ? (bDeckLoad ? .51 : .16)+.36*Motion.Jet :
+        FMath::Max(0., Motion.Jet)*Motion.IntakeWet*FMath::Lerp(7., 2.6, Plane);
+    PreviousPose = CurrentPose;
+    FVector Target=Sailing::FWaterplaneMotion::Fit(Fore,Aft,Span);
+    Target.X+=.15*Plane;
+    Target.Y=FMath::Clamp(Target.Y+Trim,-18.,18.);
+    Target.Z=FMath::Clamp(Target.Z+Motion.BankDegrees,-32.,32.);
+    // Longer hulls bridge chop while a ski follows a passing wake closely.
+    const double Response=FMath::Clamp(FMath::Sqrt(2.4/Waterline.X),.38,1.);
+    Ride.Advance(Target,FVector(4.2,2.7,2.5)+Response*FVector(6.6,5.6,5.1),Dt,Motion.HullWet);
+    Motion.SampleContact(Fore,Aft,Span,Ride.Pose,IsExpedition() ? 1.66 : KeelDepthM,Dt);
+    const FRotator Pose(Ride.Pose.Y,FMath::RadiansToDegrees(Motion.YawRad),Ride.Pose.Z);
+    CurrentPose = FTransform(Pose,FVector(PositionM*100.,100.*Ride.Pose.X));
     if (Dt <= 0.) PreviousPose = CurrentPose;
 }
 
@@ -421,7 +424,6 @@ void ASailingJetSki::Arrive(const ASailingYachtPawn& Yacht, FVector2D At)
     Motion.YawRad = Heading;
     SetInput(0.,0.);
     Accumulator = 0.;
-    SuspensionVelocity = FVector::ZeroVector;
     StepPose(Yacht,0.);
     ShowPose(1.);
 }

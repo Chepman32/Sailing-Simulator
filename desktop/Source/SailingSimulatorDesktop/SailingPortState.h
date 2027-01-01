@@ -33,11 +33,13 @@ struct FSailingPortProgress
     UPROPERTY() int32 Recovered=0;
     UPROPERTY() int32 PhoneOrders=0;
     UPROPERTY() uint32 FieldJournal=0;
+    UPROPERTY() uint32 SampleBatch=0;
+    UPROPERTY() FName SavingsGoal;
     UPROPERTY() int32 PaidSurveyPairs=0;
     // Keep the serialized name for existing profiles. Driftwood shares the site ledger.
     UPROPERTY() TArray<FIntVector> CollectedArtifactSites;
     UPROPERTY() bool bSurveyPhone=false;
-    UPROPERTY() int64 Savings=0;
+    UPROPERTY() int64 Savings=0; // Old balances become spendable on load.
     UPROPERTY() TArray<int64> ContactTransfers;
     UPROPERTY() bool bExtendedTank=false;
     UPROPERTY() uint8 EngineKits=0; // sport, buggy, 4x4, harbour launch
@@ -66,6 +68,7 @@ struct FSailingPortProgress
     UPROPERTY() bool bSprintColours=false;
     UPROPERTY() int32 Route=INDEX_NONE;
     UPROPERTY() double NextRoutePayout=0.;
+    UPROPERTY() double NextInvestmentPayout=0.;
     UPROPERTY() int64 RouteCycles=0;
     UPROPERTY() double RoadBest=0.;
     UPROPERTY() TArray<FMeridianLine> AdditionalLines;
@@ -84,7 +87,7 @@ struct FSailingPortProgress
     UPROPERTY() bool bCarLanded=false;
     UPROPERTY() FVector CarLandingCm=FVector::ZeroVector;
     UPROPERTY() double LandedYaw=0.;
-
+    UPROPERTY() uint8 LocalAwards=0;
     bool Valid() const;
     bool LineRunning(int32 Destination) const;
     bool Accept();
@@ -92,15 +95,31 @@ struct FSailingPortProgress
     bool CanClaim() const;
 };
 
+// Only subdivisions that introduced new vertices are needed to reproduce
+// the local mesh. Repeated strokes replace the settled heights in place.
+USTRUCT()
+struct FSailingBeachSave
+{
+    GENERATED_BODY()
+
+    UPROPERTY() uint32 Layout=0;
+    UPROPERTY() int32 VertexCount=0;
+    UPROPERTY() TArray<FVector> Subdivisions; // local X, Y, radius in cm
+    UPROPERTY() TArray<int32> Columns;
+    UPROPERTY() TArray<double> OffsetsCm;
+};
+
 UCLASS()
-class USailingPortSave final : public USaveGame
+class USailingPortSave : public USaveGame
 {
     GENERATED_BODY()
 
 public:
+    bool RestoreWallet(class USailingWallet& Wallet);
     UPROPERTY() int32 Schema=1;
     UPROPERTY() int64 Revision=0;
     UPROPERTY() int64 Balance=0;
     UPROPERTY() TArray<int32> Cargo;
     UPROPERTY() FSailingPortProgress State;
+    UPROPERTY() TMap<FName,FSailingBeachSave> Beaches;
 };

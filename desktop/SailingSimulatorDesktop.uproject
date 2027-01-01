@@ -4,6 +4,7 @@
     "Category": "Games",
     "Description": "Sailing Simulator Pro desktop sea trial",
     "Modules": [
+        { "Name": "SailingMetalShaders", "Type": "Runtime", "LoadingPhase": "PostConfigInit", "PlatformAllowList": ["Mac"], "TargetAllowList": ["Editor"] },
         { "Name": "SailingLoadingScreen", "Type": "Runtime", "LoadingPhase": "PostSplashScreen" },
         { "Name": "SailingSimulatorDesktop", "Type": "Runtime", "LoadingPhase": "Default" }
     ],

@@ -130,6 +130,10 @@ def import_mesh(name, material, *, nanite=True, collision=False, foliage=False, 
     if collision:
         enable_mesh_collision(mesh, double_sided=name in ("Boulder", "CoastRocks", "ProductTanker", "GasCarrier", "SirensLight"),
                               preserve_triangles=name in ("ReefShelf","Volcano") or any(name == cay.name for cay in CAYS))
+        # A first shovel stroke copies the island's full-resolution fallback,
+        # including its painted rock and vegetation channels, in cooked games.
+        if any(name == cay.name for cay in CAYS) and not mesh.get_editor_property("allow_cpu_access"):
+            mesh.set_editor_property("allow_cpu_access", True)
     if name in ("ProductTanker","GasCarrier","SirensLight"):
         reduction_lods(mesh, ((1., 1.), (.42, .32), (.14, .11)), refresh=refresh)
     if name == "Dolphin":

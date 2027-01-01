@@ -19,6 +19,7 @@ public:
     void Populate();
     void Advance(const ASailingYachtPawn& Yacht, float Dt);
     bool Nearest(bool Underwater, FVector From, FVector& Found) const;
+    TOptional<FVector> OrderCrab(FVector From, FVector Beach) const;
     Sailing::FPickupTarget Target(const Sailing::FPickupAim& Aim, ESailingCrab& Kind) const;
     bool Collect(int32 Index);
 private:

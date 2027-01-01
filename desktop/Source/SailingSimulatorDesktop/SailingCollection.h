@@ -13,8 +13,13 @@ TConstArrayView<FSet> Sets();
 uint32 ItemBit(Cargo::EItem Item);
 uint32 AllowedMask();
 int32 Count(uint32 Mask, EHabitat Habitat);
-constexpr int32 SurveyPairCredit=900;
+constexpr int32 SurveyPairCredit=750;
+// Every three different physical samples fund the next outing. Cargo stays in the hold.
+constexpr int32 CoastBatch=360, ReefBatch=540, DeepBatch=750;
+constexpr int32 SetBonusPercent=20;
+int32 SampleCredit(int32 Base, uint32 Journal);
+int32 RecordSample(Cargo::EItem Item, uint32 Journal, uint32& Batch);
 int32 SurveyPairs(uint32 Journal);
 bool IsArtifact(Cargo::EItem Item);
-int32 Discover(Cargo::EItem Item, uint32& Mask);
+int32 Discover(Cargo::EItem Item, uint32& Mask, int32* Influence=nullptr);
 }

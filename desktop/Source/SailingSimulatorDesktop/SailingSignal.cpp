@@ -45,10 +45,18 @@ ASailingSignal::ASailingSignal()
     Camera->PostProcessSettings.MotionBlurAmount = .08f;
 }
 
-void ASailingSignal::Light(bool bGreen, ASailingYachtPawn& Yacht)
+void ASailingSignal::Light(bool bGreen, ASailingYachtPawn& Yacht, const FTransform* Muzzle)
 {
     bGreenSignal = bGreen;
-    LaunchYacht = &Yacht;
+    if (Muzzle)
+    {
+        SetActorLocation(Muzzle->GetLocation());
+        LaunchAxis = Muzzle->GetUnitAxis(EAxis::X);
+        Heading = LaunchAxis.GetSafeNormal2D();
+        Elapsed = LaunchLeadSeconds;
+        if (auto* Player = Cast<ASailingPlayerController>(Yacht.GetController())) Player->Sound().Cue(ESailingCue::Flare);
+    }
+    else LaunchYacht = &Yacht;
     const FLinearColor Tint = bGreen ? FLinearColor(.06, 1, .18) : FLinearColor(1, .025, .012);
     UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Emission, this);
     Material->SetVectorParameterValue(TEXT("Color"), Tint * 16000);
@@ -80,8 +88,16 @@ void ASailingSignal::Tick(float Dt)
     const float Rise = FMath::Min(Flight / 2.8f, 1.f);
     const float Fall = FMath::Max(Flight - 2.8f, 0.f);
     const FVector Side = FVector::CrossProduct(FVector::UpVector, Heading);
-    const FVector Tip = Heading * (420 * Rise + 27 * Fall) + Side * (610 * Rise + 45 * Fall) +
-                        FVector::UpVector * (6600 * Rise * (2 - Rise) - 245 * Fall);
+    const bool bHandheld = !LaunchAxis.IsZero();
+    const FVector Drift = Heading*27 + Side*45 - FVector::UpVector*245;
+    const FVector Tip = (bHandheld ? LaunchAxis * (6600 * Rise * (2 - Rise)) :
+        (Heading*420 + Side*610)*Rise + FVector::UpVector * (6600 * Rise * (2 - Rise))) + Drift*Fall;
+    if (bHandheld && Dt > 0 && GetWorld()->LineTraceTestByChannel(Ember->GetComponentLocation(),
+        GetActorLocation()+Tip, ECC_Visibility, FCollisionQueryParams(SCENE_QUERY_STAT(FlareContact),true,this)))
+    {
+        Destroy();
+        return;
+    }
     Ember->SetRelativeLocation(Tip);
     Ember->SetVisibility(bIgnited);
     const float Flicker = .9f + .1f * FMath::Sin(Flight * 33);
@@ -90,13 +106,15 @@ void ASailingSignal::Tick(float Dt)
     Streak->SetVisibility(bIgnited && Rise > 0 && Rise < 1);
     if (bIgnited && Rise < 1)
     {
-        const FVector Axis = (Heading * 420 + Side * 610 + FVector::UpVector * (13200 * (1 - Rise))).GetSafeNormal();
+        const FVector Axis = bHandheld ? LaunchAxis :
+            (Heading * 420 + Side * 610 + FVector::UpVector * (13200 * (1 - Rise))).GetSafeNormal();
         const double Length = FMath::Min(Tip.Size(), double(FMath::Lerp(240.f, 25.f, Rise)));
         Streak->SetRelativeLocationAndRotation(Tip - Axis * Length * .5, FRotationMatrix::MakeFromZ(Axis).Rotator());
         Streak->SetRelativeScale3D({.15, .15, Length / 100});
     }
     Canopy->SetVisibility(Rise >= 1);
     Canopy->SetRelativeLocation(Tip + FVector::UpVector * 125);
+    if (bHandheld) return;
     const double Pullback = FMath::SmoothStep(0., .46, double(Rise));
     const FVector CameraOffset = Side * FMath::Lerp(1260., 6800., Pullback) - Heading * FMath::Lerp(320., 2200., Pullback) +
         FVector::UpVector * (FMath::Lerp(340., 1100., Pullback) + Tip.Z * .25);

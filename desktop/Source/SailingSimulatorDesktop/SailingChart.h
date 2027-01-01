@@ -9,6 +9,8 @@ class UCanvas;
 class UFont;
 class UWorld;
 
+enum class ESailingMission : uint8 { None, Delivery, Research, Cache, Order, Service };
+
 struct FSailingChart
 {
     void Open(UWorld& World, const ASailingYachtPawn& Yacht);
@@ -21,7 +23,14 @@ struct FSailingChart
     ASailingDiveBuoy* NearbyBuoy(const ASailingYachtPawn& Yacht) const;
     void RecoverBuoy(ASailingDiveBuoy& Buoy);
     void SetWaypoint(FVector2D PositionM, const ASailingYachtPawn& Yacht);
-    void ClearWaypoint() { Waypoint.Reset(); Landing.Reset(); PinnedSurvey=INDEX_NONE; }
+    void SetMission(FVector2D PositionM,const FString& LocalizedTitle,const ASailingYachtPawn& Yacht,
+                    ESailingMission Kind=ESailingMission::None,int32 Index=INDEX_NONE,TOptional<double> ElevationM={});
+    ESailingMission MissionKind() const { return Mission; }
+    int32 MissionIndex() const { return TargetIndex; }
+    void ClearMission() { if (Mission!=ESailingMission::None) ClearWaypoint(); }
+    void ClearWaypoint();
+    FVector WaypointOffsetM(const ASailingYachtPawn& Yacht) const;
+    FString WaypointDistance(const ASailingYachtPawn& Yacht) const;
     void RefreshArrival(const ASailingYachtPawn& Yacht) { if (Waypoint) RefreshArrivalAt(*Waypoint,Yacht); }
     const TOptional<FVector>& Arrival() const { return Landing; }
     void BreakTrack() { bBreakNext = true; }
@@ -43,6 +52,7 @@ struct FSailingChart
     bool bFollowing = true;
 
 private:
+    friend class USailingVoyageState;
     void DrawLand(UCanvas& Canvas,TFunctionRef<FVector2D(FVector2D)> XY,FLinearColor LandInk,FLinearColor ShoalInk) const;
     struct FIsland { FString Name; FVector2D Center; TArray<FVector2D> Coast, Shoal; TArray<FIntVector> Faces; };
     struct FMark { FString Name; FVector2D Position; };
@@ -50,12 +60,17 @@ private:
     bool bWreckMarked = false;
     bool bArrivalOnFoot = false;
     void RefreshDiscoveries(const ASailingYachtPawn& Yacht);
+    void RefreshMission(const ASailingYachtPawn& Yacht);
     void RefreshArrivalAt(FVector2D Pin, const ASailingYachtPawn& Yacht);
     TOptional<FVector2D> Waypoint, LastDelivery;
+    int32 LastResearch=INDEX_NONE;
     TOptional<FVector> Landing;
     bool bBreakNext = false;
     FString WaypointName;
-    int32 PinnedSurvey=INDEX_NONE;
+    ESailingMission Mission=ESailingMission::None;
+    int32 TargetIndex=INDEX_NONE;
+    TOptional<double> TargetElevationM;
+    double NextTargetRefresh=0.;
     TArray<FIsland> Land;
     TArray<FMark> Marks;
     TArray<TWeakObjectPtr<ASailingDiveBuoy>> Buoys;

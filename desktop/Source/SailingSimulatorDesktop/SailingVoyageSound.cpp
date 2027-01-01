@@ -21,6 +21,7 @@
 #include "SailingPlayerController.h"
 #include "SailingTrial.h"
 #include "SailingViewportClient.h"
+#include "SailingVoyageSession.h"
 #include "SailingWeather.h"
 
 namespace
@@ -132,7 +133,7 @@ void USailingVoyageSound::LoadPreferences()
         Levels[Index] = FMath::IsFinite(Level) ? FMath::Clamp(Level, 0.f, 1.f) : 1.f;
     }
 #if PLATFORM_MAC
-    LocalMusic = MakeShared<FSailingMusicLibrary>();
+    if (!Sailing::IsTitleWorld(GetWorld())) LocalMusic = MakeShared<FSailingMusicLibrary>();
 #endif
     SetEnabled(bSoundOn);
     UpdateVoiceVolumes();
@@ -164,7 +165,8 @@ void USailingVoyageSound::UpdateVoiceVolumes()
 {
     const float World = Volume(ESailingAudioBus::World), Engine = Volume(ESailingAudioBus::Engine);
     const float Music = Volume(ESailingAudioBus::Music);
-    if (GetWorld()) if (auto Device=GetWorld()->GetAudioDevice()) Device->SetTransientPrimaryVolume(ReadyToPlay() ? Volume(ESailingAudioBus::Master) : 0.f);
+    if (GetWorld()) if (auto Device=GetWorld()->GetAudioDevice()) Device->SetTransientPrimaryVolume(
+        (ReadyToPlay() || (bEnabled && Sailing::IsTitleWorld(GetWorld()))) ? Volume(ESailingAudioBus::Master) : 0.f);
     if (SurfaceWhale) SurfaceWhale->SetVolumeMultiplier(SurfaceGain*World);
     if (Horn) Horn->SetVolumeMultiplier(.50f * World);
     if (Bell) Bell->SetVolumeMultiplier(.68f * World);
@@ -257,7 +259,13 @@ void USailingVoyageSound::SetEnabled(bool bEnable)
 {
     if (bEnabled == bEnable) return;
     bEnabled = bEnable;
-    SetComponentTickEnabled(bEnable);
+    const bool bMenu = Sailing::IsTitleWorld(GetWorld());
+    SetComponentTickEnabled(bEnable && !bMenu);
+    if (bMenu)
+    {
+        UpdateVoiceVolumes();
+        return;
+    }
     if (bEnabled)
     {
         StartPlayback();
@@ -406,6 +414,8 @@ void USailingVoyageSound::Cue(ESailingCue Kind)
         Bell->Play();
     else if (Kind==ESailingCue::LiftWater)
         PlayFootstep(EFootstepSample::Lift,.21f,.96f,6700.f);
+    else if (Kind==ESailingCue::Dig)
+        PlayContact(RunBanks[int32(USailingExplorer::EFootSurface::Sand)], .55f, .76f, 7600.f);
     else
         BurstStart = SampleIndex;
 }

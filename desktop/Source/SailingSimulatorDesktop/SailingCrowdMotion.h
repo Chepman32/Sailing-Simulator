@@ -41,7 +41,7 @@ struct FArticulation
 };
 float BlinkWeight(double Elapsed,int32 Agent);
 void AnimateFace(USkeletalMeshComponent& Mesh,int32 Agent,double Elapsed,float Weight,
-                 float Attention,float Sun,float YawError,float PitchError,const FArticulation& Voice);
+                 float Attention,float Sun,float RangeCm,float YawError,float PitchError,const FArticulation& Voice);
 }
 
 UCLASS(Transient)
@@ -51,6 +51,7 @@ class USailingCrowdMotion final : public UAnimInstance
 public:
     void Perform(UAnimSequence& Clip,bool bWalk,float WalkSpeed,float Phase,float Blend);
     float WalkPhase(const UAnimSequence& Clip) const;
+    float SupportPhase() const;
     void Attend(float Yaw,float Nod,float Gesture,float Dt);
     FRotator HeadTurn() const { return Head; }
     bool Walking() const { return bWalking; }
@@ -61,5 +62,7 @@ protected:
 private:
     FRotator Head=FRotator::ZeroRotator;
     bool bWalking=false;
+    double HeadSpeed=0.,NodSpeed=0.,HandSpeed=0.;
+    float StrideDuration=0.f;
     float Hand=0.f;
 };

@@ -1,6 +1,10 @@
 # Meridian Island character performances
 
-The 18 island residents were generated from the [MPFB anatomical model, morph targets and weighting data](https://github.com/makehumancommunity/mpfb2/tree/30c159e4632ce72a6c0c6ec9650987cf432608cc) and the [MakeHuman Community system pack](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html). The source artwork is [CC0](https://github.com/makehumancommunity/mpfb2/blob/30c159e4632ce72a6c0c6ec9650987cf432608cc/LICENSE.md). The island adaptations include character-specific facial and body proportions, fitted garments, teeth and tongue, iris and eyelash textures, generated hair cards, eye and skin shading, an articulated skeleton, and original cyclic animations with independent heel and toe contact.
+The 18 island residents were generated from the [MPFB anatomical model, morph targets and weighting data](https://github.com/makehumancommunity/mpfb2/tree/30c159e4632ce72a6c0c6ec9650987cf432608cc) and the [MakeHuman Community system pack](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html). The source artwork is [CC0](https://github.com/makehumancommunity/mpfb2/blob/30c159e4632ce72a6c0c6ec9650987cf432608cc/LICENSE.md). The island adaptations include character-specific facial and body proportions, fitted garments, teeth and tongue, iris textures with procedural pigment and vessel detail, individually fitted brow and lash ribbons, generated hair cards and loose fibres, 27 facial expression and gaze targets, convex corneas, individual facial detail maps, eye and skin shading, an articulated skeleton and fitted toe and heel contacts.
+
+## Island motion bank
+
+The Teo and Mara skeletons use 72 selected motion intervals each. Motion capture by the Carnegie Mellon University Graphics Lab, converted to BVH by Bruce Hahne. The original source catalogue and licence information are under `assets/mega-island/animations/cmu/`. The island adaptations sample the recordings at 60 Hz. They combine the recorded body and arm motion with anatomical limits, hand posing, leg inverse kinematics and cyclic transitions. The facial movement is generated separately from the voice tracks and game state.
 
 ## Original Meridian library
 

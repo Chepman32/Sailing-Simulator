@@ -12,9 +12,12 @@ import coastal_materials as coast
 
 
 def main():
+    if os.environ.get("SAILING_GROUND_LIGHTING_ONLY") == "1":
+        coast.save(coast.ASSETS.load_asset(f"{coast.ROOT}/Materials/M_CoastalGround"))
+        return
     source = Path(__file__).resolve().parents[1] / "Saved/CoastalSources"
     if os.environ.get("SAILING_BEACH_ONLY") == "1":
-        os.environ["SAILING_REBUILD_MATERIALS"] = "ground"
+        os.environ["SAILING_REBUILD_MATERIALS"] = "ground,loose_sand"
         coast.create_materials(source)
         os.environ["SAILING_REFRESH_COASTAL_MATERIALS"] = "M_IslandTree02_1,M_JacarandaTree_2,M_CoconutPalm_0"
         coast.downloaded_coastal_materials(source, ["IslandTree02", "JacarandaTree", "CoconutPalm"])

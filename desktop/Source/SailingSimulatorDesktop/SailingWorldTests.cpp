@@ -59,13 +59,18 @@ bool FSailingShadingBudgetTest::RunTest(const FString&)
     for (int32 I=0; I<60; ++I) Budget.Update(32);
     TestEqual(TEXT("Moderate load retains full 4K reconstruction"),Budget.TemporalFraction(),1.f);
     TestEqual(TEXT("Full 4K reconstruction keeps at least a 1080p input"),Budget.Update(0),.5f);
+    TestEqual(TEXT("Shading fluctuations reuse the current allocation"), Budget.AllocationFraction(), StartingAllocation);
     for (int32 I=0; I<72; ++I) Budget.Update(90);
     const float Floor = Budget.Update(0);
     TestEqual(TEXT("Severe load still reconstructs at least 1440p"),Budget.TemporalFraction(),2.f/3.f,.001f);
     TestEqual(TEXT("The primary grid stays within 2x of reconstruction"),Floor,.5f*Budget.TemporalFraction(),.001f);
-    TestEqual(TEXT("Dropping the shading grid reuses the existing allocation"), Budget.AllocationFraction(), StartingAllocation);
+    TestEqual(TEXT("1440p reconstruction reserves room for 1440x810 shading at UHD"), Budget.AllocationFraction(), .375f);
     for (int32 I=0; I<24; ++I) TestEqual(TEXT("Short headroom does not cause oscillation"), Budget.Update(8), Floor);
-    for (int32 I=0; I<2400; ++I) Budget.Update(8);
+    for (int32 I=0; I<2400; ++I)
+    {
+        const float Primary = Budget.Update(8);
+        if (Primary > Budget.AllocationFraction()) AddError(TEXT("Recovery exceeded its scene texture allocation"));
+    }
     TestEqual(TEXT("Full 4K reconstruction returns with sustained headroom"),Budget.TemporalFraction(),1.f);
     TestEqual(TEXT("A fast GPU can return to one sample per output pixel"), Budget.Update(0), 1.f);
     Budget.Reset({2560,1440});
@@ -78,6 +83,7 @@ bool FSailingShadingBudgetTest::RunTest(const FString&)
     for (int32 I=0; I<72; ++I) Budget.Update(26.f);
     TestEqual(TEXT("Sustained load bounds post-processing independently"),Budget.TemporalFraction(),.5f);
     TestEqual(TEXT("Target 60 retains at least a 720p input at 4K"),Budget.Update(0),1.f/3.f,.001f);
+    TestEqual(TEXT("Target 60 also releases unused scene texture space"),Budget.AllocationFraction(),.375f);
     for (int32 I=0; I<3600; ++I) Budget.Update(7.f);
     TestEqual(TEXT("Cheaper scenes recover full display reconstruction"),Budget.TemporalFraction(),1.f);
     return true;
@@ -243,6 +249,19 @@ bool FSailingWorldTest::RunTest(const FString&)
             TestEqual(TEXT("Glass reflections follow the active profile"),
                 ReadCVar(TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Allow")),Mode==2 ? 0 : 1);
             TestEqual(TEXT("Shore shadows preserve the opaque depth buffer"),ReadCVar(TEXT("r.Water.SingleLayer.DepthPrepass")),0);
+            TestEqual(TEXT("The moving shore view refreshes directional shadow depth on Metal"),
+                ReadCVar(TEXT("r.Shadow.Virtual.Cache.ForceInvalidateDirectional")),1);
+            TestEqual(TEXT("Only Native bypasses the virtual shadow occlusion hierarchy"),
+                ReadCVar(TEXT("r.Shadow.Virtual.UseHZB")),Mode==1 ? 0 : 1);
+            if (Mode==1)
+            {
+                TestEqual(TEXT("Native keeps six directional shadow rays"),
+                    ReadCVar(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional")),6);
+                TestEqual(TEXT("Native keeps the full reflection filter"),
+                    ReadCVar(TEXT("r.Lumen.Reflections.BilateralFilter.NumSamples")),12);
+                TestEqual(TEXT("Native keeps the radiance probe budget"),
+                    ReadCVar(TEXT("r.Lumen.ScreenProbeGather.RadianceCache.NumProbesToTraceBudget")),128);
+            }
             TestEqual(TEXT("Temporal reconstruction follows the selected frame budget"),ReadCVar(TEXT("r.AntiAliasingMethod")),
                 Mode==2 ? int32(AAM_TemporalAA) : int32(AAM_TSR));
             TestEqual(TEXT("Native and 30 Hz restore full reflection sampling"),ReadCVar(TEXT("r.Lumen.Reflections.DownsampleFactor")),Mode==2 ? 2 : 1);
@@ -302,9 +321,26 @@ bool FSailingWorldTest::RunTest(const FString&)
             Player->SetWorldResolution({960,600});
             TestEqual(TEXT("An unsupported selection keeps the previous render size"),Player->WorldResolution(),*Other);
             Player->SetWorldResolution(FIntPoint::ZeroValue);
+            // Ultra Native keeps its full input grid even at the automatic
+            // display size. Exercise the governor in a profile that uses it,
+            // then verify that restoring Native clears the override again.
+            auto* ViewportClient=CastChecked<USailingViewportClient>(Client);
+            const bool bOwnsShading=Original==4 && ViewportClient->GetShadingMode()!=Sailing::EShadingMode::Target30;
+            if (bOwnsShading)
+            {
+                TestEqual(TEXT("Automatic output preserves the selected Ultra shading mode"),
+                    ReadCVar(TEXT("r.DynamicRes.OperationMode")),0);
+                Player->SetWorldChoice(EWorldSetting::Graphics,0);
+            }
             TestEqual(TEXT("Adaptive re-enables the resolution governor"),ReadCVar(TEXT("r.DynamicRes.OperationMode")),2);
+            if (bOwnsShading)
+            {
+                Player->SetWorldChoice(EWorldSetting::Graphics,Original);
+                TestEqual(TEXT("Restoring Ultra restores its shading policy"),
+                    ReadCVar(TEXT("r.DynamicRes.OperationMode")),0);
+            }
             // A saved size can belong to a disconnected display or an offscreen run.
-            CastChecked<USailingViewportClient>(Client)->SetRenderResolution(OriginalSize);
+            ViewportClient->SetRenderResolution(OriginalSize);
             if (bHadSetting) GConfig->SetString(TEXT("Sailing.World"),TEXT("RenderResolution"),*OriginalSetting,GGameUserSettingsIni);
             else GConfig->RemoveKey(TEXT("Sailing.World"),TEXT("RenderResolution"),GGameUserSettingsIni);
             GConfig->Flush(false,GGameUserSettingsIni);

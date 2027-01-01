@@ -32,6 +32,18 @@ select_engine() {
   return 1
 }
 
+compile_menu() {
+  local source="$desktop/Launcher" binary="$desktop/Binaries/Mac/SailingTitle"
+  local strings="$desktop/Source/SailingLoadingScreen/Private/SailingLocalizationData.inl"
+  if [[ ! -x "$binary" || "$source/main.mm" -nt "$binary" || "$source/SailingTitle.h" -nt "$binary" || "$strings" -nt "$binary" ]]; then
+    mkdir -p "$desktop/Binaries/Mac"
+    clang++ -std=c++20 -mmacosx-version-min=14.0 -fmodules -fmodules-cache-path="$desktop/Intermediate/TitleModules" \
+      -framework AppKit -framework AVFoundation -framework GameController -framework QuartzCore \
+      "$source/main.mm" -o "$binary.$$"
+    mv -f "$binary.$$" "$binary"
+  fi
+}
+
 compile_editor() {
   "$ue/Engine/Build/BatchFiles/Mac/Build.sh" "${project_name}Editor" Mac Development \
     -Project="$project" -WaitMutex -NoHotReload -NoUBA
@@ -163,6 +175,12 @@ if [[ "$(uname -s)" != Darwin ]]; then
 fi
 
 case "$action" in
+  compile|preview|build) python3 "$script_dir/resident_meshes.py" ;;
+esac
+
+case "$action" in
+  compile-menu) compile_menu ;;
+  menu) compile_menu; exec "$desktop/Binaries/Mac/SailingTitle" "$desktop" ;;
   compile) select_engine && compile_editor ;;
   preview)
     select_engine

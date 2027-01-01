@@ -5,6 +5,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/AssetManager.h"
+#include "Engine/GameInstance.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
@@ -234,14 +235,23 @@ FArticulation USailingMeridianAudio::Articulation(int32 Agent) const
     if (Agent!=Speaker || SpeechTake==INDEX_NONE || !C || !C->IsPlaying()) return {};
     const int32 First=LipOffsets[SpeechTake], Last=LipOffsets[SpeechTake+1]-1;
     const float Frame=SpeechProgress*(Last-First);
-    const int32 I=First+FMath::FloorToInt(Frame);
-    const auto Sample=[&](int32 Shift)
+    // At 30 samples/s the lips anticipate a rounded vowel by about one
+    // sample. Keep the seal and the measured jaw on the playback clock.
+    // A centred quadratic B-spline makes the velocity continuous across
+    // the 4-bit keys. Clamp taps inside this particular recording.
+    const auto Sample=[&](int32 Shift,float Lead)
     {
-        const float A=float((LipSamples[I]>>Shift)&15);
-        const float B=float((LipSamples[FMath::Min(I+1,Last)]>>Shift)&15);
-        return FMath::Lerp(A,B,FMath::Frac(Frame))/15.f;
+        const float Cursor=Frame+Lead;
+        const int32 Centre=FMath::RoundToInt(Cursor);
+        const float T=Cursor-Centre;
+        const auto Tap=[&](int32 Offset)
+        {
+            const int32 I=FMath::Clamp(First+Centre+Offset,First,Last);
+            return float((LipSamples[I]>>Shift)&15)/15.f;
+        };
+        return .5f*FMath::Square(.5f-T)*Tap(-1)+(.75f-T*T)*Tap(0)+.5f*FMath::Square(.5f+T)*Tap(1);
     };
-    return {JawOpening(Agent),Sample(0),Sample(4),Sample(8),Sample(12)};
+    return {JawOpening(Agent),Sample(0,.84f),Sample(4,.46f),Sample(8,0.f),Sample(12,-.97f)};
 }
 
 bool USailingMeridianAudio::Speak(ASailingMegaIsland& City,int32 Agent,int32 Line,float Gain)
@@ -472,7 +482,12 @@ void USailingMeridianAudio::Mix(const USailingVoyageSound& Sound)
     if (Values==PreviousMix && bMixPushed) return;
     for (int32 I=0;I<Values.Num();++I)
         if (auto* Class=LoadObject<USoundClass>(nullptr,*(FString(Root)+TEXT("Routing/SC_")+Classes[I])))
+        {
+            // The mixer fades after world teardown. Keep the six routing classes
+            // alive across travel, without retaining any of the recordings.
+            if (!bMixPushed) GetWorld()->GetGameInstance()->RegisterReferencedObject(Class);
             UGameplayStatics::SetSoundMixClassOverride(this,SoundMix,Class,Values[I],1.f,.12f,false);
+        }
     if (!bMixPushed) { UGameplayStatics::PushSoundMixModifier(this,SoundMix); bMixPushed=true; }
     PreviousMix=Values;
 }
@@ -506,12 +521,21 @@ void USailingMeridianAudio::Advance(ASailingMegaIsland& City,ASailingYachtPawn& 
     const auto& Cay=Sailing::Islands::NearestPier(P);
     const double Range=FVector2D::Distance(P,Cay.Pier());
     // Original beaches also have residents, sometimes far from a service pier.
-    const bool bHear=PC->Sound().ReadyToPlay() && (Range<420. ||
+    const bool bInRange=PC->Sound().Enabled() && (Range<420. ||
         City.Residents.ContainsByPredicate([&](const auto& R) {
             return R.Agent!=INDEX_NONE && FVector::DistSquared(Eye,R.Mesh->GetComponentLocation())<FMath::Square(3200.);
         }));
-    if (!bHear) { if (bListening) Silence(); bListening=false; LastMode=255;return; }
-    if (!bReady) { LoadBank(); return; }
+    // Give the first visible pier and buildings the front of the I/O queue.
+    // The local sea and motor tracks can already play while the port streams.
+    if (bInRange && !Bank && !bReady && (PC->Sound().ReadyToPlay() || City.ArrivalSceneryReady())) LoadBank();
+    if (!bInRange || !PC->Sound().ReadyToPlay())
+    {
+        if (bListening) Silence();
+        bListening=false;
+        LastMode=255;
+        return;
+    }
+    if (!bReady) return;
     bListening=true;
     UntilUpdate-=Dt;
     if (UntilUpdate>0) return;

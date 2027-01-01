@@ -1,6 +1,8 @@
 #include "SailingWorldPanel.h"
 #include "SailingPanelStyle.h"
 #include "SailingPauseArt.h"
+#include "SailingVoyageMenu.h"
+#include "SailingVoyageSession.h"
 #include "SailingPausePages.h"
 #include "SailingPlayerController.h"
 #include "SailingTrial.h"
@@ -181,6 +183,16 @@ public:
 
     FReply OnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override
     {
+        const FKey Key = Event.GetKey();
+        if (Player.IsValid() && Current() == EPage::Menu && Sailing::UsesVoyageSlots(Player->GetWorld()) &&
+            (Key == EKeys::F5 || Key == EKeys::F9 || Key == EKeys::F10 ||
+             Key == EKeys::Gamepad_FaceButton_Left || Key == EKeys::Gamepad_FaceButton_Top))
+        {
+            if (!Event.IsRepeat())
+                Player->OpenVoyageMenu(Key == EKeys::F10 ? EVoyageMenu::Return :
+                    Key == EKeys::F5 || Key == EKeys::Gamepad_FaceButton_Left ? EVoyageMenu::Save : EVoyageMenu::Load);
+            return FReply::Handled();
+        }
         if (!Event.GetModifierKeys().AnyModifiersDown() && (Event.GetKey()==EKeys::Tab ||
             (Event.GetKey()==EKeys::H && Current()==EPage::Controls)))
         {
@@ -198,11 +210,11 @@ public:
                 Player->OpenPausePage(Current() == EPage::Preview ? EPage::Graphics : EPage::Preview);
             return FReply::Handled();
         }
-        if (Event.GetKey() == EKeys::Escape || Event.GetKey() == EKeys::M)
+        if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right || Key == EKeys::M)
         {
             if (Player.IsValid() && !Event.IsRepeat())
             {
-                if (Event.GetKey() == EKeys::Escape) Player->BackFromPause();
+                if (Key != EKeys::M) Player->BackFromPause();
                 else Player->Sound().Toggle();
             }
             return FReply::Handled();

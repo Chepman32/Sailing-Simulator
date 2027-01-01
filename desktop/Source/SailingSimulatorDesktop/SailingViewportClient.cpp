@@ -21,14 +21,18 @@
 #include "SceneView.h"
 #include "ContentStreaming.h"
 #include "PipelineStateCache.h"
+#include "ShaderPipelineCache.h"
 #include "SailingMegaIsland.h"
 #include "SailingMeridianAudio.h"
 #include "SailingVoyageSound.h"
+#include "SailingVoyageSession.h"
+#include "GameMapsSettings.h"
 #include "AudioDevice.h"
 #include "Sound/SoundWave.h"
 #include "InputKeyEventArgs.h"
 #include "HAL/IConsoleManager.h"
 #include "SailingExplorer.h"
+#include "SailingJetSki.h"
 #include "SailingCastaway.h"
 #include "SailingEntryBubbles.h"
 #include "SailingLoadingScreen.h"
@@ -46,6 +50,147 @@
 #if PLATFORM_MAC
 #include "Mac/MacPlatformApplicationMisc.h"
 #include "Widgets/SWindow.h"
+#endif
+
+#if PLATFORM_MAC && RHI_RAYTRACING
+#include "SailingFinds.h"
+#include "Materials/MaterialInterface.h"
+#include "MaterialShared.h"
+#include "MaterialShaderType.h"
+#include "LocalVertexFactory.h"
+
+namespace
+{
+// Local static-mesh hit shaders are added to Metal's ray pipeline on first
+// use. A moving boat crosses several find cells without seeing those meshes
+// in the primary view. Ask for the exact shaders of the resident models
+// during loading, then register the available ones before Lumen starts.
+const FShader* CoastalHitShader(FMaterialResource& Resource)
+{
+    static const FShaderType* const Opaque=FShaderType::GetShaderTypeByName(TEXT("TMaterialCHSFNoLightMapPolicy"));
+    static const FShaderType* const Masked=FShaderType::GetShaderTypeByName(TEXT("TMaterialCHSFNoLightMapPolicyFAnyHitShader"));
+    if (!Opaque || !Masked) return nullptr;
+    FMaterialShaderTypes Types;
+    Types.AddShaderType(Resource.GetBlendMode()==BLEND_Opaque ? Opaque : Masked);
+    FMaterialShaders Shaders;
+    return Resource.TryGetShaders(Types,&FLocalVertexFactory::StaticType,Shaders) ? Shaders.Shaders[SF_RayHitGroup] : nullptr;
+}
+
+void QueueCoastalHits(const ASailingYachtPawn& Yacht,TArray<TWeakObjectPtr<UMaterialInterface>>& Pending)
+{
+    TSet<UMaterialInterface*> Materials;
+    for (int32 I=0; I<Sailing::Cargo::ItemCount; ++I)
+    {
+        if (const UStaticMesh* Mesh=Yacht.Finds().ModelFor(Sailing::Cargo::EItem(I)))
+            for (const FStaticMaterial& Slot : Mesh->GetStaticMaterials())
+                if (Slot.MaterialInterface) Materials.Add(Slot.MaterialInterface.Get());
+    }
+    for (TActorIterator<ASailingDolphinPod> Pod(Yacht.GetWorld()); Pod; ++Pod)
+    {
+        TInlineComponentArray<UStaticMeshComponent*> Dolphins(*Pod);
+        for (auto* Mesh : Dolphins)
+            if (Mesh->bVisibleInRayTracing)
+                for (int32 I=0; I<Mesh->GetNumMaterials(); ++I)
+                    if (auto* Material=Mesh->GetMaterial(I)) Materials.Add(Material);
+    }
+    // These switch passes with camera distance (lamps, water entry and
+    // shore pedestrians). Never load an extra package to warm a shader.
+    for (const TCHAR* Path : {
+        TEXT("/Game/Coastal/Materials/M_StationLens.M_StationLens"),
+        TEXT("/Game/Coastal/Materials/M_LanternGlass.M_LanternGlass"),
+        TEXT("/Game/Coastal/Materials/M_EntryBubble.M_EntryBubble"),
+        // Both species are pooled out of sight until near the beach.
+        TEXT("/Game/Coastal/Materials/M_CrabRed.M_CrabRed"),
+        TEXT("/Game/Coastal/Materials/M_CrabBlue.M_CrabBlue"),
+        // These translucent surfaces can exchange their partial shader
+        // maps on the first front-layer pass. Prepare them before linking
+        // so the new map does not immediately retire the old any-hit slot.
+        TEXT("/Game/Coastal/Materials/M_CoastalPane.M_CoastalPane"),
+        TEXT("/Game/MegaIsland/Materials/M_marinamotorboat_2.M_marinamotorboat_2"),
+        TEXT("/Game/MegaIsland/Materials/M_marinayacht_4.M_marinayacht_4"),
+        TEXT("/Game/MegaIsland/Materials/M_marinacruiser_2.M_marinacruiser_2"),
+        TEXT("/Game/MegaIsland/IslandHouses/PilotHouse/Materials/M_PilotHouse_material16.M_PilotHouse_material16"),
+        TEXT("/Game/MegaIsland/IslandHouses/Modern15/Materials/Tinted_glass.Tinted_glass"),
+        TEXT("/Game/MegaIsland/People/Street/Materials/M_Base.M_Base")})
+    {
+        if (auto* Material=FindObject<UMaterialInterface>(nullptr,Path))
+            Materials.Add(Material);
+    }
+    // Merge the second request with the first. Streamed glass can become
+    // available between initial world creation and completion of travel.
+    for (auto* Material : Materials)
+    {
+        Pending.AddUnique(Material);
+#if WITH_EDITOR
+        if (auto* Resource=Material->GetMaterialResource(GMaxRHIShaderPlatform))
+        {
+            // Queue the specific local-factory permutation before the
+            // remaining raster work. Replacing a partial map retires its
+            // hit slot and can relink the entire ray pipeline.
+            CoastalHitShader(*Resource);
+            if (!Resource->IsGameThreadShaderMapComplete())
+                Resource->SubmitCompileJobs_GameThread(EShaderCompileJobPriority::Normal);
+        }
+#endif
+    }
+}
+
+bool CoastalHitsPending(const TArray<TWeakObjectPtr<UMaterialInterface>>& Pending)
+{
+#if WITH_EDITOR
+    for (const auto& Weak : Pending)
+    {
+        if (auto* Material=Weak.Get())
+        {
+            auto* Resource=Material->GetMaterialResource(GMaxRHIShaderPlatform);
+            if (Resource && !Resource->IsGameThreadShaderMapComplete() && !Resource->IsCompilationFinished()) return true;
+        }
+    }
+#endif
+    return false;
+}
+
+void RegisterCoastalHits(const TArray<TWeakObjectPtr<UMaterialInterface>>& Pending)
+{
+    struct FHit
+    {
+        TRefCountPtr<FShaderMapResource> Resource;
+        int32 Index;
+    };
+    TArray<FHit> Hits;
+    int32 Ready=0;
+    TArray<UMaterialInterface*> Ordered;
+    Ordered.Reserve(Pending.Num());
+    for (const auto& Weak : Pending)
+        if (auto* Material=Weak.Get()) Ordered.Add(Material);
+    Ordered.Sort([](const UMaterialInterface& A, const UMaterialInterface& B)
+    {
+        return A.GetFName().LexicalLess(B.GetFName());
+    });
+    for (UMaterialInterface* Material : Ordered)
+    {
+        auto* Resource=Material->GetMaterialResource(GMaxRHIShaderPlatform);
+        if (!Resource) continue;
+        const FMaterialShaderMap* Map=Resource->GetGameThreadShaderMap();
+        if (!Map || !Map->GetResource() || !Map->GetResource()->IsResolved()) continue;
+        const FShader* Shader=CoastalHitShader(*Resource);
+        if (!Shader) continue;
+        ++Ready;
+        const int32 Index=Shader->GetResourceIndex();
+        if (!Map->GetResource()->HasShader(Index))
+            Hits.Add({Map->GetResource(),Index});
+    }
+    UE_LOG(LogTemp,Display,TEXT("Coastal hit shaders ready %d/%d, registering %d"),Ready,Ordered.Num(),Hits.Num());
+    if (!Hits.IsEmpty())
+    {
+        ENQUEUE_RENDER_COMMAND(PrepareCoastalHits)(
+            [Hits=MoveTemp(Hits)](FRHICommandListImmediate&)
+            {
+                for (const auto& Hit : Hits) Hit.Resource->GetShader(Hit.Index,false);
+            });
+    }
+}
+}
 #endif
 
 namespace
@@ -74,6 +219,8 @@ void USailingViewportClient::Init(FWorldContext& WorldContext, UGameInstance* In
     FParse::Value(FCommandLine::Get(), TEXT("SailingWaterFrames="), WaterFrames);
     if (WorldContext.WorldType == EWorldType::Game)
     {
+        // Preserve the direct-to-water entry points for replays, automation and benchmarks.
+        if (!Sailing::WantsVoyageMenu()) UGameMapsSettings::SetGameDefaultMap(TEXT("/Game/Maps/CoralPass"));
         InitializeDisplay();
 #if PLATFORM_MAC
         RegisterDisplayUpscaler();
@@ -83,11 +230,8 @@ void USailingViewportClient::Init(FWorldContext& WorldContext, UGameInstance* In
     }
     if (WorldContext.WorldType==EWorldType::Game && FApp::CanEverRender() && FSlateApplication::IsInitialized())
         OnViewportCreated().AddUObject(this, &USailingViewportClient::ShowStartupOverlay);
-#if PLATFORM_MAC
-    bActivatePreview = FParse::Param(FCommandLine::Get(), TEXT("SailingInteractivePreview")) &&
-        !FApp::IsUnattended() && !FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"));
-#endif
     FParse::Value(FCommandLine::Get(), TEXT("SailingBenchmark="), BenchmarkPath);
+    bFirstPersonRun=!BenchmarkPath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SailingFirstPerson"));
     if (FParse::Value(FCommandLine::Get(),TEXT("SailingHarbourRoute="),HarbourRoutePath))
     {
         HarbourFrames.Reserve(10000);
@@ -124,8 +268,37 @@ void USailingViewportClient::Init(FWorldContext& WorldContext, UGameInstance* In
         DiveReplay = EDiveReplay::Leave;
 }
 
+namespace
+{
+void ImportMenuPreferences()
+{
+    const FString File = FPaths::ProjectSavedDir()/TEXT("SailingMenu.ini");
+    if (!FPaths::FileExists(File) || FParse::Param(FCommandLine::Get(), TEXT("SailingMeridianVolatile"))) return;
+    FConfigFile Preferences;
+    Preferences.Read(File);
+    const auto Copy = [&](const TCHAR* Section, const TCHAR* Key, float Min, float Max)
+    {
+        float Value;
+        if (Preferences.GetFloat(Section,Key,Value) && FMath::IsFinite(Value))
+            GConfig->SetFloat(Section,Key,FMath::Clamp(Value,Min,Max),GGameUserSettingsIni);
+    };
+    Copy(TEXT("Sailing.World"),TEXT("Graphics"),0,4);
+    Copy(TEXT("Sailing.World"),TEXT("FrameLimit"),0,60);
+    Copy(TEXT("Sailing.Controls"),TEXT("MouseSensitivity"),ASailingPlayerController::MinMouseSensitivity,
+        ASailingPlayerController::MaxMouseSensitivity);
+    for (const TCHAR* Key : {TEXT("Master"),TEXT("Music"),TEXT("World"),TEXT("Engine")})
+        Copy(TEXT("Sailing.Sound"),Key,0,1);
+    bool bEnabled;
+    if (Preferences.GetBool(TEXT("Sailing.Sound"),TEXT("Enabled"),bEnabled))
+        GConfig->SetBool(TEXT("Sailing.Sound"),TEXT("Enabled"),bEnabled,GGameUserSettingsIni);
+    GConfig->Flush(false,GGameUserSettingsIni);
+    IFileManager::Get().Delete(*File);
+}
+}
+
 void USailingViewportClient::InitializeDisplay()
 {
+    ImportMenuPreferences();
     auto* Settings = GEngine->GetGameUserSettings();
     const auto PreviousMode = Settings->GetFullscreenMode();
     int32 SavedMode;
@@ -228,6 +401,65 @@ void USailingViewportClient::SetShadingMode(Sailing::EShadingMode Mode)
 void USailingViewportClient::ShowStartupOverlay()
 {
     OnViewportCreated().RemoveAll(this);
+    BeginTravel();
+#if PLATFORM_MAC
+    if (FApp::IsUnattended() || FSlateApplication::Get().IsRenderingOffScreen()) return;
+#if WITH_EDITOR
+    if (!FParse::Param(FCommandLine::Get(), TEXT("SailingInteractivePreview"))) return;
+#else
+    if (Sailing::FirstMenuAction().IsEmpty()) return;
+#endif
+    // MoviePlayer may have created a window before the viewport applied the
+    // display settings. Keep AppKit covering the screen until the first draw.
+    if (const auto Window = GetWindow(); Window && Window->GetWindowMode() == EWindowMode::Windowed)
+        Window->SetWindowMode(EWindowMode::WindowedFullscreen);
+    WindowHandoff = OnEndDraw().AddUObject(this, &USailingViewportClient::FinishWindowHandoff);
+#endif
+}
+
+#if PLATFORM_MAC
+void USailingViewportClient::FinishWindowHandoff()
+{
+    const auto Window = GetWindow();
+    if (!Window || !Window->IsVisible() || !GetGameViewportWidget().IsValid()) return;
+    OnEndDraw().Remove(WindowHandoff);
+    WindowHandoff.Reset();
+#if WITH_EDITOR
+    FMacPlatformApplicationMisc::ActivateApplication();
+#endif
+    Window->BringToFront(true);
+    if (auto* Player = Cast<ASailingPlayerController>(GetWorld()->GetFirstPlayerController()))
+        Player->UpdatePointerMode();
+#if WITH_EDITOR
+    puts("Sailing preview window ready");
+    fflush(stdout);
+#else
+    Sailing::DismissFirstMenu();
+#endif
+}
+#endif
+
+void USailingViewportClient::EnterTitle()
+{
+    bDisableWorldRendering = true;
+    SetUseSoftwareCursorWidgets(false);
+    RemoveStartupOverlay();
+}
+
+void USailingViewportClient::BeginTravel()
+{
+#if PLATFORM_MAC
+    bArrivalHitsQueued=false;
+    MetalWarmup.Reset();
+    PendingHitMaterials.Reset();
+#endif
+    bDisableWorldRendering = false;
+    FirstStartupView = SceneryReadySince = -1.;
+    StartupViews = 0;
+    FirstLitView = 0;
+    PreviousMipRequests = INDEX_NONE;
+    bStartupFencePending = false;
+    if (StartupOverlay) return;
     StartupOverlay = Sailing::MakeLoadingScreen();
     AddViewportWidgetContent(StartupOverlay.ToSharedRef(), MAX_int32);
 }
@@ -235,6 +467,16 @@ void USailingViewportClient::ShowStartupOverlay()
 void USailingViewportClient::RemoveStartupOverlay()
 {
     if (!StartupOverlay) return;
+#if PLATFORM_MAC
+    MetalWarmup.Reset();
+    PendingHitMaterials.Reset();
+    if (bArrivalStreamingBoost)
+    {
+        if (auto* Budget=IConsoleManager::Get().FindConsoleVariable(TEXT("s.AsyncLoadingTimeLimit")))
+            Budget->Unset(ECVF_SetByGameOverride,TEXT("SailingArrival"));
+        bArrivalStreamingBoost=false;
+    }
+#endif
     RemoveViewportWidgetContent(StartupOverlay.ToSharedRef());
     StartupOverlay.Reset();
 #if PLATFORM_MAC
@@ -245,6 +487,8 @@ void USailingViewportClient::RemoveStartupOverlay()
 void USailingViewportClient::DetachViewportClient()
 {
 #if PLATFORM_MAC
+    OnEndDraw().Remove(WindowHandoff);
+    WindowHandoff.Reset();
     DisplayExtension.Reset();
 #endif
     OnViewportCreated().RemoveAll(this);
@@ -274,13 +518,83 @@ void USailingViewportClient::FinalizeViews(FSceneViewFamily* Family, const TMap<
             const bool bTextureStreaming=Streaming.IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::Texture);
             const int32 Wanted=bTextureStreaming ? Streaming.GetRenderAssetStreamingManager().GetNumWantingResources() : 0;
             if (PreviousMipRequests!=Wanted) { PreviousMipRequests=Wanted;MipRequestChangedAt=Time; }
-            const bool bPoolLimited=Wanted>0 && Age>=12. && Time-MipRequestChangedAt>=2. &&
+            const bool bPoolLimited=Wanted>0 && Age>=2. && Time-MipRequestChangedAt>=.5 &&
                 Streaming.GetRenderAssetStreamingManager().GetMemoryOverBudget()>0;
-            const uint32 PSOs=PipelineStateCache::NumActivePrecacheRequests();
-            if (!SceneReady || IsAsyncLoading() || PSOs || (Wanted>0 && !bPoolLimited))
+            // Includes both component requests and pending file-cache jobs
+            // in a cooked build. An editor preview has no file-cache jobs.
+            const uint32 PSOs=FShaderPipelineCache::NumPrecompilesRemaining();
+            // The port audio bank and distant animations stream independently.
+            // Keep the arrival geometry mandatory. Give high mips and PSOs a
+            // bounded head start so background activity cannot lock the screen.
+            const bool bCapture = (!BenchmarkPath.IsEmpty() && !bFirstPersonRun) || !WaterFrames.IsEmpty() || !HarbourRoutePath.IsEmpty();
+            const bool bRefining = PSOs || (Wanted>0 && !bPoolLimited);
+            bool bWait = bCapture ? IsAsyncLoading() || bRefining : bRefining && Age<4.;
+#if PLATFORM_MAC
+            // Each new group of streamed hit materials can force Metal to link a
+            // new RT pipeline. Keep streaming under the opaque travel screen,
+            // then prime the complete lighting history before revealing the view.
+            // These flags belong to this frame's view family, never the viewport.
+            if (!bCapture && bUltra && ShadingMode==Sailing::EShadingMode::Native && IsRayTracingEnabled())
+            {
+                // At 4K the loading screen can present only a few frames per
+                // second. A 5 ms package budget then leaves streamed shaders
+                // arriving well after the first RT pipeline has linked. Give
+                // the loader the high-priority time slice under the overlay.
+                if (StartupViews==1 && !bArrivalStreamingBoost)
+                {
+                    auto* Budget=IConsoleManager::Get().FindConsoleVariable(TEXT("s.AsyncLoadingTimeLimit"));
+                    auto* Extra=IConsoleManager::Get().FindConsoleVariable(TEXT("s.PriorityAsyncLoadingExtraTime"));
+                    if (Budget && Extra && Budget->GetFloat()>0.f && Extra->GetFloat()>0.f &&
+                        (Budget->GetFlags() & ECVF_SetByMask)<ECVF_SetByGameOverride)
+                    {
+                        Budget->Set(Budget->GetFloat()+Extra->GetFloat(),ECVF_SetByGameOverride,TEXT("SailingArrival"));
+                        bArrivalStreamingBoost=true;
+                    }
+                }
+                bool bStreaming=IsAsyncLoading();
+#if RHI_RAYTRACING
+                // Add arrivals once streaming settles. Reserve the last
+                // third of the existing 90-frame window for shader jobs
+                // when background audio is still loading.
+                const bool bFinalizeHits=!bArrivalHitsQueued && StartupViews>=8 &&
+                    ((SceneReady && !bStreaming) || StartupViews>=60);
+                if (Yacht && !FirstLitView && (StartupViews==2 || bFinalizeHits))
+                {
+                    QueueCoastalHits(*Yacht,PendingHitMaterials);
+                    bArrivalHitsQueued=bFinalizeHits;
+                }
+                if (!FirstLitView && !bStreaming) bStreaming=CoastalHitsPending(PendingHitMaterials);
+#endif
+                if (!FirstLitView && (!SceneReady || StartupViews<8 || (bStreaming && StartupViews<90)))
+                {
+                    Family->EngineShowFlags.SetLumenGlobalIllumination(false);
+                    Family->EngineShowFlags.SetLumenReflections(false);
+                    bWait=true;
+                }
+                else
+                {
+                    if (!FirstLitView)
+                    {
+#if RHI_RAYTRACING
+                        RegisterCoastalHits(PendingHitMaterials);
+#endif
+                        FirstLitView=StartupViews;
+                    }
+                    const int32 LitFrames=StartupViews-FirstLitView;
+                    const bool bStable=MetalLightingReady(*Family);
+                    // Keep the history warmup. Bound the extra wait if an
+                    // unsupported view never binds a material pipeline.
+                    bWait|=LitFrames<20 || (!bStable && LitFrames<30);
+                    if (LitFrames==30 && !bStable)
+                        UE_LOG(LogTemp,Warning,TEXT("Metal ray pipeline still changing after %d lit views"),LitFrames);
+                }
+            }
+#endif
+            if (!SceneReady || bWait)
                 SceneryReadySince=-1.;
             else if (SceneryReadySince<0.) SceneryReadySince=Time;
-            if (Age>=4. && StartupViews>=12 && SceneryReadySince>=0. && Time-SceneryReadySince>=.55)
+            const bool bPresented = bCapture ? Age>=4. && StartupViews>=12 : StartupViews>=6;
+            if (bPresented && SceneryReadySince>=0. && Time-SceneryReadySince>=(bCapture ? .55 : .20))
             {
                 if (!bStartupFencePending)
                 {
@@ -299,20 +613,6 @@ void USailingViewportClient::FinalizeViews(FSceneViewFamily* Family, const TMap<
         }
     }
 #if PLATFORM_MAC
-    if (bActivatePreview)
-    {
-        const auto Window = GetWindow();
-        auto* Player = GetWorld() ? Cast<ASailingPlayerController>(GetWorld()->GetFirstPlayerController()) : nullptr;
-        if (Window.IsValid() && Window->IsVisible() && Player && GetGameViewportWidget().IsValid())
-        {
-            // The watcher starts a Unix executable. Activate its Cocoa window
-            // once it actually contains the game and can receive native input.
-            bActivatePreview = false;
-            FMacPlatformApplicationMisc::ActivateApplication();
-            Window->BringToFront(true);
-            Player->UpdatePointerMode();
-        }
-    }
     if (bArmBackgroundIdle && !IsStartupLoading() && GetWindow().IsValid() && GetWindow()->IsVisible())
     {
         // Unreal's idle mode skips world and viewport ticks. Keep both running until the loading overlay is gone.
@@ -329,11 +629,12 @@ void USailingViewportClient::FinalizeViews(FSceneViewFamily* Family, const TMap<
         DisplaySampleStart = Now;
         FirstDisplayFrame = GFrameCounter;
     }
+    if (bDisableWorldRendering) return;
     if (!WaterView.IsEmpty()) UpdateWaterView();
-    if (!BenchmarkPath.IsEmpty()) RecordBenchmark(Size, Now);
+    if (!BenchmarkPath.IsEmpty() && !bFirstPersonRun) RecordBenchmark(Size, Now);
     if (!HarbourRoutePath.IsEmpty()) UpdateHarbourRoute(Size,Now);
     if (GIsHighResScreenshot || !Family->SupportsScreenPercentage()) return;
-    if (RequestedResolution.GetMin() > 0 || (bUltra && ShadingMode!=Sailing::EShadingMode::Target30))
+    if (bFirstPersonRun || RequestedResolution.GetMin() > 0 || (bUltra && ShadingMode!=Sailing::EShadingMode::Target30))
     {
         // Retina output stays at the selected pixel dimensions for native Ultra.
         const float Fraction = Sailing::RenderResolutionFraction(RequestedResolution, Size);
@@ -366,6 +667,7 @@ void USailingViewportClient::FinalizeViews(FSceneViewFamily* Family, const TMap<
                     *Size.ToString(),*Resolve.ToString(),*ScaledSize(Resolve,FixedShadingFraction).ToString());
             }
         }
+        if (bFirstPersonRun) MeasureFirstPerson(*Family,Now);
         return;
     }
     if (Size != PreviousSize)
@@ -430,7 +732,10 @@ void USailingViewportClient::UpdateWaterView()
     const bool Meadow=WaterView==TEXT("meadow"), Understory=WaterView==TEXT("understory");
     const bool Grove=WaterView==TEXT("grove");
     const bool Canopy=WaterView==TEXT("canopy") || Meadow || Understory || Grove;
-    const bool ShoreWalk=WaterView==TEXT("shore-walk");
+    const bool SwashWalk=WaterView==TEXT("swash-walk");
+    const bool ShoreWalk=WaterView==TEXT("shore-walk") || SwashWalk;
+    const bool WakeReview=WaterView==TEXT("wake-review");
+    const bool JetWake=WaterView==TEXT("jet-wake");
     const bool PierClimb=WaterView==TEXT("meridian-ladder");
     const bool PierMantle=WaterView==TEXT("meridian-mantle");
     const bool PlazaDive=WaterView==TEXT("plaza-dive");
@@ -498,6 +803,24 @@ void USailingViewportClient::UpdateWaterView()
         }
         WaterViewStart=Now;
         if (WorldMenu) Player->ToggleWorld();
+        else if (JetWake)
+        {
+            // Use the playable craft, its real seat and the normal helm controls.
+            for (ASailingJetSki* Ski : Yacht->JetSkis())
+            {
+                if (!Ski || Ski->BerthName()!=TEXT("Long Cay") || Ski->IsTender() ||
+                    Ski->IsExpedition() || Ski->IsHarbourLaunch() || Ski->IsMotoryacht()) continue;
+                Yacht->ToggleExplorer();
+                Yacht->Explorer().MountJetSki(*Ski);
+                break;
+            }
+            if (!Yacht->Explorer().MountedJetSki())
+            {
+                UE_LOG(LogTemp,Error,TEXT("The jet-wake replay requires the jet ski at Long Cay"));
+                FPlatformMisc::RequestExit(false);
+                return;
+            }
+        }
         else if (WaterView==TEXT("castaway"))
         {
             TActorIterator<ASailingCastaway> Person(GetWorld());
@@ -545,12 +868,12 @@ void USailingViewportClient::UpdateWaterView()
         {
             Yacht->ToggleExplorer();
             auto& Explorer = Yacht->Explorer();
-            FVector Footing=Sand ? FVector(32200,7590,0) : FVector(34850,10950,0);
+            FVector Footing=(Sand || SwashWalk) ? FVector(32200,7590,0) : FVector(34850,10950,0);
             if (SandRock) Footing={28548,8409,0};
             Footing.Z = Explorer.GroundAt(Footing, 1200.);
             Explorer.State = ESkipperMode::Shore;
-            Explorer.Yaw = SandRock ? -57.f : Sand ? -96.f : 16.f;
-            Explorer.Pitch = SandRock ? -43.f : WaterView==TEXT("sand") ? -45.f : Sand ? -3.25f : -7.f;
+            Explorer.Yaw = SandRock ? -57.f : SwashWalk ? -26.f : Sand ? -96.f : 16.f;
+            Explorer.Pitch = SandRock ? -43.f : SwashWalk ? -22.f : WaterView==TEXT("sand") ? -45.f : Sand ? -3.25f : -7.f;
             Explorer.StandAt(Footing, FVector::ZeroVector);
             Explorer.SetWorldLocationAndRotation(Footing+FVector(0,0,162),FRotator(Explorer.Pitch,Explorer.Yaw,0));
         }
@@ -612,7 +935,12 @@ void USailingViewportClient::UpdateWaterView()
             Yacht->SetEngineRunning(!CoastView && !AircraftView && !MooredView && !Shark && !Dolphin && !Whale && !Waterline && !SailOrbit &&
                 !IslandView && WaterView!=TEXT("sail"));
             Yacht->SetThrottle(Yacht->ReadHelm().bEngineOn ? Throttle : 0);
-            Player->SetViewTarget(WaterCamera.Get());
+            if (WakeReview)
+            {
+                Yacht->SelectView(EYachtView::Helm);
+                Yacht->OrbitView(FVector2D(38.,16.)/USailingExplorer::LookDegreesPerCount);
+            }
+            else Player->SetViewTarget(WaterCamera.Get());
         }
     }
     const float Age=Now-WaterViewStart;
@@ -657,9 +985,23 @@ void USailingViewportClient::UpdateWaterView()
         Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::F, IE_Released, 0.f));
         return;
     }
+    if (JetWake)
+    {
+        const auto Hold=[Player](FKey Key,bool Down)
+        {
+            if (Player->IsInputKeyDown(Key)!=Down)
+                Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key,Down ? IE_Pressed : IE_Released,1.f));
+        };
+        Hold(EKeys::W,Age>=6.f && Age<13.8f);
+        Hold(EKeys::D,Age>=8.35f && Age<9.20f);
+        Hold(EKeys::A,Age>=11.4f && Age<12.15f);
+        auto& Rider=Yacht->Explorer();
+        Rider.SetRearLook(Age>=10.3f && Age<13.45f);
+        Rider.Pitch=-12.f-12.f*FMath::SmoothStep(9.8f,10.6f,Age)*(1.f-FMath::SmoothStep(12.8f,13.55f,Age));
+    }
     if (ShoreWalk)
     {
-        const bool Walk = Age>=8.f && Age<13.f;
+        const bool Walk = Age>=8.f && Age<(SwashWalk ? 10.f : 13.f);
         if (Player->IsInputKeyDown(EKeys::W) != Walk)
             Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, Walk ? IE_Pressed : IE_Released, Walk ? 1.f : 0.f));
     }
@@ -704,7 +1046,10 @@ void USailingViewportClient::UpdateWaterView()
         const FVector Beam(-Forward.Y,Forward.X,0), Center=Yacht->GetActorLocation()*0.01;
         FVector Eye=Beach ? FVector(322,61,2.7) : Center-Forward*25+Beam*4+FVector(0,0,14);
         FVector Aim=Beach ? FVector(344,73,.32) : Center-Forward*6;
-        if (WaterView==TEXT("bow-spray"))
+        // All three cuts share one physical turn and its undisturbed wake history.
+        if (WakeReview && Age>=10.f && Player->GetViewTarget()!=WaterCamera.Get())
+            Player->SetViewTarget(WaterCamera.Get());
+        if (WaterView==TEXT("bow-spray") || (WakeReview && Age<12.f))
         {
             Eye=Center+Forward*8.+Beam*6.2+FVector(0.,0.,2.35);
             Aim=Center+Forward*3.4+Beam*1.95+FVector(0.,0.,.40);
@@ -939,7 +1284,7 @@ void USailingViewportClient::UpdateWaterView()
             }
         }
         WaterCamera->SetActorLocationAndRotation(Eye*100,(Aim-Eye).Rotation());
-        if (WaterView==TEXT("turn")) Yacht->SetRudder(Age>6 && Age<12 ? .73 : 0);
+        if (WaterView==TEXT("turn") || WakeReview) Yacht->SetRudder(Age>6 && Age<12 ? .73 : 0);
     }
     if ((!FirstPlayable && !PierClimb && !PierMantle && !PierSwim && !Entry && Age<(ShoreApproach ? 1. : 8.)) ||
         WaterFrames.IsEmpty() || (!SubjectReady && !CapturedFrames)) return;

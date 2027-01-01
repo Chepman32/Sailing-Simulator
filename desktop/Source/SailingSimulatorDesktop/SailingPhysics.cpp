@@ -79,6 +79,7 @@ struct FWaveMode
     FVector2D Direction;
     double K;
     double Omega;
+    double DraftAttenuation;
 };
 
 const auto WaveModes = []
@@ -90,7 +91,7 @@ const auto WaveModes = []
         const double Angle = FMath::DegreesToRadians(Wave.DirectionDegrees);
         const double K = 2.0 * UE_DOUBLE_PI / Wave.WavelengthM;
         Modes[Index] = { { FMath::Cos(Angle), FMath::Sin(Angle) }, K,
-            FMath::Sqrt(Gravity * K) };
+            FMath::Sqrt(Gravity * K), FMath::Exp(-K * StaticDraftM) };
     }
     return Modes;
 }();
@@ -315,40 +316,89 @@ double SeaWaveAmplitude(int32 Index, double Scale)
     return Wave.AmplitudeM * Factor;
 }
 
+// A physics substep samples the hull stations, propellers, floats and spray at
+// the same time. Keep only the coefficients shared by those probes. The coast,
+// phase in space and contact forces are still evaluated at the actual point.
+struct FSeaCoefficients
+{
+    struct FTerm { double Amplitude, Steepness, Rate, Elapsed; };
+    FTerm Terms[SeaWaveCount]{};
+    int32 Count=0;
+    double Time=0., Scale=0.;
+};
+
+static const FSeaCoefficients& SeaCoefficients(double TimeS, double Scale)
+{
+    // Chaos and presentation advance independently, sometimes in reverse
+    // order during a replay. Never share a mutable buffer between them.
+    static thread_local FSeaCoefficients Cached;
+    const bool Rebuild=Cached.Count==0 || Cached.Scale!=Scale;
+    if (Rebuild)
+    {
+        Cached.Scale=Scale;
+        Cached.Count=SeaWaveCount;
+        for (int32 I=0; I<SeaWaveCount; ++I)
+        {
+            const double A=SeaWaveAmplitude(I,Scale);
+            Cached.Terms[I]={A,WaveModes[I].K*A,WaveModes[I].Omega*A,0.};
+        }
+        while (Cached.Count>0 && Cached.Terms[Cached.Count-1].Amplitude==0.) --Cached.Count;
+    }
+    if (Rebuild || Cached.Time!=TimeS)
+    {
+        Cached.Time=TimeS;
+        for (int32 I=0; I<Cached.Count; ++I)
+            Cached.Terms[I].Elapsed=WaveModes[I].Omega*TimeS;
+    }
+    return Cached;
+}
+
 template<bool Motion,bool Hull = false>
 static FSeaSample EvaluateSea(FVector2D XYm, double TimeS, double DepthM, double Scale, bool bCoralPass,
-                              FVector2D TravelMps = FVector2D::ZeroVector, double DisturbanceM=0.)
+                              FVector2D TravelMps = FVector2D::ZeroVector, double DisturbanceM=0., double TrafficRiseMps=0.,
+                              FVector2D TrafficSlope=FVector2D::ZeroVector)
 {
     FSeaSample Result, Storm;
     Meridian::FCoastSample City;
+    SailingWaterMath Water;
+    Real4 Coast{};
+    if (bCoralPass)
+    {
+        City=Meridian::SampleCoast(XYm);
+        Coast=SurveyedCoast(Water,XYm,City);
+        if (Coast.x<=-8.) return {};
+    }
+    const auto& Spectrum=SeaCoefficients(TimeS,Scale);
     double DepthHeight = 0., StormDepthHeight = 0.;
     FVector2D DepthSlope = FVector2D::ZeroVector, StormDepthSlope = FVector2D::ZeroVector;
-    for (int32 Index = 0; Index < SeaWaveCount; ++Index)
+    for (int32 Index = 0; Index < Spectrum.Count; ++Index)
     {
-        const double Amplitude = SeaWaveAmplitude(Index, Scale);
+        const auto& Term=Spectrum.Terms[Index];
+        const double Amplitude = Term.Amplitude;
         if (Amplitude == 0.0) continue;
         const FWaveMode& Mode = WaveModes[Index];
         FSeaSample& Band = Waves[Index].bStorm ? Storm : Result;
         const double Phase = Mode.K * FVector2D::DotProduct(Mode.Direction, XYm)
-            - Mode.Omega * TimeS + Waves[Index].PhaseRad;
+            - Term.Elapsed + Waves[Index].PhaseRad;
         double Sin, Cos;
         FMath::SinCos(&Sin, &Cos, Phase);
         // Deep-water second-order Stokes elevation: the bound harmonic has
         // amplitude k*a*a/2 and follows the phase of its parent wave.
-        const double Steepness = Mode.K * Amplitude;
+        const double Steepness = Term.Steepness;
         const double Height = Amplitude * (Cos + Steepness * (Cos * Cos - 0.5));
         Band.HeightM += Height;
         if constexpr (!Motion) continue;
-        Band.Compression += Mode.K*Amplitude*Cos;
+        Band.Compression += Steepness*Cos;
         const double CrestSlope = Sin * (1.0 + 2.0 * Steepness * Cos);
         const FVector2D Slope = -Mode.Direction * (Steepness * CrestSlope);
         Band.Gradient += Slope;
-        Band.SurfaceRiseMps += Mode.Omega * Amplitude * CrestSlope;
+        Band.SurfaceRiseMps += Term.Rate * CrestSlope;
 
-        const double Attenuation = DepthM > 0.0 ? FMath::Exp(-Mode.K * DepthM) : 1.0;
+        const double Attenuation = DepthM==StaticDraftM ? Mode.DraftAttenuation :
+            DepthM > 0.0 ? FMath::Exp(-Mode.K * DepthM) : 1.0;
         (Waves[Index].bStorm ? StormDepthHeight : DepthHeight) += Height * Attenuation;
         (Waves[Index].bStorm ? StormDepthSlope : DepthSlope) += Slope * Attenuation;
-        const double Speed = Mode.Omega * Amplitude * Attenuation;
+        const double Speed = Term.Rate * Attenuation;
         Band.VelocityMps += FVector(Mode.Direction.X * Cos, Mode.Direction.Y * Cos, CrestSlope) * Speed;
         if constexpr (Hull)
         {
@@ -363,11 +413,7 @@ static FSeaSample EvaluateSea(FVector2D XYm, double TimeS, double DepthM, double
     }
     if (bCoralPass)
     {
-        SailingWaterMath Water;
-        City=Meridian::SampleCoast(XYm);
-        const Real4 Coast=SurveyedCoast(Water,XYm,City);
-        if (Coast.x <= -8.0) return {};
-        const Real4 Transmission = Water.StormTransfer(XYm.X, XYm.Y, Coast, Scale);
+        const Real4 Transmission = Scale>1.6 ? Water.StormTransfer(XYm.X,XYm.Y,Coast,Scale) : Real4{1.,0.,0.,0.};
         const double StormSwell = Transmission.x;
         if constexpr (Motion)
         {
@@ -440,7 +486,8 @@ static FSeaSample EvaluateSea(FVector2D XYm, double TimeS, double DepthM, double
         }
     }
     Result.HeightM += Storm.HeightM+DisturbanceM;
-    const Real4 Transfer=SailingWaterMath().PierTransfer(Result.HeightM,City.Transmission);
+    const Real4 Transfer=City.Transmission==1. ? Real4{Result.HeightM,1.,Result.HeightM,0.} :
+        Water.PierTransfer(Result.HeightM,City.Transmission);
     if constexpr (Motion)
     {
         Result.Gradient += Storm.Gradient;
@@ -450,8 +497,17 @@ static FSeaSample EvaluateSea(FVector2D XYm, double TimeS, double DepthM, double
         DepthSlope+=StormDepthSlope;
         if constexpr (Hull)
         {
-            Result.SwellRiseMps += Storm.SwellRiseMps;
+            Result.SwellRiseMps += Storm.SwellRiseMps+TrafficRiseMps;
             Result.SwellAccelerationMps2 += Storm.SwellAccelerationMps2;
+        }
+        else
+        {
+            // A bow samples the fixed-point rise and slope independently.
+            // Shelter acts on both before the moving stem encounters the crest.
+            Result.Gradient+=TrafficSlope;
+            DepthSlope+=TrafficSlope;
+            Result.SurfaceRiseMps+=TrafficRiseMps;
+            Result.VelocityMps.Z+=TrafficRiseMps;
         }
         if (City.Transmission < 1.)
         {
@@ -483,9 +539,57 @@ FSeaSample SampleSea(FVector2D XYm, double TimeS, double DepthM, double Scale, b
     return EvaluateSea<true>(XYm, TimeS, DepthM, Scale, bCoralPass);
 }
 
+FSeaSample SampleBowSea(FVector2D XYm, FSeaFrame Frame, bool bCoralPass, const FTrafficWater& Traffic)
+{
+    const FSeaSample Wave=Traffic.At(XYm,Frame.TimeS,true);
+    return EvaluateSea<true>(XYm,Frame.TimeS,0.,Frame.Scale,bCoralPass,FVector2D::ZeroVector,
+        Wave.HeightM,Wave.SurfaceRiseMps,Wave.Gradient);
+}
+
 double SeaHeight(FVector2D XYm, FSeaFrame Frame, bool bCoralPass, double DisturbanceM)
 {
     return EvaluateSea<false>(XYm, Frame.TimeS, 0, Frame.Scale, bCoralPass, FVector2D::ZeroVector, DisturbanceM).HeightM;
+}
+
+FVector FWaterplaneMotion::Fit(FVector2D ForeM, FVector2D AftM, FVector2D SpanM)
+{
+    // At each station X is port, Y is starboard. Common-mode heave and pitch
+    // must not roll the hull, even with a steep crest under the bow alone.
+    const FVector2D Sides = .5*(ForeM+AftM);
+    return {.5*(Sides.X+Sides.Y),
+        FMath::RadiansToDegrees(FMath::Atan2(.5*(ForeM.X+ForeM.Y-AftM.X-AftM.Y),SpanM.X)),
+        FMath::RadiansToDegrees(FMath::Atan2(Sides.X-Sides.Y,SpanM.Y))};
+}
+
+void FWaterplaneMotion::Advance(FVector Target, FVector Rates, double Dt, double Wet)
+{
+    if (Dt<=0.)
+    {
+        Pose=Target;
+        Velocity=FVector::ZeroVector;
+        return;
+    }
+    // Exact critically damped response while afloat. When the hull clears
+    // a crest it keeps its angular momentum and only gravity acts in heave.
+    for (int32 Axis=0; Axis<3; ++Axis)
+    {
+        const double Rate=Rates[Axis], Decay=FMath::Exp(-Rate*Dt);
+        const double Offset=Pose[Axis]-Target[Axis], Slope=Velocity[Axis]+Rate*Offset;
+        const double AirAcceleration=Axis==0 ? -Gravity : 0.;
+        const double FreePose=Pose[Axis]+(Velocity[Axis]+.5*AirAcceleration*Dt)*Dt;
+        const double FreeSpeed=Velocity[Axis]+AirAcceleration*Dt;
+        Pose[Axis]=FMath::Lerp(FreePose,Target[Axis]+(Offset+Slope*Dt)*Decay,Wet);
+        Velocity[Axis]=FMath::Lerp(FreeSpeed,(Velocity[Axis]-Rate*Slope*Dt)*Decay,Wet);
+        // The kinematic rider and boarding sweep require an upright hull.
+        // Leave six degrees beyond the supported trim/bank for a jump,
+        // then arrest outward rotation on prolonged flight over a storm trough.
+        const double Limit=Axis==1 ? 24. : 38.;
+        if (Axis>0 && FMath::Abs(Pose[Axis])>Limit)
+        {
+            Pose[Axis]=FMath::Clamp(Pose[Axis],-Limit,Limit);
+            if (Pose[Axis]*Velocity[Axis]>0.) Velocity[Axis]=0.;
+        }
+    }
 }
 
 FBoatWake FBoatWake::FromMotion(FVector2D CenterM, FVector2D Bow, FVector2D VelocityMps, double YawRadPerSec)
@@ -545,7 +649,7 @@ FSeaSample FWakeHistory::At(FVector2D XYm, double TimeS) const
     return Result;
 }
 
-void FTrafficTrail::Record(FVector2D Stern, FVector2D Direction, float Speed, float Power, float Now)
+void FTrafficTrail::Record(FVector2D Stern, FVector2D Direction, float Speed, float Power, float Now, float Contact)
 {
     if (LastUpdate >= 0 && (Now < LastUpdate || Now-LastUpdate>2.f ||
         FVector2D::DistSquared(Stern,{Mark[0].R,Mark[0].G})>FMath::Square(FMath::Max(35.f,LengthM))))
@@ -554,15 +658,31 @@ void FTrafficTrail::Record(FVector2D Stern, FVector2D Direction, float Speed, fl
         LastSample=-1;
     }
     const float Interval=FMath::Clamp(.52f*LengthM/FMath::Max(2.f,Speed),1.25f,13.5f);
-    if (Axis[1].A<=0 || Now-LastSample>=Interval)
+    // Keep speed for propagation even when the hull is clear of the water.
+    // Sample take-off and landing before the usual distance interval elapses.
+    const float Wet=1.f+FMath::Clamp(Contact,0.f,1.f);
+    const bool bCanSample=Now-LastSample>=.18f;
+    const bool bLiftOrLand=bCanSample && FMath::Abs(Wet-Axis[1].A)>.58f;
+    bool bTurning=false;
+    if (bCanSample && LengthM<65.f && Speed>.65f && Contact>0.f && Axis[1].A>0.f)
+    {
+        // A 1.25 s chord cuts metres off a planing turn. For a circular arc
+        // the midpoint error is approximately chord * change in heading / 8.
+        // Keep the full history on straight runs and bound tight turns to 20°.
+        const FVector2D Previous(Axis[1].R,Axis[1].G);
+        const FVector2D Chord=Stern-FVector2D(Mark[1].R,Mark[1].G);
+        const double Error=FMath::Abs(FVector2D::CrossProduct(Chord,Direction-Previous))*.125;
+        bTurning=FVector2D::DotProduct(Direction,Previous)<.94 || Error>FMath::Max(.25,.2*BeamM);
+    }
+    if (Axis[1].A<=0 || Now-LastSample>=Interval || bLiftOrLand || bTurning)
     {
         for (int32 I=Samples-1; I>=2; --I) { Mark[I]=Mark[I-1]; Axis[I]=Axis[I-1]; }
         Mark[1]={float(Stern.X),float(Stern.Y),Now,Speed};
-        Axis[1]={float(Direction.X),float(Direction.Y),Power,1.f};
+        Axis[1]={float(Direction.X),float(Direction.Y),Power,Wet};
         LastSample=Now;
     }
     Mark[0]={float(Stern.X),float(Stern.Y),Now,Speed};
-    Axis[0]={float(Direction.X),float(Direction.Y),Power,1.f};
+    Axis[0]={float(Direction.X),float(Direction.Y),Power,Wet};
     LastUpdate=Now;
     Bounds=FBox2D(ForceInit);
     for (int32 I=0; I<Samples; ++I)
@@ -604,40 +724,64 @@ FSeaSample FTrafficTrail::At(FVector2D P, float Now) const
 {
     FSeaSample Out;
     if (!Bounds.bIsValid || !Bounds.IsInsideOrOn(P)) return Out;
-    double Nearest=1.e30;
-    for (int32 I=1; I<Samples && Axis[I].A>0; ++I)
+    // The Kelvin field belongs to the nearest advected segment. Share
+    // endpoints between chords and solve the wave only for the winner.
+    const auto Group=[&](int32 I)
     {
-        const auto A=Mark[I-1], B=Mark[I];
-        const FVector2D DA(Axis[I-1].R,Axis[I-1].G), DB(Axis[I].R,Axis[I].G);
-        const FVector2D PA(A.R,A.G), PB(B.R,B.G);
-        const FVector2D G=PA+DA*(.40*A.A*(Now-A.B));
-        const FVector2D Segment=PB+DB*(.40*B.A*(Now-B.B))-G;
-        const double Frac=FMath::Clamp(FVector2D::DotProduct(P-G,Segment)/FMath::Max(.001,Segment.SizeSquared()),0.,1.);
-        const double Dist=(P-G-Frac*Segment).SizeSquared();
-        if (Dist>=Nearest) continue;
-        Nearest=Dist;
-        const FVector2D Dir=FMath::Lerp(DA,DB,Frac).GetSafeNormal();
-        const FVector2D Across(-Dir.Y,Dir.X), Delta=P-FMath::Lerp(PA,PB,Frac);
-        const double Age=Now-FMath::Lerp(A.B,B.B,Frac), U=FMath::Lerp(A.A,B.A,Frac);
-        const double Along=FVector2D::DotProduct(Delta,Dir), Aft=U*Age-Along;
-        const double Span=FMath::Max(2.,.42*LengthM+1.3*U);
-        const double Envelope=1.-FMath::SmoothStep(.22*Span,Span,FMath::Max(.40*U*Age-Along,Along-.40*U*Age-.92*LengthM));
-        const Real4 Wave=SailingWaterMath().Kelvin(Aft,FVector2D::DotProduct(Delta,Across),U,LengthM,BeamM,0.);
-        Out.HeightM=Envelope*Wave.x;
-        Out.Gradient=Envelope*(-Dir*Wave.y+Across*Wave.z);
+        const auto& M=Mark[I];
+        return FVector2D(M.R,M.G)+FVector2D(Axis[I].R,Axis[I].G)*(.40*M.A*(Now-M.B));
+    };
+    FVector2D Start=Group(0);
+    double Nearest=1.e30, Frac=0.;
+    int32 I=INDEX_NONE;
+    for (int32 J=1; J<Samples && Axis[J].A>0; ++J)
+    {
+        const FVector2D End=Group(J), Segment=End-Start, Offset=P-Start;
+        const double U=FMath::Clamp(FVector2D::DotProduct(Offset,Segment)/FMath::Max(.001,Segment.SizeSquared()),0.,1.);
+        const double Dist=(Offset-U*Segment).SizeSquared();
+        if (Dist<Nearest)
+        {
+            Nearest=Dist;
+            Frac=U;
+            I=J;
+        }
+        Start=End;
     }
+    if (I==INDEX_NONE) return Out;
+    const auto& A=Mark[I-1];
+    const auto& B=Mark[I];
+    const FVector2D DA(Axis[I-1].R,Axis[I-1].G), DB(Axis[I].R,Axis[I].G);
+    const FVector2D PA(A.R,A.G), PB(B.R,B.G);
+    const FVector2D Dir=FMath::Lerp(DA,DB,Frac).GetSafeNormal();
+    const FVector2D Across(-Dir.Y,Dir.X), Delta=P-FMath::Lerp(PA,PB,Frac);
+    const double Age=Now-FMath::Lerp(A.B,B.B,Frac), U=FMath::Lerp(A.A,B.A,Frac);
+    const double Along=FVector2D::DotProduct(Delta,Dir), Aft=U*Age-Along;
+    const double Span=FMath::Max(2.,.42*LengthM+1.3*U);
+    const double Wet=FMath::Lerp(Axis[I-1].A,Axis[I].A,Frac)-1.;
+    const double Envelope=Wet*(1.-FMath::SmoothStep(.22*Span,Span,FMath::Max(.40*U*Age-Along,Along-.40*U*Age-.92*LengthM)));
+    if (Envelope==0.) return Out;
+    const Real4 Wave=SailingWaterMath().Kelvin(Aft,FVector2D::DotProduct(Delta,Across),U,LengthM,BeamM,0.,bTwinHull);
+    Out.HeightM=Envelope*Wave.x;
+    Out.Gradient=Envelope*(-Dir*Wave.y+Across*Wave.z);
+    // The phase pattern advances along the recorded heading at emission
+    // speed. Its envelope drifts more slowly.
+    Out.SurfaceRiseMps=Envelope*U*Wave.y;
+    Out.VelocityMps.Z=Out.SurfaceRiseMps;
     return Out;
 }
 
-FSeaSample FTrafficWater::At(FVector2D P,float Now) const
+FSeaSample FTrafficWater::At(FVector2D P,float Now,bool bExcludeYacht) const
 {
     FSeaSample Total;
     for (const auto& Trail : Trails)
     {
+        if (bExcludeYacht && Trail.bTwinHull) continue;
         const FSeaSample Wave=Trail.At(P,Now);
         Total.HeightM+=Wave.HeightM;
         Total.Gradient+=Wave.Gradient;
+        Total.SurfaceRiseMps+=Wave.SurfaceRiseMps;
     }
+    Total.VelocityMps.Z=Total.SurfaceRiseMps;
     return Total;
 }
 
@@ -791,12 +935,21 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
         {
             const FVector Station = Point({ X, Y, -StaticDraftM });
             const FVector2D XY(Station);
-            double DisturbanceM=0.;
+            double DisturbanceM=0., TrafficRiseMps=0.;
             if (Impacts) DisturbanceM+=Impacts->At(XY,TimeS).HeightM;
             if (Wake) DisturbanceM+=Wake->At(XY,TimeS).HeightM;
-            if (Traffic) DisturbanceM+=Traffic->At(XY,TimeS).HeightM;
+            if (Traffic)
+            {
+                const FSeaSample Train=Traffic->At(XY,TimeS);
+                DisturbanceM+=Train.HeightM;
+                // A station riding with a crest sees no rise. A crossing
+                // wake loads the near pontoon first. Limit short-wave slams
+                // so a sharp local slope cannot lift the whole waterplane.
+                const double Encounter=Train.SurfaceRiseMps+FVector2D::DotProduct(Train.Gradient,FVector2D(VelocityAt(Station)));
+                TrafficRiseMps=FMath::Clamp(Encounter,-1.8,1.8);
+            }
             const FSeaSample Sea=EvaluateSea<true,true>(XY,TimeS,StaticDraftM,SeaScale,bCoralPass,
-                FVector2D(State.VelocityMps),DisturbanceM);
+                FVector2D(State.VelocityMps),DisturbanceM,TrafficRiseMps);
             const double Depth = Sea.HeightM-Station.Z;
             const double Wet = FMath::SmoothStep(0.,StaticDraftM*.55,Depth);
             WetStations += Wet;
@@ -1028,7 +1181,10 @@ FLoads CalculateLoads(const FRigidState& State, const FHelm& Helm, double TimeS,
             const double Limit = FMath::Abs(Thrust)/MassKg+Brake;
             // Turning expends power even while the engine governor holds speed.
             const double TurnDrag = .24*Running*FMath::Min(2.35,FMath::Abs(GroundSurge*YawRate))*FMath::Abs(Steer);
-            const double Accel = FMath::Clamp(Error*.8,-Limit,Limit) - FMath::Sign(GroundSurge)*TurnDrag;
+            // The governor replaces longitudinal forces in proportion to
+            // screw immersion. Preserve the bow's entry loss in that share.
+            const double EntryDrag=FMath::SmoothStep(3.,7.,GroundSurge)*FMath::Min(.8,BowDrag/MassKg);
+            const double Accel = FMath::Clamp(Error*.8,-Limit,Limit) - FMath::Sign(GroundSurge)*TurnDrag - EntryDrag;
             const double ForceAlong = FVector::DotProduct(Loads.ForceN,Heading);
             Loads.ForceN += Heading*((MassKg*Accel-ForceAlong)*PropWet*FMath::SmoothStep(0.,.06,FMath::Abs(Drive)));
         }

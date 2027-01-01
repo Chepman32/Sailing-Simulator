@@ -6,6 +6,7 @@
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/Material.h"
 #include "SailingIslandCoast.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -148,6 +149,9 @@ FDeposit Deposit(FIntPoint Tile, EKind Type, int32 Slot)
 USailingSeabed::USailingSeabed()
 {
     using namespace Sailing::Seabed;
+    static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> Sediment(
+        TEXT("/Game/Coastal/Materials/MI_OffshoreSediment"), LOAD_NoWarn);
+    OffshoreSediment=Sediment.Get();
     for (int32 Index = 0; Index < int32(EKind::Count); ++Index)
     {
         const FString Name = MeshName(EKind(Index)).ToString();
@@ -187,6 +191,19 @@ void USailingSeabed::Populate(bool bCoralPass)
         Terrain->AddInstanceComponent(Bed);
         Bed->SetMobility(EComponentMobility::Static);
         Bed->SetStaticMesh(Models[Index]);
+        // A draw shares one material across all its instances. Check the
+        // upper bound of every tile, including the cave roof, before omitting
+        // shoreline shading. Leave rock slots and mixed-depth meshes alone.
+        const FBox Local=Models[Index]->GetBoundingBox();
+        if (OffshoreSediment && Local.IsValid && !Tiles[Index].ContainsByPredicate(
+            [&Local](const FTransform& Pose) { return Local.TransformBy(Pose).Max.Z > FullSedimentZCm; }))
+        {
+            for (int32 Slot=0; Slot<Models[Index]->GetStaticMaterials().Num(); ++Slot)
+            {
+                if (Models[Index]->GetMaterial(Slot)==OffshoreSediment->GetMaterial())
+                    Bed->SetMaterial(Slot,OffshoreSediment);
+            }
+        }
         Bed->SetCollisionObjectType(ECC_WorldStatic);
         Bed->SetCollisionResponseToAllChannels(ECR_Ignore);
         Bed->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);

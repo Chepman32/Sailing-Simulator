@@ -4,6 +4,8 @@
 #include "SailingJetSki.h"
 #include "SailingIslandCoast.h"
 #include "SailingMegaIsland.h"
+#include "SailingMissionGuide.h"
+#include "SailingPortState.h"
 
 #include "Engine/Canvas.h"
 #include "CanvasItem.h"
@@ -168,20 +170,62 @@ void FSailingChart::RefreshDiscoveries(const ASailingYachtPawn& Yacht)
 {
     // Set the initial course once. Keep a manual pin and respect Delete.
     const auto* City=Yacht.Meridian();
+    RefreshMission(Yacht);
     const auto Target=City ? City->ContractLocation() : TOptional<FVector2D>{};
     if (LastDelivery!=Target)
     {
         LastDelivery=Target;
-        if (Waypoint && WaypointName==TEXT("Delivery")) ClearWaypoint();
-        if (Target && !Waypoint) SetWaypoint(*Target,Yacht);
+        if (Target && !Waypoint)
+            SetMission(*Target,TEXT("Delivery"),Yacht,ESailingMission::Delivery,City->PhoneAccount().Active);
     }
-    if (PinnedSurvey!=INDEX_NONE && (!Yacht.Meridian() || !Yacht.Meridian()->SurveyLocation(PinnedSurvey))) ClearWaypoint();
+    // Fieldwork can start at the tower as well as in the handset. Only
+    // introduce it once, and leave an existing course alone.
+    const int32 Chapter=City && City->PhoneAccount().SurveyStage==1 ? City->PhoneAccount().SurveyChapter : INDEX_NONE;
+    if (Chapter!=LastResearch)
+    {
+        LastResearch=Chapter;
+        if (Chapter!=INDEX_NONE && !Waypoint)
+            if (const auto Site=Sailing::Missions::Target(Yacht,ESailingMission::Research,Chapter))
+                SetMission(Site->PositionM,Site->Title,Yacht,ESailingMission::Research,Chapter,Site->ElevationM);
+    }
     if (!bWreckMarked && Yacht.Meridian())
         if (const auto Place = Yacht.Meridian()->ChartedWreckM())
         {
             Marks.Add({TEXT("Pirate ship"), *Place});
             bWreckMarked = true;
         }
+}
+
+void FSailingChart::RefreshMission(const ASailingYachtPawn& Yacht)
+{
+    if (Mission==ESailingMission::None) return;
+    if (Mission==ESailingMission::Service)
+    {
+        if (WaypointOffsetM(Yacht).Size2D()<8.) ClearMission();
+        return;
+    }
+    const auto* City=Yacht.Meridian();
+    if (!City || (Mission==ESailingMission::Cache && !City->SurveyLocation(TargetIndex)) ||
+        (Mission==ESailingMission::Research && (City->PhoneAccount().SurveyChapter!=TargetIndex || City->PhoneAccount().SurveyStage!=1)) ||
+        (Mission==ESailingMission::Delivery && City->PhoneAccount().Active!=TargetIndex))
+    {
+        ClearMission();
+        return;
+    }
+    // Order targets can require a local world query. Avoid regenerating the
+    // landing preview until the destination actually changes.
+    const double Now=Yacht.GetWorld()->GetTimeSeconds();
+    if (Now<NextTargetRefresh) return;
+    NextTargetRefresh=Now+(Mission==ESailingMission::Order ? 2. : 1.);
+    const auto Target=Sailing::Missions::Target(Yacht,Mission,TargetIndex);
+    if (!Target) { ClearMission(); return; }
+    if (!Waypoint || !Waypoint->Equals(Target->PositionM,.01))
+    {
+        Waypoint=Target->PositionM;
+        RefreshArrival(Yacht);
+    }
+    if (WaypointName!=Target->Title) WaypointName=Target->Title;
+    TargetElevationM=Target->ElevationM;
 }
 
 void FSailingChart::Track(const ASailingYachtPawn& Yacht)
@@ -266,7 +310,7 @@ void FSailingChart::RecoverBuoy(ASailingDiveBuoy& Buoy)
 void FSailingChart::SetWaypoint(FVector2D PositionM, const ASailingYachtPawn& Yacht)
 {
     double Best = FMath::Square(14. * MetersPerPixel);
-    PinnedSurvey=INDEX_NONE;
+    ClearWaypoint();
     Waypoint = PositionM;
     WaypointName = TEXT("Custom waypoint");
     const auto Consider = [&](FVector2D Place, const FString& Label, int32 SurveyIndex=INDEX_NONE) {
@@ -275,7 +319,7 @@ void FSailingChart::SetWaypoint(FVector2D PositionM, const ASailingYachtPawn& Ya
         Best = Distance;
         Waypoint = Place;
         WaypointName = Label;
-        PinnedSurvey=SurveyIndex;
+        TargetIndex=SurveyIndex;
     };
     for (const FMark& Mark : Marks) Consider(Mark.Position, Mark.Name);
     for (const FIsland& Island : Land) Consider(Island.Center, Island.Name);
@@ -292,11 +336,45 @@ void FSailingChart::SetWaypoint(FVector2D PositionM, const ASailingYachtPawn& Ya
         if (const auto Target=City->ContractLocation(); Target &&
             FVector2D::DistSquared(PositionM,*Target)<FMath::Square(14.*MetersPerPixel))
         {
-            Waypoint=*Target;
-            WaypointName=TEXT("Delivery");
-            PinnedSurvey=INDEX_NONE;
+            SetMission(*Target,TEXT("Delivery"),Yacht,ESailingMission::Delivery,City->PhoneAccount().Active);
+            return;
         }
+    if (TargetIndex!=INDEX_NONE)
+    {
+        const auto Site=Yacht.Meridian()->SurveyLocation(TargetIndex);
+        if (Site)
+        {
+            SetMission(*Waypoint,TEXT("Sonar contact"),Yacht,ESailingMission::Cache,TargetIndex,Site->Z*.01);
+            return;
+        }
+    }
     RefreshArrival(Yacht);
+}
+
+void FSailingChart::SetMission(FVector2D PositionM,const FString& LocalizedTitle,const ASailingYachtPawn& Yacht,
+                               ESailingMission Kind,int32 Index,TOptional<double> ElevationM)
+{
+    // Explicit destinations (including shop links) bypass the chart's click
+    // radius. A nearby buoy or delivery must never steal the route.
+    Mission=Kind;
+    TargetIndex=Index;
+    TargetElevationM=ElevationM;
+    Waypoint=PositionM;
+    WaypointName=LocalizedTitle;
+    NextTargetRefresh=Yacht.GetWorld()->GetTimeSeconds()+(Kind==ESailingMission::Order ? 2. : 1.);
+    if (Kind==ESailingMission::Delivery && Yacht.Meridian()) LastDelivery=Yacht.Meridian()->ContractLocation();
+    if (Kind==ESailingMission::Research) LastResearch=Index;
+    RefreshArrival(Yacht);
+}
+
+void FSailingChart::ClearWaypoint()
+{
+    Waypoint.Reset();
+    Landing.Reset();
+    WaypointName.Reset();
+    Mission=ESailingMission::None;
+    TargetIndex=INDEX_NONE;
+    TargetElevationM.Reset();
 }
 
 void FSailingChart::RefreshArrivalAt(FVector2D Pin,const ASailingYachtPawn& Yacht)
@@ -314,15 +392,27 @@ FString FSailingChart::ArrivalReadout() const
         Loc::Format(TEXT("{0} · Green ring marks arrival"),{Surface});
 }
 
+FVector FSailingChart::WaypointOffsetM(const ASailingYachtPawn& Yacht) const
+{
+    if (!Waypoint) return FVector::ZeroVector;
+    const FVector Here=Yacht.WorldFocus()*.01;
+    return FVector(*Waypoint,TargetElevationM.Get(Here.Z))-Here;
+}
+
+FString FSailingChart::WaypointDistance(const ASailingYachtPawn& Yacht) const
+{
+    const double Distance=WaypointOffsetM(Yacht).Size();
+    return Sailing::Localization::Format(TEXT("{0} m"),{FMath::RoundToInt(Distance)});
+}
+
 FString FSailingChart::WaypointReadout(const ASailingYachtPawn& Yacht) const
 {
     if (!Waypoint.IsSet()) return {};
-    const FVector2D Offset = Waypoint.GetValue() - FVector2D(Yacht.WorldFocus()) * .01;
-    const double Distance = Offset.Size();
+    const FVector Offset=WaypointOffsetM(Yacht);
     const int32 Bearing = FMath::RoundToInt(FMath::RadiansToDegrees(FMath::Atan2(Offset.Y, Offset.X)) + 360.) % 360;
-    const FString Range = Distance >= 1000. ? FString::Printf(TEXT("%.1f km"), Distance * .001) :
-        FString::Printf(TEXT("%.0f m"), Distance);
-    return Distance < 8. ? Sailing::Localization::String(TEXT("At waypoint")) : FString::Printf(TEXT("%s   /   %03d°"), *Range, Bearing);
+    if (Mission==ESailingMission::None && Offset.Size()<8.) return Sailing::Localization::String(TEXT("At waypoint"));
+    const auto Range=WaypointDistance(Yacht);
+    return Offset.Size2D()<.5 ? Range : FString::Printf(TEXT("%s   /   %03d°"),*Range,Bearing);
 }
 
 void FSailingChart::DrawMeridianInset(UCanvas& Canvas,FVector2D TopLeft,double Size,FVector2D WorldM,
@@ -531,7 +621,7 @@ void FSailingChart::Draw(AHUD& HUD, UCanvas& Canvas, UFont& Font, FVector2D Size
     {
         const FLinearColor ResearchInk(.44,.94,.80);
         Diamond(XY(*Survey),10.,ResearchInk,2.4f);
-        if (MetersPerPixel<7.) Text(TEXT("Survey commission"),XY(*Survey)+FVector2D(13,-8),ResearchInk,12);
+        if (MetersPerPixel<7. && Waypoint!=Survey) Text(Sailing::Localization::String(TEXT("Survey commission")),XY(*Survey)+FVector2D(13,-8),ResearchInk,12);
     }
     TArray<FVector2D,TInlineAllocator<4>> Contacts;
     const FLinearColor SonarInk(1.f,.85f,.34f);
@@ -632,7 +722,7 @@ void FSailingChart::Draw(AHUD& HUD, UCanvas& Canvas, UFont& Font, FVector2D Size
             return;
         }
     };
-    if (Delivery) Label(Sailing::Localization::String(TEXT("Delivery")),XY(*Delivery),DeliveryInk,false);
+    if (Delivery) Label(Waypoint==Delivery ? WaypointCaption() : Sailing::Localization::String(TEXT("Delivery")),XY(*Delivery),DeliveryInk,false);
     if (Waypoint && (!Delivery || *Waypoint!=*Delivery)) Label(WaypointCaption(), XY(Waypoint.GetValue()), RouteInk, false);
     for (const FVector2D At : Contacts)
         if (!Waypoint || !XY(*Waypoint).Equals(At,1.)) Label(Sailing::Localization::String(TEXT("Sonar contact")),At,SonarInk,false);

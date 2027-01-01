@@ -378,7 +378,39 @@ struct SailingWaterMath
                      -(d1*t1+d2*t2)*beam/lateral,0);
     }
 
-    Real4 Kelvin(Real aft, Real beam, Real speed, Real hull, Real breadth, Real footprint)
+    // Inside the bow's near field the far-field Kelvin solution misses the
+    // water pushed up the flare and out beyond the chine. Carry a pressure
+    // ridge on each side, detached earlier on a planing hull. Distances in m.
+    Real4 BowShoulder(Real x, Real beam, Real speed, Real hull, Real breadth, Real footprint)
+    {
+        Real reach=.68*hull+min(1.45*speed,3*hull);
+        if (x<=0 || x>=reach) return Real4(0,0,0,0);
+        Real fr=speed/sqrt(9.81*hull);
+        Real start=.14*hull+.24*breadth;
+        Real t=saturate(x/start), flare=t*t*(3-2*t), flareD=6*t*(1-t)/start;
+        Real spread=.055+.19*smoothstep(.15,.55,fr);
+        spread*=min(1.,.96/max(.01,fr));
+        Real center=breadth*(.22+.29*flare)+spread*x;
+        Real lateral=sqrt(beam*beam+.0004);
+        Real radius=.48+.16*breadth+.073*x;
+        Real q=(lateral-center)/radius;
+        if (abs(q)>=1) return Real4(0,0,0,0);
+        // d/dq [q(1-q²)^3] has zero integral. Water lifted into the
+        // shoulder is removed from the troughs, with C1 compact support.
+        Real a=1-q*q, ridge=a*a*(1-7*q*q), slope=-6*q*a*(3-7*q*q);
+        Real qD=-(.29*breadth*flareD+spread+.073*q)/radius;
+        Real end=saturate((reach-x)/(.82*reach)), fade=end*end*(3-2*end);
+        Real fadeD=-6*end*(1-end)/(.82*reach);
+        Real limit=.125+.032*breadth, head=.023*speed*speed;
+        Real filter=1-smoothstep(.28,.84,footprint/(.48+.16*breadth));
+        Real height=filter*smoothstep(.65,2.4,speed)*limit*head/(limit+head);
+        Real amp=height*flare*fade;
+        Real air=.82*flare*fade*smoothstep(.045,.15,height)*(1-smoothstep(.07,.55,abs(q-.05)));
+        return Real4(amp*ridge,height*(flareD*fade+flare*fadeD)*ridge+amp*slope*qD,
+                     amp*slope*beam/(lateral*radius),air);
+    }
+
+    Real4 Kelvin(Real aft, Real beam, Real speed, Real hull, Real breadth, Real footprint, bool twinHull)
     {
         if (speed<.65 || hull<=0 || breadth<=0) return Real4(0,0,0,0);
         // The bow parts the water. At the stern the same displaced water closes in.
@@ -392,12 +424,15 @@ struct SailingWaterMath
         // Air is entrained on steep crests by the bow shoulder. The free wave
         // train carries its shape into the distance after the bubbles disperse.
         Real cap=.36*side*smoothstep(.08,.52,bow.x)*(1-smoothstep(.36*breadth,1.50*breadth,fromBow));
-        return Real4(bow.x*weight-.56*stern.x,bow.y*weight-.56*stern.y,bow.z*weight-.56*stern.z,cap);
+        Real4 shoulder=Real4(0,0,0,0);
+        if (!twinHull) shoulder=BowShoulder(fromBow,beam,speed,hull,breadth,footprint);
+        return Real4(bow.x*weight-.56*stern.x+shoulder.x,bow.y*weight-.56*stern.y+shoulder.y,
+                     bow.z*weight-.56*stern.z+shoulder.z,max(cap,shoulder.w));
     }
 
     // A finite wave packet emitted at a fixed world position. Its rings spread
     // after the bow or swimmer has moved on. Return height, XY slope and vertical speed.
-    Real4 Impact(Real dx, Real dy, Real age, Real strength)
+    Real4 RingBand(Real dx, Real dy, Real age, Real strength)
     {
         Real radius = 2.35*age, r2 = dx*dx+dy*dy;
         if (strength <= 0 || age <= 0 || age >= 6 || r2 > (radius+4)*(radius+4))
@@ -414,6 +449,20 @@ struct SailingWaterMath
         return Real4(decay*envelope*shape, dr*dx/r, dr*dy/r,
                      decay*((envT-.49*envelope)*shape - envelope*slope*(2.35+.10*q)/width));
     }
+    // A footfall launches shorter waves than a hull slamming into a trough.
+    // For gravity waves time scales as sqrt(length). Split off the shorter
+    // band so the leading ring outruns the trailing corrugations. Carry the
+    // spatial and temporal chain rule into the contact and lighting samples.
+    Real4 Impact(Real dx, Real dy, Real age, Real strength)
+    {
+        if (strength<=0 || age<=0 || age>=6 || dx*dx+dy*dy>(2.35*age+4)*(2.35*age+4))
+            return Real4(0,0,0,0);
+        Real scale=.46+.54*smoothstep(.04,.18,strength), rate=1/sqrt(scale);
+        Real4 lead=RingBand(dx/scale,dy/scale,age*rate,strength);
+        Real4 tail=RingBand(2.25*dx/scale,2.25*dy/scale,1.5*age*rate,.31*strength);
+        return Real4(lead.x+tail.x,(lead.y+2.25*tail.y)/scale,
+                     (lead.z+2.25*tail.z)/scale,rate*(lead.w+1.5*tail.w));
+    }
     // A fluke displaces a wider patch than a bow. Stretch the packet in both
     // space and time, including the derivative factors for buoyancy and light.
     Real4 WhaleRing(Real dx, Real dy, Real age, Real strength)
@@ -422,7 +471,7 @@ struct SailingWaterMath
         // Wave energy spreads over a circumference growing from a 2.2 m
         // fluke radius at 2.5 m/s. Amplitude falls with its inverse square root.
         Real radius=2.2+2.5*age;
-        Real4 w=Impact(.47*dx,.47*dy,.50*age,.82*strength*sqrt(2.2/radius));
+        Real4 w=RingBand(.47*dx,.47*dy,.50*age,.82*strength*sqrt(2.2/radius));
         return Real4(w.x,.47*w.y,.47*w.z,.50*w.w-1.25*w.x/radius);
     }
 };

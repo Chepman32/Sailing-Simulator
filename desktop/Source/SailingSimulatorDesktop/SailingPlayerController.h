@@ -6,9 +6,12 @@
 #include "SailingHandset.h"
 #include "SailingCargo.h"
 #include "SailingDisplay.h"
+#include "SailingToolBelt.h"
 #include "SailingPlayerController.generated.h"
 
 class ASailingTrialHUD;
+class USailingVoyageMenu;
+enum class EVoyageMenu : uint8;
 class ASailingWeather;
 class ASailingYachtPawn;
 class ASailingSignal;
@@ -38,6 +41,8 @@ public:
     void PostProcessInput(float DeltaTime, bool bGamePaused) override;
     void FlushPressedKeys() override;
     ESailingPanel GetPanel() const { return Panel; }
+    const FSailingToolBelt& Tools() const { return Belt; }
+    bool CanEquip(const ASailingYachtPawn& Yacht) const;
     FString CollectionHint() const;
     int32 GetPhonePage() const { return int32(Handset.App); }
     const Sailing::Phone::FTouch& PhoneTouch() const { return Touch; }
@@ -55,6 +60,9 @@ public:
     FSailingPausePageChanged OnPausePageChanged;
     void OpenPausePage(ESailingPausePage Page);
     void BackFromPause();
+    void OpenVoyageMenu(EVoyageMenu Page);
+    void CloseVoyageMenu();
+    USailingVoyageMenu* VoyageMenu() const { return MenuWidget.Get(); }
     static constexpr float MinMouseSensitivity=.25f, MaxMouseSensitivity=2.5f;
     float MouseSensitivity() const { return MouseScale; }
     void SetMouseSensitivity(float Value);
@@ -95,9 +103,14 @@ public:
 
 private:
     friend class ASailingMegaIsland;
+    friend class USailingVoyageState;
+    friend class USailingVoyageSession;
+    UPROPERTY(Transient) TObjectPtr<USailingVoyageMenu> MenuWidget;
     EMeridianService PortService{};
     void MeridianAction(ASailingYachtPawn& Yacht, int32 Index);
     enum class EDrag : uint8 { None, View, Throttle, Chart };
+    void StartVoyageSession();
+    void AdvanceVoyageClock(float Delta);
     void OpenPanel(ESailingPanel Next);
     void ClosePanel();
     void TravelToPin(ASailingYachtPawn& Yacht);
@@ -129,7 +142,12 @@ private:
     float MouseScale = 1.f;
     bool bMouseScaleDirty = false;
     void ToggleSkipper(ASailingYachtPawn& Yacht, bool bCastOff = false);
-    void Signal(ASailingYachtPawn& Yacht, FKey Key);
+    FSailingToolBelt Belt;
+    // Sand that has been cut must finish settling even if the player stows the shovel.
+    TWeakObjectPtr<class USailingSandSpray> MovingSand;
+    bool ToolInput(ASailingYachtPawn& Yacht, const FInputKeyEventArgs& Params);
+    void AdvanceTools(ASailingYachtPawn& Yacht, float Dt);
+    void Signal(ASailingYachtPawn& Yacht, FKey Key, bool bHandheld = false);
     void EndSignalView(ASailingYachtPawn& Yacht);
     void Notice(FString Message);
     void PressPointer(FVector2D Position, ASailingYachtPawn& Yacht, ASailingTrialHUD* HUD);
@@ -157,6 +175,7 @@ private:
     bool PhoneKey(FKey Key);
     int32 SelectedHabitat = INDEX_NONE;
     void UsePhone(int32 Index);
+    void UseMission(int32 Index,ASailingYachtPawn& Yacht,USailingWallet& Wallet);
     ESailingPausePage Pause = ESailingPausePage::Menu;
     EDrag Drag = EDrag::None;
     FVector2D PressPosition = FVector2D::ZeroVector;

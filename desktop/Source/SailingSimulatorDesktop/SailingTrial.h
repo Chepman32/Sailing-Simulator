@@ -26,6 +26,7 @@ class ASailingWeather;
 class ASailingJetSki;
 class ASailingPlayerController;
 class USailingExplorer;
+class USailingHandTools;
 class USailingEntryBubbles;
 class USailingMarineTraffic;
 class USailingCrabs;
@@ -117,12 +118,14 @@ public:
     bool DeckWall(FVector From, FVector To) const;
 
 private:
+    friend class USailingVoyageState;
     UPROPERTY() TObjectPtr<USailingHullComponent> Hull;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> HullVisual;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> MainSail;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Catamaran;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> SkipperModel;
     UPROPERTY() TObjectPtr<USailingExplorer> SkipperView;
+    UPROPERTY() TObjectPtr<USailingHandTools> HandTools;
     UPROPERTY(Transient) TArray<TObjectPtr<ASailingJetSki>> JetSkiFleet;
     UPROPERTY() TObjectPtr<USailingEntryBubbles> Bubbles;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Rig;
@@ -144,6 +147,10 @@ private:
     Sailing::FHelm Helm;
     FCriticalSection HelmMutex;
     Sailing::FHelm PhysicsHelm;
+    // Accessed under HelmMutex. Chaos restarts its clock on level travel.
+    TOptional<float> ResumeSeaTime;
+    float SeaTimeOffset=0.f;
+    bool bVoyageEvent=false;
     Sailing::FMooringDrive MooringDrive, PhysicsMooringDrive;
     enum class EBerthing : uint8 { Idle, Braking, Following, Securing, Stopping, Stopped };
     using FMooringRoute = TArray<Sailing::FMooringPose, TInlineAllocator<4>>;
@@ -179,6 +186,8 @@ private:
     void ActivateView();
     void UpdateView(float DeltaSeconds);
     float HandsetLift = 0.f;
+    bool bToolCamera = false;
+    bool UsingHelmEye() const { return (View==EYachtView::Helm || HandsetLift>0.f || bToolCamera) && !bCinematic; }
     EYachtView View = EYachtView::Chase;
     float ViewPitch = 0;
     float ReadingYaw = 0, ReadingPitch = -3;
@@ -234,6 +243,11 @@ private:
     UPROPERTY(Transient) TObjectPtr<UTexture2D> RockWash;
     uint32 SentWakeRevision = MAX_uint32;
     Sailing::FSeaFrame PreviousSurfaceFrame{};
+    // Parameter indices are local to one dynamic material instance.
+    TWeakObjectPtr<UMaterialInstanceDynamic> WaveOwner;
+    int32 WaveIndices[Sailing::SeaWaveCount]{};
+    TOptional<float> UploadedPreviousScale;
+    uint32 ActiveModes = 0;
     UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> SurfaceTiles;
 };
 
@@ -262,6 +276,7 @@ private:
     UPROPERTY() TObjectPtr<UMaterialInterface> PhoneLayer;
     TSharedPtr<struct FPhoneProjection> PhoneProjection;
     bool DrawDeckPanel(const ASailingPlayerController& Player, const ASailingYachtPawn& Yacht, FVector2D Size);
+    bool DrawTools(const ASailingPlayerController& Player, FVector2D Size);
     UPROPERTY() TObjectPtr<ASailingWeather> Weather;
     UPROPERTY() TObjectPtr<UTexture2D> HelmAtlas;
     UPROPERTY() TObjectPtr<UTexture2D> InventoryArt;
@@ -312,5 +327,6 @@ class ASailingTrialMode : public AGameModeBase
 
 public:
     ASailingTrialMode();
+    void InitializeHUDForPlayer_Implementation(APlayerController* NewPlayer) override;
     virtual void RestartPlayer(AController* NewPlayer) override;
 };

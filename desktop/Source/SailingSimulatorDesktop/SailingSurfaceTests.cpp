@@ -1,16 +1,21 @@
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "ProceduralMeshComponent.h"
 #include "SailingGroundCover.h"
 #include "SailingHullComponent.h"
 #include "SailingMegaIsland.h"
 #include "SailingPhysics.h"
+#include "SailingSeabed.h"
 #include "SailingTrial.h"
 #include "SailingWeather.h"
 
@@ -43,6 +48,108 @@ bool FSailingHullContacts::RunTest(const FString&)
     TestTrue(TEXT("The roof of the passage blocks upward movement"),Hit({0,0,0},{0,0,125}));
     for (double Y : {-200.,200.})
         TestTrue(TEXT("The curved bow blocks the waterline"),Hit({610,Y,0},{425,Y,0}));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingWaterTiles,"Sailing.Coast.WaterTiles",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FSailingWaterTiles::RunTest(const FString&)
+{
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    if (!TestNotNull(TEXT("Playable world"),World)) return false;
+    TActorIterator<ASailingSea> Sea(World);
+    if (!TestTrue(TEXT("Ocean loaded"),bool(Sea))) return false;
+    TInlineComponentArray<UProceduralMeshComponent*> Tiles(*Sea);
+    TMap<FVector,FVector2D> Footprints;
+    int32 Triangles=0, CentreTiles=0;
+    for (auto* Tile : Tiles)
+    {
+        const auto* Section=Tile->GetProcMeshSection(0);
+        if (!TestNotNull(TEXT("Every ocean tile has a section"),Section)) return false;
+        TestTrue(TEXT("Every tile uses the shared wave material"),Tile->GetMaterial(0)==Sea->SurfaceMaterial());
+        TestFalse(TEXT("No empty ocean draws"),Section->ProcIndexBuffer.IsEmpty());
+        const FBox& Bounds=Section->SectionLocalBox;
+        if (Bounds.IsInsideOrOn(FVector::ZeroVector)) ++CentreTiles;
+        TestTrue(TEXT("Bounds include wave displacement"),Bounds.Min.Z<=-1800. && Bounds.Max.Z>=1800.);
+        Triangles+=Section->ProcIndexBuffer.Num()/3;
+        for (const auto& Vertex : Section->ProcVertexBuffer)
+        {
+            const FVector2D& UV=Footprints.FindOrAdd(Vertex.Position,Vertex.UV0);
+            if (UV!=Vertex.UV0)
+            {
+                AddError(TEXT("Wave footprints differ on a shared tile edge"));
+                return false;
+            }
+        }
+    }
+    TestEqual(TEXT("Only one tile contains the camera anchor"),CentreTiles,1);
+    // The 128-cell grid keeps the 20.16 m half-width. The offshore rings
+    // halve their perimeter three times as radial spacing increases.
+    constexpr int32 NearPositions=129*129;
+    constexpr int32 HorizonEdges=64;
+    constexpr int32 Positions=NearPositions+28*512+59*256+10*128+HorizonEdges;
+    int32 NearCount=0, HorizonCount=0;
+    for (const auto& Entry : Footprints)
+    {
+        const double RadiusCm=FMath::Max(FMath::Abs(Entry.Key.X),FMath::Abs(Entry.Key.Y));
+        if (RadiusCm<=2016.01) ++NearCount;
+        if (FMath::IsNearlyEqual(RadiusCm,3800000.,.5)) ++HorizonCount;
+    }
+    TestEqual(TEXT("The complete high density patch surrounds the camera"),NearCount,NearPositions);
+    TestEqual(TEXT("The last ring closes at 38 km"),HorizonCount,HorizonEdges);
+    TestEqual(TEXT("The tiles retain all water positions"),Footprints.Num(),Positions);
+    // A triangulated disk with V vertices and B boundary edges has 2V-2-B faces.
+    TestEqual(TEXT("The tiles retain all water triangles"),Triangles,2*Positions-2-HorizonEdges);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingSeabedLighting,"Sailing.Coast.SeabedLighting",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FSailingSeabedLighting::RunTest(const FString&)
+{
+    using namespace Sailing::Seabed;
+    auto* World=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+    if (!TestNotNull(TEXT("Playable world"),World)) return false;
+    int32 Count=0;
+    for (TActorIterator<AActor> Actor(World); Actor; ++Actor)
+    {
+        TInlineComponentArray<UInstancedStaticMeshComponent*> Layers(*Actor);
+        for (auto* Layer : Layers)
+        {
+            const UStaticMesh* Mesh=Layer->GetStaticMesh();
+            if (!Mesh || !IsTerrain(Mesh->GetFName())) continue;
+            bool bFoundGround=false;
+            for (int32 Slot=0;Slot<Mesh->GetStaticMaterials().Num();++Slot)
+            {
+                UMaterialInterface* Original=Mesh->GetMaterial(Slot);
+                auto* Bound=Layer->GetMaterial(Slot);
+                if (!Original || Original->GetFName()!=TEXT("M_CoastalGround"))
+                {
+                    TestTrue(TEXT("Cave rock keeps its original material"),Original==Bound);
+                    continue;
+                }
+                bFoundGround=true;
+                if (!TestNotNull(TEXT("Offshore material"),Bound)) return false;
+                TestEqual(TEXT("Deep tiles select only sediment"),Bound->GetFName(),FName(TEXT("MI_OffshoreSediment")));
+                TestTrue(TEXT("Wet and dry beach share the original clear coat lighting"),
+                    Original->GetShadingModels().HasOnlyShadingModel(MSM_ClearCoat));
+                TestTrue(TEXT("Only the submerged instance omits the coat lobe"),
+                    Bound->GetShadingModels().HasOnlyShadingModel(MSM_DefaultLit));
+                TestTrue(TEXT("Sediment uses the same ground and physical surface"),
+                    Bound->GetMaterial()==Original && Bound->GetPhysicalMaterial()==Original->GetPhysicalMaterial());
+            }
+            TestTrue(TEXT("Seabed has ground"),bFoundGround);
+            for (int32 I=0; I<Layer->GetInstanceCount(); ++I)
+            {
+                FTransform Pose;
+                if (!TestTrue(TEXT("Even the highest point uses full sediment"),
+                    Layer->GetInstanceTransform(I,Pose,true) &&
+                    Mesh->GetBoundingBox().TransformBy(Pose).Max.Z<=FullSedimentZCm)) return false;
+                ++Count;
+            }
+        }
+    }
+    TestEqual(TEXT("All surveyed seabed tiles are present"),Count,4*Extent*Extent);
     return true;
 }
 

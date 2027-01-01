@@ -22,9 +22,11 @@ public:
     void Update(const ASailingYachtPawn& Yacht);
     Sailing::FPickupTarget Target(const Sailing::FPickupAim& Aim, bool bShore) const;
     const UStaticMesh* ModelFor(Sailing::Cargo::EItem Item) const;
+    TOptional<FVector> OrderFind(Sailing::Cargo::EItem Item, FVector From) const;
     Sailing::Cargo::EItem ItemAt(int32 Index) const { return Sites[Index].Item; }
     bool Collect(int32 Index, USailingWallet& Wallet, int32* DiscoveryCredits=nullptr);
 private:
+    friend class USailingVoyageState;
     static constexpr int32 Side = 9;
     static constexpr int32 DepositSide = 3;
     static constexpr int32 PatchCount = Side * Side;

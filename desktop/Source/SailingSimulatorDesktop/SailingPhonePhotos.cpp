@@ -5,6 +5,8 @@
 #include "SailingExplorer.h"
 #include "SailingPlayerController.h"
 #include "SailingTrial.h"
+#include "SailingWallet.h"
+#include "Engine/GameInstance.h"
 
 using namespace Sailing::Phone;
 
@@ -64,7 +66,9 @@ void FPhonePhotos::Update(ASailingPlayerController& Player,ASailingYachtPawn& Ya
     if (!Result.IsEmpty() && !Capturing())
     {
         State.Feedback=MoveTemp(Result);
-        ClearFeedback=Time+1.6;
+        if (bPhotoStored && State.Practice.Active==Sailing::Missions::ETrial::Photo)
+            State.Feedback=State.Practice.Finish(Yacht,*Player.GetGameInstance()->GetSubsystem<USailingWallet>());
+        ClearFeedback=Time+2.8;
     }
     if (Time>=ClearFeedback) State.Feedback.Reset();
 }
@@ -78,6 +82,7 @@ void FPhonePhotos::Shoot(ASailingPlayerController& Player,ASailingYachtPawn& Yac
         Stamp.GetMillisecond(),*FGuid::NewGuid().ToString().Left(8));
     // Capture the actual first-person render, with the HUD hidden just for this frame.
     // The viewport already knows which parts of the player's body to hide.
+    bPhotoStored=false;
     Result=TEXT("Could not save photo");
     const auto Save=[this,Name](int32 W,int32 H,const auto& Pixels)
     {
@@ -85,6 +90,7 @@ void FPhonePhotos::Shoot(ASailingPlayerController& Player,ASailingYachtPawn& Yac
             FImageUtils::SaveImageByExtension(*(Folder/Name),FImageView(Pixels.GetData(),W,H),94))
         {
             Files.Insert(Name,0);
+            bPhotoStored=true;
             Result=TEXT("Photo saved");
             LoadedPage=INDEX_NONE;
         }

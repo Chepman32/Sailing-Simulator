@@ -19,6 +19,7 @@
 #include "SailingMarineTraffic.h"
 #include "SailingPlayerController.h"
 #include "SailingTrial.h"
+#include "SailingViewportClient.h"
 #include "SailingVoyageSound.h"
 #include "Sound/SoundWave.h"
 #include "UnrealClient.h"
@@ -57,6 +58,42 @@ bool FJetSkiMotionTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FJetSkiContactTest, "Sailing.JetSki.WaterContact",
+    EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FJetSkiContactTest::RunTest(const FString&)
+{
+    const FVector2D Span(1.44,.68), Flat=FVector2D::ZeroVector;
+    constexpr double Dt=1./60.;
+    Sailing::FJetSkiMotion Ski;
+    Ski.SampleContact(Flat,Flat,Span,{.2,0.,24.},.34,0.);
+    TestTrue(TEXT("A starboard bank lifts the port chine"), Ski.BowWet.X<.01 && Ski.BowWet.Y>.99);
+    Ski.SampleContact(Flat,Flat,Span,{.2,0.,-24.},.34,0.);
+    TestTrue(TEXT("A port bank lifts the starboard chine"), Ski.BowWet.Y<.01 && Ski.BowWet.X>.99);
+    Ski.SampleContact(Flat,Flat,Span,{.2,-16.,0.},.34,Dt);
+    Ski.Advance(1.,1.,Dt);
+    TestTrue(TEXT("Exposed intake vents even with the bow in the water"),
+        Ski.IntakeWet==0. && Ski.HullWet>0. && Ski.Jet>0. && Ski.SpeedMps()==0. && Ski.YawRate==0.);
+
+    Ski.VelocityMps={14.,.3};
+    Ski.YawRate=.45;
+    Ski.SampleContact(Flat,Flat,Span,{.9,5.,12.},.34,Dt);
+    const auto Takeoff=Ski;
+    Ski.Advance(-1.,-1.,Dt);
+    TestTrue(TEXT("The airborne hull coasts through a reverse and steering command"),
+        Ski.HullWet==0. && Ski.IntakeWet==0. && Ski.VelocityMps==Takeoff.VelocityMps && Ski.YawRate==Takeoff.YawRate);
+    Ski.SampleContact(Flat,Flat,Span,FVector::ZeroVector,.34,Dt);
+    TestTrue(TEXT("Landing restores propulsion and bounded bow entry"),Ski.IntakeWet==1. &&
+        Ski.BowEntryMps>3. && Ski.BowEntryMps<=6.);
+    auto Settled=Ski;
+    Settled.SampleContact(Flat,Flat,Span,FVector::ZeroVector,.34,Dt);
+    Settled.Advance(1.,0.,Dt);
+    Ski.Advance(1.,0.,Dt);
+    TestTrue(TEXT("Entry sheds speed once, then the pressure clears"),
+        Settled.BowEntryMps==0. && Settled.SpeedMps()>Ski.SpeedMps()+.01);
+    return true;
+}
+
 namespace
 {
 class FRideJetSki final : public IAutomationLatentCommand
@@ -82,6 +119,14 @@ public:
         switch (Stage)
         {
         case EStage::Start:
+            // Idle playback is gated on the first playable frame. Do not
+            // spend the boarding or engine timeout compiling the scene.
+            if (CastChecked<USailingViewportClient>(Yacht->GetWorld()->GetGameViewport())->IsStartupLoading())
+            {
+                if (GetCurrentRunTime()<120.) return false;
+                Test.AddError(TEXT("Jet ski voyage could not start because the loading screen is still visible"));
+                return true;
+            }
             Tap(EKeys::T);
             Stage = EStage::Swim;
             Deadline = Now + 7.;
@@ -254,17 +299,17 @@ bool FMotoryachtHelmTest::RunTest(const FString&)
     if (!TestTrue(TEXT("The motoryacht at Shipwright Cay has live water and a real display"),
         Craft && Craft->HasWaterClearance() && Craft->HasNavigationDisplay())) return false;
     auto& Explorer=Home->Explorer();
-    const auto Key=[&](const FKey& Input,bool bDown)
+    const auto Key=[PC](const FKey& Input,bool bDown)
     {
         PC->InputKey(FInputKeyEventArgs::CreateSimulated(Input,bDown ? IE_Pressed : IE_Released,bDown ? 1.f : 0.f));
     };
-    const auto Tap=[&](const FKey& Input){ Key(Input,true);Key(Input,false); };
-    const auto Step=[&]()
+    const auto Tap=[Key](const FKey& Input){ Key(Input,true);Key(Input,false); };
+    const auto Step=[PC,Home,Craft]()
     {
         constexpr float Dt=1.f/60.f;
         PC->PlayerTick(Dt);
         Craft->Advance(*Home,Dt);
-        Explorer.Advance(*Home,Dt);
+        Home->Explorer().Advance(*Home,Dt);
     };
     FHitResult Floor;
     if (!TestTrue(TEXT("Actual hull collision supplies cockpit footing"),Craft->MotoryachtDeckFooting(Floor))) return false;
@@ -328,25 +373,42 @@ bool FMotoryachtHelmTest::RunTest(const FString&)
     Key(EKeys::A,false);
     Key(EKeys::W,false);
     TestTrue(TEXT("A steers the motoryacht away from the pier"), FMath::UnwindRadians(Craft->Drive().YawRad-Straight)<-.19);
-    FString Shot;
-    if (FParse::Value(FCommandLine::Get(),TEXT("SailingMotoryachtShot="),Shot))
+    // The fixed steps above all share one world time. Let the moving water,
+    // camera and 5 Hz instrument advance together before checking the display.
+    ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=,this,LastUpdate=Craft->NextChartUpdate,
+        Updates=0,Deadline=World->GetTimeSeconds()+2.]() mutable
     {
-        Step();
-        if (PC->PlayerCameraManager) PC->PlayerCameraManager->UpdateCamera(1.f/60.f);
-        FScreenshotRequest::RequestScreenshot(Shot,false,false);
-        GEngine->GameViewport->Viewport->Draw(false);
-    }
-    Key(EKeys::S,true);
-    for (int32 StepIndex=0;StepIndex<120 && !Craft->CanDismount();++StepIndex) Step();
-    Key(EKeys::S,false);
-    Tap(EKeys::E);
-    if (!TestTrue(TEXT("E leaves the seat on the motoryacht's real cockpit floor"),
-        Explorer.Mode()==ESkipperMode::Shore && Explorer.MountedJetSki()==nullptr)) return false;
-    const double EyeHeight=Explorer.GetComponentLocation().Z-Explorer.ShoreFooting().Z;
-    TestTrue(TEXT("The skipper stands in the open cockpit when there is headroom"),EyeHeight>145.);
-    AddInfo(FString::Printf(TEXT("Original yacht stayed moored, motoryacht moved %.2f m, cockpit eye height %.0f cm."),
-        FVector::DistXY(Start,Craft->GetActorLocation())*.01,EyeHeight));
-    Tap(EKeys::T);
+        if (Craft->NextChartUpdate>LastUpdate)
+        {
+            LastUpdate=Craft->NextChartUpdate;
+            ++Updates;
+        }
+        if (Updates<2 && World->GetTimeSeconds()<Deadline) return false;
+        TestTrue(TEXT("The chart refreshed twice while underway"),Updates>=2 && Craft->Drive().SpeedMps()>3.);
+        const FString Expected=FString::Printf(TEXT("%.1f kn"),Craft->Drive().SpeedMps()*Sailing::KnotsPerMps);
+        TestEqual(TEXT("Onboard speed matches the HUD on the chart update frame"),Craft->PaintedSpeedLabel,Expected);
+        FString Shot;
+        if (FParse::Value(FCommandLine::Get(),TEXT("SailingMotoryachtShot="),Shot))
+        {
+            FScreenshotRequest::RequestScreenshot(Shot,false,false);
+            GEngine->GameViewport->Viewport->Draw(false);
+        }
+        Key(EKeys::S,true);
+        for (int32 StepIndex=0;StepIndex<120 && !Craft->CanDismount();++StepIndex) Step();
+        Key(EKeys::S,false);
+        Tap(EKeys::E);
+        const auto& Rider=Home->Explorer();
+        if (TestTrue(TEXT("E leaves the seat on the motoryacht's real cockpit floor"),
+            Rider.Mode()==ESkipperMode::Shore && Rider.MountedJetSki()==nullptr))
+        {
+            const double EyeHeight=Rider.GetComponentLocation().Z-Rider.ShoreFooting().Z;
+            TestTrue(TEXT("The skipper stands in the open cockpit when there is headroom"),EyeHeight>145.);
+            AddInfo(FString::Printf(TEXT("Motoryacht displayed %s, moved %.2f m, cockpit eye height %.0f cm."),
+                *Craft->PaintedSpeedLabel,FVector::DistXY(Start,Craft->GetActorLocation())*.01,EyeHeight));
+        }
+        Tap(EKeys::T);
+        return true;
+    }));
     return true;
 }
 

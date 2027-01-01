@@ -2,7 +2,7 @@
 #include "SailingCollection.h"
 #include "SailingHandset.h"
 #include "SailingLocalization.h"
-#include "SailingPortState.h"
+#include "SailingPortBalance.h"
 #include "SailingWallet.h"
 
 namespace
@@ -26,7 +26,9 @@ constexpr FOrder Orders[]={
     {TEXT("Lev"),TEXT("Send 2 pieces of sea glass"),TEXT("Look for glass on sandy beaches."),EItem::SeaGlass,2,700},
     {TEXT("Ina"),TEXT("Send a piece of nacre"),TEXT("Look for finds among coral and rocks."),EItem::Nacre,1,900}
 };
-enum { PhonePrice=3500, SonarPrice=6000, LaunchPrice=Sailing::Phone::LaunchPrice };
+using Sailing::Balance::PhonePrice;
+using Sailing::Balance::SonarPrice;
+using Sailing::Balance::LaunchPrice;
 
 struct FPhoneNote
 {
@@ -96,8 +98,11 @@ FString ASailingMegaIsland::PhoneReply(int32 Index,const USailingWallet& Wallet)
     if (Economy && (Economy->State.PhoneOrders & (1<<Index)))
         return Loc::String(TEXT("Thanks, I received your parcel!"));
     const auto& Order=Orders[Index];
-    return Loc::String(Order.Request)+TEXT(". ")+Loc::String(Order.HasItems(CountItem(Wallet,Order.Item)) ?
-        TEXT("You have everything. Send it in Messages.") : Order.Hint);
+    const FString Request=Loc::String(Order.Request)+TEXT(". ");
+    if (Order.HasItems(CountItem(Wallet,Order.Item)))
+        return Request+Loc::String(TEXT("You have everything. Send it in Messages."));
+    return Request+Loc::String(Order.Hint)+TEXT(" ")+
+        Loc::Format(TEXT("In Messages press {0} to mark the nearest one."),{Index+4});
 }
 
 FString ASailingMegaIsland::PhoneHeading(int32 Page) const
@@ -112,8 +117,8 @@ TArray<FString> ASailingMegaIsland::PhoneRows(int32 Page,const USailingWallet& W
     const FSailingPortProgress* P=Economy ? &Economy->State : nullptr;
     if (Page==2) return {
         P && P->bSurveyPhone ? Loc::String(TEXT("Survey Phone · Owned")) : Loc::Format(TEXT("Survey Phone · {0} · unlock paid field reports"),{PhonePrice}),
-        P && P->bSonar ? Loc::String(TEXT("Sonar · Owned · Q Chart")) : Loc::String(TEXT("Fit sonar · 6000")),
-        P && P->bWorkboat ? Loc::String(TEXT("Launch · Owned · Shipwright Cay pier")) : Loc::String(TEXT("Buy harbour launch · 9500")),
+        P && P->bSonar ? Loc::String(TEXT("Sonar · Owned · Q Chart")) : Loc::Format(TEXT("Fit sonar · {0}"),{SonarPrice}),
+        P && P->bWorkboat ? Loc::String(TEXT("Launch · Owned · Shipwright Cay pier")) : Loc::Format(TEXT("Buy harbour launch · {0}"),{LaunchPrice}),
         Loc::Format(TEXT("Buy full reserve cylinder · {0}"),{Sailing::Cargo::Get(EItem::FullFlask).Buy})
     };
     TArray<FString> Rows;
@@ -144,6 +149,8 @@ TArray<FString> ASailingMegaIsland::PhoneRows(int32 Page,const USailingWallet& W
         Label+=FString::Printf(TEXT("%s · %d/%d · %s"),
             *Loc::String(Order.Request),Job.Found,Job.Required,
             Job.bSent ? *Loc::String(TEXT("Sent")) : *Loc::Format(TEXT("One-time reward · {0} credits"),{Job.Reward}));
+        if (!Job.bSent && !Order.HasItems(Job.Found))
+            Label+=TEXT(" · ")+Loc::String(TEXT("Mark nearest"));
         if (!Job.bSent && bGuideFirstOrder && Order.HasItems(Job.Found))
         {
             Label+=TEXT(" · ")+Loc::String(TEXT("Ready · Select to send"));
@@ -176,13 +183,13 @@ FString ASailingMegaIsland::PhoneAction(int32 Page,int32 Index,USailingWallet& W
     LoadEconomy(Wallet);
     auto& P=Economy->State;
     const auto Before=P;
-    const int64 Balance=Wallet.Balance();
+    const auto Funds=Wallet.Checkpoint();
     TArray<int32> Cargo;
     Wallet.ReadSnapshot(Cargo);
     const auto rollback=[&]
     {
         P=Before;
-        Wallet.RestoreSnapshot(Balance,Cargo);
+        Wallet.RestoreSnapshot(Funds,Cargo);
     };
     const auto commit=[&](const TCHAR* Message) -> FString
     {
@@ -201,7 +208,7 @@ FString ASailingMegaIsland::PhoneAction(int32 Page,int32 Index,USailingWallet& W
         const int32 Credit=(Pairs-P.PaidSurveyPairs)*SurveyPairCredit;
         if (Credit<=0) return Loc::String(P.FieldJournal==Sailing::Collection::AllowedMask() ?
             TEXT("Field reports complete") : TEXT("Pair a new coast type with a new reef or deep type."));
-        if (!Wallet.Credit(Credit)) return TEXT("Wallet limit reached.");
+        if (!Wallet.Credit(Credit,ESailingFlow::Orders)) return TEXT("Wallet limit reached.");
         P.PaidSurveyPairs=Pairs;
         return commit(*Loc::Format(TEXT("Field report sent · +{0} credits"),{Credit}));
     }
@@ -216,9 +223,10 @@ FString ASailingMegaIsland::PhoneAction(int32 Page,int32 Index,USailingWallet& W
         {
             if (!Wallet.Take(Wallet.Find(Order.Item))) { rollback(); return TEXT("Items were not sent."); }
         }
-        if (!Wallet.Credit(Order.Reward)) { rollback(); return TEXT("Wallet limit reached."); }
+        if (!Wallet.Credit(Order.Reward,ESailingFlow::Orders)) { rollback(); return TEXT("Wallet limit reached."); }
         P.PhoneOrders|=Bit;
-        return commit(TEXT("Order sent. Credits added."));
+        if (P.Influence<MAX_int32) ++P.Influence;
+        return commit(*Loc::Format(TEXT("Order sent · +{0} credits · +1 influence"),{Order.Reward}));
     }
     if (Page!=2 || Index<0 || Index>3) return {};
     if (Index==3)
@@ -229,11 +237,17 @@ FString ASailingMegaIsland::PhoneAction(int32 Page,int32 Index,USailingWallet& W
     bool& Owned=Index==0 ? P.bSurveyPhone : Index==1 ? P.bSonar : P.bWorkboat;
     if (Owned) return TEXT("Already owned.");
     const int32 Prices[]={PhonePrice,SonarPrice,LaunchPrice};
-    if (!Wallet.Spend(Prices[Index])) return TEXT("Not enough credits.");
+    if (!Wallet.Spend(Prices[Index],ESailingFlow::Assets)) return TEXT("Not enough credits.");
     Owned=true;
     return commit(Index==0 ? *Loc::String(TEXT("Survey Phone ready. Send field reports in Orders.")) :
                   Index==1 ? *Loc::String(TEXT("Sonar fitted. Open Q and dive at a yellow sonar contact.")) :
                   TEXT("Launch ready. Pick it up at the Shipwright Cay pier."));
+}
+
+void ASailingMegaIsland::TrackSavingsGoal(FName Goal)
+{
+    // A preference can wait for the next autosave. Browsing never moves funds.
+    if (Economy) Economy->State.SavingsGoal=Goal;
 }
 
 FString ASailingMegaIsland::PhoneTransaction(const Sailing::Phone::FState& Order,ASailingYachtPawn& Yacht,USailingWallet& Wallet)
@@ -249,42 +263,19 @@ FString ASailingMegaIsland::PhoneTransaction(const Sailing::Phone::FState& Order
         return ServiceAction(EMeridianService::Tower,3+int32(Deal)-int32(EDeal::Stake),Yacht,Wallet);
     if (Deal==EDeal::Launch && !Offer.bUpgrade) return PhoneAction(2,2,Wallet);
     const auto Before=P;
-    const int32 Amount=Deal<=EDeal::Send ? Order.Amount : Offer.Price;
-    if (Amount<=0) return TEXT("Enter an amount");
-    const bool bWithdraw=Deal==EDeal::Withdraw;
-    if (bWithdraw)
-    {
-        if (P.Savings<Amount) return TEXT("Not enough credits.");
-        if (!Wallet.Credit(Amount)) return TEXT("Wallet limit reached.");
-        P.Savings-=Amount;
-    }
-    else
-    {
-        if (Deal==EDeal::Send && (Order.Recipient<0 || Order.Recipient>=ContactCount)) return {};
-        if ((Deal==EDeal::Deposit && P.Savings>MAX_int64-Amount) ||
-            (Deal==EDeal::Send && P.ContactTransfers.IsValidIndex(Order.Recipient) &&
-             P.ContactTransfers[Order.Recipient]>MAX_int64-Amount)) return TEXT("Wallet limit reached.");
-        if (!Wallet.Spend(Amount)) return TEXT("Not enough credits.");
-        if (Deal==EDeal::Deposit) P.Savings+=Amount;
-        else if (Deal==EDeal::Send)
-        {
-            P.ContactTransfers.SetNumZeroed(ContactCount);
-            P.ContactTransfers[Order.Recipient]+=Amount;
-        }
-        else if (Deal==EDeal::Tank) P.bExtendedTank=true;
-        else if (Offer.bUpgrade) P.EngineKits|=1<<(int32(Deal)-int32(EDeal::Car));
-        else if (Deal==EDeal::Car) P.bCar=true;
-        else if (Deal==EDeal::Buggy) P.bBuggy=true;
-        else if (Deal==EDeal::Offroad) P.bOffroad=true;
-    }
+    const auto Funds=Wallet.Checkpoint();
+    if (!Wallet.Spend(Offer.Price,ESailingFlow::Assets)) return TEXT("Not enough credits.");
+    if (Deal==EDeal::Tank) P.bExtendedTank=true;
+    else if (Offer.bUpgrade) P.EngineKits|=1<<(int32(Deal)-int32(EDeal::Car));
+    else if (Deal==EDeal::Car) P.bCar=true;
+    else if (Deal==EDeal::Buggy) P.bBuggy=true;
+    else if (Deal==EDeal::Offroad) P.bOffroad=true;
     if (!SaveEconomy(Wallet))
     {
         P=Before;
-        if (bWithdraw) Wallet.Spend(Amount);
-        else Wallet.Credit(Amount);
+        Wallet.RestoreBalance(Funds);
         return TEXT("Could not save. Nothing was spent or taken.");
     }
-    if (Deal<=EDeal::Send) return TEXT("Transfer complete");
     if (Deal==EDeal::Tank) return TEXT("Tank fitted · 50% more air");
     return Offer.bUpgrade ? TEXT("Engine tuned · +15%") : TEXT("Registered · Collect at the garage");
 }

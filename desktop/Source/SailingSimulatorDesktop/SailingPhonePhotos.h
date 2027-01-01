@@ -27,6 +27,7 @@ private:
     void Unbind();
     FDelegateHandle Captured,HDRCaptured,Processed;
     FString Result;
+    bool bPhotoStored=false;
     TArray<FString> Files;
     TArray<TStrongObjectPtr<UTexture2D>> Album;
     int32 LoadedPage=INDEX_NONE;

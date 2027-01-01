@@ -1,3 +1,4 @@
+#include "Internationalization/Internationalization.h"
 #include "SailingTrial.h"
 
 #include "Engine/Canvas.h"
@@ -17,7 +18,12 @@
 #include "SailingWeather.h"
 #include "SailingHands.h"
 #include "SailingPortState.h"
+#include "SailingPortBalance.h"
+#include "SailingPortMissions.h"
+#include "SailingMissionGuide.h"
+#include "SailingPhoneFinance.h"
 #include "SailingPhonePhotos.h"
+#include "SailingWallet.h"
 
 namespace
 {
@@ -26,6 +32,27 @@ namespace Loc=Sailing::Localization;
 constexpr double Width=360., Height=814., Density=3.;
 const FLinearColor White=FLinearColor::White;
 const FLinearColor Ink(.014,.028,.064), Muted(.11,.16,.23), Blue(.018,.14,.63), Pale(.82,.89,1.);
+const FLinearColor Pine(.005,.135,.11), Mint(.38,.98,.69), Rust(.49,.09,.04);
+FString PhoneAmount(int64 Value)
+{
+    // The handset language can differ from the engine's active locale.
+    return FText::AsNumber(Value,nullptr,FInternationalization::Get().GetCulture(Loc::ActiveLanguage().Code)).ToString();
+}
+FString Money(int64 Price)
+{
+    if (FCString::Strcmp(Loc::ActiveLanguage().Code,TEXT("ru"))==0)
+    {
+        const int64 Digit=Price%10, Pair=Price%100;
+        const TCHAR* Unit=Pair>=11 && Pair<=14 ? TEXT("coins (many)") :
+            Digit==1 ? TEXT("coin") : Digit>=2 && Digit<=4 ? TEXT("coins (few)") : TEXT("coins (many)");
+        return PhoneAmount(Price)+TEXT(" ")+Loc::String(Unit);
+    }
+    return Loc::Format(TEXT("{0} coins"),{PhoneAmount(Price)});
+}
+FString SignedAmount(int64 Value)
+{
+    return (Value>0 ? TEXT("+") : TEXT(""))+PhoneAmount(Value);
+}
 const TCHAR* Titles[]={TEXT("Messages"),TEXT("Collection"),TEXT("Store"),TEXT("Map"),
     TEXT("Guide"),TEXT("Phone"),TEXT("Tasks"),TEXT("Weather"),TEXT("Camera"),TEXT("Gallery"),
     TEXT("Finance"),TEXT("Trading"),TEXT("Transport"),TEXT(""),TEXT("Recent apps")};
@@ -64,7 +91,8 @@ struct FPhoneProjection
         return FPlatformTime::Seconds()>=NextRefresh || Last.App!=Now.App || Last.Number!=Now.Number ||
             Last.bCalling!=Now.bCalling || Last.bLocalMap!=Now.bLocalMap || Last.Habitat!=Now.Habitat ||
             Last.MapZoom!=Now.MapZoom || Last.Focus!=Now.Focus || Last.Photo!=Now.Photo || Last.Page!=Now.Page || Last.Pending!=Now.Pending ||
-            Last.Amount!=Now.Amount || Last.bTransfer!=Now.bTransfer || Last.Recipient!=Now.Recipient ||
+            Last.FinancePage!=Now.FinancePage || Last.Practice.Choice!=Now.Practice.Choice ||
+            Last.Practice.Active!=Now.Practice.Active ||
             Last.Feedback!=Now.Feedback || Last.Zoom!=Now.Zoom;
     }
 
@@ -270,6 +298,9 @@ struct FPhonePainter
     }
     void Draw() const;
     void Home(const FString& Weather) const;
+    void Finance(const FState& State) const;
+    void Activity() const;
+    void Investments(const FState& State) const;
     void Exchange(const FState& State) const;
     void Photography(const FState& State) const;
     void Focus(FName Name,bool Dark) const;
@@ -332,14 +363,39 @@ void FPhonePainter::Lists(EApp App) const
         Text(FString::FromInt(I+4),25,Y+39,42,15,Blue,true,true);
         if (App==EApp::Messages && I<ContactCount)
         {
-            const FString Name=City.PhoneContact(I);
-            Text(Name,79,Y+9,250,14,Ink,true);
-            Paragraph(Rows[I],79,Y+35,250,13,3,Muted);
+            const auto Job=City.PhoneTask(I,Player.Wallet());
+            Text(City.PhoneContact(I),79,Y+9,147,15,Ink,true);
+            Text(Job.bSent ? Loc::String(TEXT("Sent")) : SignedAmount(Job.Reward),226,Y+10,103,14,Pine,true,true);
+            Text(Loc::String(Sailing::Cargo::Get(Job.Item).Name),79,Y+40,185,14,Muted);
+            Text(FString::Printf(TEXT("%d / %d"),Job.Found,Job.Required),264,Y+40,65,14,Muted,true,true);
+            if (!Job.bSent)
+                Text(Loc::String(Job.Found==Job.Required ? TEXT("Ready · Select to send") : TEXT("Mark nearest"))+TEXT("   ›"),
+                    79,Y+73,250,13,Blue,true);
         }
         else Paragraph(Rows[I],79,Y+18,250,13,4);
         Hit(FName(TEXT("PhoneAction"),I+1),15,Y,330,110);
     }
     const FString Note=App==EApp::Collection ? Player.CollectionHint() : Player.NoticeText();
+    if (App==EApp::Collection)
+    {
+        using namespace Sailing::Collection;
+        const uint32 Batch=City.PhoneAccount().SampleBatch, Journal=City.PhoneAccount().FieldJournal;
+        const int32 Found=FPlatformMath::CountBits(Batch);
+        Box(15,495,330,126,Pine);
+        Text(Loc::String(TEXT("Pick up 3 different types")),29,504,242,14,White,true);
+        Text(FString::Printf(TEXT("%d / 3"),Found),273,504,58,14,Mint,true,true);
+        FString Items;
+        for (const auto& Entry : Catalog())
+            if (Batch&ItemBit(Entry.Item))
+            {
+                if (!Items.IsEmpty()) Items+=TEXT("  ·  ");
+                Items+=Loc::String(Sailing::Cargo::Get(Entry.Item).Name);
+            }
+        Text(Found ? Items : Loc::String(TEXT("Any 3 types, even ones you know")),29,531,302,13,Mint);
+        Text(Loc::Format(TEXT("Coast {0} · Reef {1} · Deep {2}"),{SampleCredit(CoastBatch,Journal),
+            SampleCredit(ReefBatch,Journal),SampleCredit(DeepBatch,Journal)}),29,562,302,13,White,true);
+        Text(Loc::Format(TEXT("Best rate · +1 influence · +{0}% per set"),{SetBonusPercent}),29,588,302,13,White);
+    }
     if (!Note.IsEmpty())
     {
         Box(15,630,330,116,Pale);
@@ -349,30 +405,112 @@ void FPhonePainter::Lists(EApp App) const
 
 void FPhonePainter::Tasks() const
 {
-    for (int32 I=0; I<ContactCount; ++I)
+    using namespace Sailing::Missions;
+    using namespace Sailing::Balance;
+    const auto& P=City.PhoneAccount();
+    const auto& State=Player.Phone();
+    const auto Card=[&](int32 Row,const FString& Name,const FString& Pay,const FString& Detail,
+                        const FString& Action,FName Next=NAME_None)
     {
-        const auto Job=City.PhoneTask(I,Player.Wallet());
-        const double Y=132.+I*112.;
-        Box(15,Y,330,101,White);
-        ItemIcon(Job.Item,27,Y+26);
-        Text(Loc::String(Sailing::Cargo::Get(Job.Item).Name),82,Y+13,171,14,Ink,true);
-        Text(Job.bSent ? Loc::String(TEXT("Sent")) : FString::Printf(TEXT("+%d"),Job.Reward),
-            255,Y+15,80,13,Blue,true,true);
-        Text(City.PhoneContact(I),82,Y+45,145,13,Muted);
-        Text(FString::Printf(TEXT("%d / %d"),Job.Found,Job.Required),256,Y+45,75,13,Muted,false,true);
-        Box(82,Y+76,237,7,Pale,3);
-        if (Job.Found) Box(82,Y+76,237.*Job.Found/Job.Required,7,Job.bSent ? FLinearColor(.02,.54,.35) : Blue,3);
-        Hit(FName(TEXT("PhoneAction"),I+1),15,Y,330,101);
-    }
-    const auto Port=City.ServiceActions(EMeridianService::Port,Player.Wallet());
-    if (!Port.IsEmpty())
+        const double Y=108.+Row*137.;
+        const bool Hero=Row==0;
+        Box(15,Y,330,130,Hero ? Pine : White);
+        Text(Name,29,Y+8,218,16,Hero ? White : Ink,true);
+        Text(Pay,249,Y+10,84,14,Hero ? Mint : Pine,true,true);
+        Paragraph(Detail,29,Y+37,302,13,2,Hero ? White : Muted);
+        if (Action.IsEmpty()) return;
+        const double W=Next.IsNone() ? 302. : 195.;
+        Box(29,Y+85,W,35,Hero ? Mint : Pale,12);
+        Text(FString::FromInt(4+Row)+TEXT("  ·  ")+Action,39,Y+91,W-20,13,Hero ? Pine : Blue,true,true);
+        Hit(FName(TEXT("PhoneAction"),Row+1),15,Y,Next.IsNone() ? 330. : 211.,130);
+        if (!Next.IsNone())
+        {
+            Text(FString::FromInt(8+Row)+TEXT(" · ")+Loc::String(TEXT("Another ›")),230,Y+91,103,13,Hero ? White : Blue,true,true);
+            Hit(Next,227,Y+77,118,53);
+        }
+    };
+    const auto Distance=[](FVector2D FromM,FVector2D ToM)
     {
-        Box(15,481,330,137,Pale);
-        Text(Loc::String(TEXT("Harbour office")),31,497,296,15,Blue,true);
-        Paragraph(Port[0],31,534,296,14,3);
-        Hit(AppButton(EApp::Map),15,481,330,137);
+        return Loc::Format(TEXT("{0} m"),{FMath::RoundToInt(FVector2D::Distance(FromM,ToM))});
+    };
+    const FVector2D Here=FVector2D(Yacht.WorldFocus())*.01;
+    const auto& Practice=State.Practice;
+    const auto Trial=Practice.Available(P.LocalAwards);
+    if (Trial==ETrial::None)
+    {
+        const auto Garage=Sailing::Meridian::OriginM+Sailing::Islands::FirstStop(EMeridianService::Garage).Pier();
+        Card(0,Loc::String(TEXT("Harbour Ring")),SignedAmount(P.RoadBest>0. ? RaceFinish : RaceFirst),
+            Instructions(Trial),Loc::String(TEXT("Mark garage"))+TEXT(" · ")+Distance(Here,Garage));
     }
-    Button(AppButton(EApp::Messages),Loc::String(TEXT("Open Messages")),656);
+    else
+    {
+        const bool Active=Practice.Active==Trial && Trial!=ETrial::Photo;
+        const bool More=Practice.Available(P.LocalAwards|AwardBit(Trial))!=ETrial::None;
+        const TCHAR* Action=Active ? TEXT("Stop trial") : Trial==ETrial::Photo ? TEXT("Open camera") : TEXT("Start here");
+        Card(0,Title(Trial),SignedAmount(Reward(Trial)),Active ? Practice.Progress() : Instructions(Trial),
+            Loc::String(Action),More ? FName(TEXT("NextTrial")) : NAME_None);
+    }
+
+    const bool Offered=P.Active==INDEX_NONE;
+    const int32 Route=Offered ? P.Offer : P.Active;
+    const auto& Stop=Sailing::Meridian::Outposts[Route];
+    const bool InPort=AtHarbour(Yacht);
+    const bool Claim=P.CanClaim() && InPort;
+    const bool Return=P.Trip==EPortTrip::ObjectiveMet || P.CanClaim();
+    const bool Load=!InPort && (Offered || (P.Trip==EPortTrip::Accepted && !P.bDepartingFromMarina));
+    const auto Pay=DeliveryPay(Route,!(P.RareFinds&(1<<Route)),Offered || P.Trip==EPortTrip::Accepted ? 0. : P.Clock-P.DepartedAt);
+    const TCHAR* Step=Claim ? TEXT("Cargo delivered. Collect payment here, without going ashore.") :
+        Return ? TEXT("Sail within 58 m of any harbour pier. Claim here on arrival.") :
+        Load ? TEXT("Sail within 58 m of the marked pier to load. Then follow the new mark.") :
+        TEXT("Sail within 30 m of the mark. Slow to 4 knots, press E, then return to port.");
+    FString Action=Loc::String(Claim ? TEXT("Collect payment") : Offered ? TEXT("Accept") : TEXT("Follow mark"));
+    if (!Claim) Action+=TEXT(" · ")+Distance(FVector2D(Yacht.GetActorLocation())*.01,Load || Return ? NearestHarbourM(Yacht) : Stop.Position);
+    Card(1,Loc::Format(TEXT("Delivery · {0}"),{Loc::String(Stop.Name)}),
+        Claim ? SignedAmount(Pay) : Loc::Format(TEXT("Up to {0}"),{Pay}),Loc::String(Step),Action,
+        Offered ? FName(TEXT("NextRoute")) : NAME_None);
+
+    const int32 Chapter=P.SurveyChapter;
+    if (Chapter<UE_ARRAY_COUNT(ExpeditionRewards))
+    {
+        const bool Sub=Chapter%2==1;
+        const bool Locked=P.SurveyStage==0 && !(Sub ? P.bSubmersible : P.bDrone);
+        const bool Submit=P.SurveyStage==2;
+        const auto Detail=Locked ? Loc::Format(Sub ? TEXT("Fit a sub at Shipwright Cay · {0} coins · {1} influence") :
+            TEXT("Fit a drone at Shipwright Cay · {0} coins · {1} influence"),
+            {Sub ? SubPrice : DronePrice,Sub ? SubInfluence : DroneInfluence}) :
+            Submit ? Loc::String(TEXT("Recording complete. Send it now from your phone.")) : SurveyDirections(Chapter);
+        FString SurveyAction=Loc::String(Locked ? TEXT("Mark boatyard") : Submit ? TEXT("Submit report") :
+            P.SurveyStage==0 ? TEXT("Start survey") : TEXT("Follow mark"));
+        if (Locked)
+            SurveyAction+=TEXT(" · ")+Distance(Here,Sailing::Meridian::OriginM+Sailing::Islands::FirstStop(EMeridianService::Yard).Pier());
+        else if (const auto Site=City.ResearchLocation()) SurveyAction+=TEXT(" · ")+Distance(Here,*Site);
+        Card(2,SurveyTitle(Chapter),SignedAmount(ExpeditionRewards[Chapter]),Detail,SurveyAction);
+    }
+    else Card(2,Loc::String(TEXT("Archipelago survey complete")),TEXT("4 / 4"),Loc::String(TEXT("All reports paid.")),{});
+
+    const auto Cache=Loc::String(TEXT("Sunken cargo"));
+    if (!P.bSonar)
+    {
+        int32 Best=0;
+        for (const int32 Price : CacheRewards) Best=FMath::Max(Best,Price);
+        Card(3,Cache,Loc::Format(TEXT("Up to {0}"),{Best}),
+            Loc::Format(TEXT("Sonar reveals four yellow crates on the seabed. Buy it for {0} coins."),{SonarPrice}),Loc::String(TEXT("View sonar in Store")));
+    }
+    else if (const auto Site=NearestCache(Yacht); Site!=INDEX_NONE)
+    {
+        const auto Point=City.SurveyLocation(Site).GetValue()*.01;
+        Card(3,Cache,SignedAmount(CacheRewards[Site]),
+            Loc::Format(TEXT("{0} · Dive to {1} m. Press E beside the yellow crate."),{Loc::String(Sailing::Meridian::Outposts[Site].Name),FMath::RoundToInt(-Point.Z)}),
+            Loc::String(TEXT("Mark crate"))+TEXT(" · ")+Distance(Here,FVector2D(Point)));
+    }
+    else if (P.Recovered==(1<<UE_ARRAY_COUNT(CacheRewards))-1)
+        Card(3,Cache,TEXT("4 / 4"),Loc::String(TEXT("All four crates recovered.")),{});
+    else Card(3,Cache,{},Loc::String(TEXT("Scanning the seabed…")),{});
+
+    if (!State.Feedback.IsEmpty()) Paragraph(Loc::String(State.Feedback),24,654,312,13,2,Pine);
+    Box(15,705,330,45,White);
+    Text(Loc::String(TEXT("Orders · Mark missing items in Messages ›")),25,716,310,13,Blue,true,true);
+    Hit(AppButton(EApp::Messages),15,705,330,45);
 }
 
 void FPhonePainter::Dialler() const
@@ -454,22 +592,210 @@ void FPhonePainter::Chart() const
     Tile(9,280,393,48,48,White);
     Text(Player.Phone().bLocalMap ? TEXT("−") : TEXT("+"),280,393,48,27,Blue,true,true);
     Hit(TEXT("PhoneZoom"),21,136,318,318);
-    Text(Loc::String(TEXT("Nearest pier")),25,477,310,14,Muted);
-    Text(Loc::String(Pier.Name)+TEXT("  ·  ")+Loc::Format(TEXT("{0} m"),{FMath::RoundToInt((Pier.Pier()-Local).Size())}),25,508,310,17,Ink,true);
-    if (Player.ChartView().HasWaypoint())
-        Paragraph(Player.ChartView().WaypointReadout(Yacht),25,564,310,13,3,Blue);
+    const auto& Route=Player.ChartView();
+    const auto Nearest=Loc::String(Pier.Name)+TEXT("  ·  ")+Loc::Format(TEXT("{0} m"),{FMath::RoundToInt((Pier.Pier()-Local).Size())});
+    if (Route.HasWaypoint())
+    {
+        Box(16,472,328,107,White);
+        Text(Route.WaypointCaption(),31,484,298,17,Ink,true);
+        Text(Route.WaypointReadout(Yacht),31,527,298,18,Blue,true);
+        Text(Loc::String(TEXT("Nearest pier"))+TEXT("  ·  ")+Nearest,21,597,318,13,Muted);
+    }
+    else
+    {
+        Text(Loc::String(TEXT("Nearest pier")),25,477,310,14,Muted);
+        Text(Nearest,25,508,310,17,Ink,true);
+    }
     Button(TEXT("ChartPage"),Loc::String(TEXT("Open chart"))+TEXT("  ·  Q"),656);
+}
+
+void FPhonePainter::Finance(const FState& State) const
+{
+    const auto& Wallet=Player.Wallet();
+    const auto& P=City.PhoneAccount();
+    if (State.FinancePage!=EFinancePage::Overview)
+    {
+        if (State.FinancePage==EFinancePage::Activity) Activity();
+        else Investments(State);
+        Box(16,682,328,56,Pine);
+        Text(Loc::String(TEXT("Back to balance")),30,696,300,15,White,true,true);
+        Hit(TEXT("FinanceOverview"),16,682,328,56);
+        return;
+    }
+
+    Box(16,112,328,171,Pine,22);
+    Text(Loc::String(TEXT("Available")),33,125,155,14,White,true);
+    Text(Loc::String(TEXT("This session"))+TEXT("   ›"),191,125,139,14,Mint,true,true);
+    Text(Money(Wallet.Balance()),31,150,297,27,White,true);
+    Text(Loc::String(TEXT("Income")),33,209,141,13,White);
+    Text(Loc::String(TEXT("Expenses")),191,209,138,13,White);
+    Text(SignedAmount(Wallet.Income()),33,232,140,18,Mint,true);
+    Text(SignedAmount(-Wallet.Expenses()),191,232,138,18,FLinearColor(1.,.68,.51),true);
+    Hit(TEXT("FinanceActivity"),16,112,328,171);
+
+    const FFinancePlan Plan(City,Wallet);
+    Box(16,297,328,230,White,21);
+    Text(Loc::String(Plan.Requirement ? Plan.Requirement : TEXT("Savings goal")),33,313,173,14,Muted,true);
+    if (!Plan.Id.IsNone())
+    {
+        if (!Plan.Next.IsNone())
+        {
+            for (int32 I=0; I<2; ++I)
+            {
+                const double X=217+58*I;
+                Box(X,306,52,44,Pale,14);
+                Text(I ? TEXT("›") : TEXT("‹"),X,305,52,24,Blue,true,true);
+                Hit(I ? TEXT("NextGoal") : TEXT("PreviousGoal"),X,304,52,48);
+            }
+        }
+        const auto& Offer=Plan.Goal;
+        const FString Name=Loc::String(Offer.Label);
+        const int64 Shortfall=FMath::Max<int64>(0,Offer.Price-Wallet.Balance());
+        const int32 Influence=Offer.Influence-P.Influence;
+        const double Fraction=1.-double(Shortfall)/Offer.Price;
+        Text(Offer.bUpgrade ? Loc::Format(TEXT("{0} engine"),{Name}) : Name,33,356,197,17,Ink,true);
+        Text(PhoneAmount(Offer.Price),236,356,92,17,Pine,true,true);
+        Box(33,396,294,9,Pale,4);
+        if (Fraction>0.) Box(33,396,294*Fraction,9,FLinearColor(.012,.43,.27),4);
+        const auto Need=Shortfall ? Loc::Format(TEXT("{0} to go"),{Money(Shortfall)}) : Loc::String(TEXT("Fully funded"));
+        Text(Need,33,414,Influence>0 ? 170 : 294,14,Shortfall ? Muted : Pine,true);
+        if (Influence>0) Text(Loc::Format(TEXT("Need {0} influence"),{Influence}),208,414,120,14,Rust,true,true);
+        const auto Destination=Plan.Destination==EApp::Map ? Loc::Format(TEXT("Pin {0} · {1}"),
+            {Loc::String(Sailing::Islands::ServiceTitle(Plan.Service)),Loc::String(Sailing::Islands::FirstStop(Plan.Service).Name)}) :
+            Loc::String(Plan.Destination==EApp::Finance ? TEXT("Investments") : Titles[int32(Plan.Destination)]);
+        Box(30,455,300,57,Pine);
+        Text(Destination+TEXT("   ›"),39,469,282,15,White,true,true);
+        Hit(TEXT("OpenGoal"),30,455,300,57);
+    }
+    else
+    {
+        Text(Loc::String(TEXT("All goals reached")),32,371,296,19,Pine,true,true);
+        Text(Loc::String(TEXT("More upgrades at the harbour")),32,417,296,14,Muted,false,true);
+    }
+
+    const auto Link=[&](FName Id,EApp App,double Y,const TCHAR* Caption,const FString& Detail)
+    {
+        Box(16,Y,328,88,White,18);
+        Tile(AppIcon(App),31,Y+19,50,50);
+        Text(Loc::String(Caption),96,Y+12,206,16,Ink,true);
+        Text(Detail,96,Y+47,206,13,Pine,true);
+        Text(TEXT("›"),302,Y+19,26,24,Muted,true,true);
+        Hit(Id,16,Y,328,88);
+    };
+    const auto Trial=State.Practice.Available(P.LocalAwards);
+    if (P.CanClaim() && Sailing::Missions::AtHarbour(Yacht))
+    {
+        const auto Pay=Sailing::Balance::DeliveryPay(P.Active,!(P.RareFinds&(1<<P.Active)),P.Clock-P.DepartedAt);
+        Link(TEXT("ClaimDelivery"),EApp::Tasks,541,TEXT("Collect payment"),TEXT("+")+Money(Pay));
+    }
+    else if (P.SurveyStage==2)
+        Link(TEXT("ClaimReport"),EApp::Tasks,541,TEXT("Submit report"),TEXT("+")+Money(Sailing::Balance::ExpeditionRewards[P.SurveyChapter]));
+    else if (Plan.ReadyCredits)
+        Link(TEXT("ReadyOrders"),EApp::Messages,541,TEXT("Ready to send"),TEXT("+")+Money(Plan.ReadyCredits));
+    else if (Plan.Id==TEXT("Megayacht") && P.SurveyChapter<UE_ARRAY_COUNT(Sailing::Balance::ExpeditionRewards))
+        Link(TEXT("ClaimReport"),EApp::Tasks,541,TEXT("Survey discount"),
+            Loc::Format(TEXT("−{0} per chapter"),{Sailing::Balance::ChapterDiscount}));
+    else if (Trial!=Sailing::Missions::ETrial::None)
+        Link(TEXT("OpenTrial"),EApp::Tasks,541,TEXT("Try a mission here"),
+            Sailing::Missions::Title(Trial)+TEXT("  ·  ")+SignedAmount(Sailing::Missions::Reward(Trial)));
+    else
+    {
+        using namespace Sailing::Collection;
+        const int32 Minimum=Count(P.SampleBatch,EHabitat::Deep) ? DeepBatch :
+            Count(P.SampleBatch,EHabitat::Reef) ? ReefBatch : CoastBatch;
+        Link(AppButton(EApp::Collection),EApp::Collection,541,TEXT("Collect a trio"),
+            Loc::Format(TEXT("{0}/3 types · from {1} coins"),{int32(FPlatformMath::CountBits(P.SampleBatch)),
+                SampleCredit(Minimum,P.FieldJournal)}));
+    }
+    const int32 Passive=Sailing::Balance::PassiveIncome(P);
+    Link(TEXT("Investments"),EApp::Finance,642,TEXT("Investments"),Passive ?
+        Loc::Format(TEXT("+{0} per {1} min"),{Passive,Sailing::Balance::PayoutSeconds/60}) :
+        Loc::Format(TEXT("Influence · {0}"),{P.Influence}));
+}
+
+void FPhonePainter::Activity() const
+{
+    const auto& Wallet=Player.Wallet();
+    const int64 Change=Wallet.Income()-Wallet.Expenses();
+    Box(16,112,328,71,Pine);
+    Text(Loc::String(TEXT("Session total")),33,134,158,15,White,true);
+    Text(SignedAmount(Change),194,128,134,21,White,true,true);
+    const auto Group=[&](double Y,double H,const TCHAR* Label,int64 Total)
+    {
+        Box(16,Y,328,H,White,19);
+        Text(Loc::String(Label),33,Y+12,158,17,Ink,true);
+        Text(SignedAmount(Total),206,Y+12,122,17,Total<0 ? Rust : Pine,true,true);
+    };
+    const auto Row=[&](double Y,const TCHAR* Label,ESailingFlow Flow,int32 Sign)
+    {
+        const int64 Amount=Wallet.Total(Flow)*Sign;
+        Text(Loc::String(Label),33,Y,190,14,Muted);
+        Text(SignedAmount(Amount),228,Y,100,14,Amount==0 ? Muted : Amount<0 ? Rust : Pine,true,true);
+    };
+    Group(196,257,TEXT("Income"),Wallet.Income());
+    Row(251,TEXT("Finds & collections"),ESailingFlow::Finds,1);
+    Row(291,TEXT("Orders & reports"),ESailingFlow::Orders,1);
+    Row(331,TEXT("Sales"),ESailingFlow::Sales,1);
+    Row(371,TEXT("Missions & races"),ESailingFlow::Port,1);
+    Row(411,TEXT("Passive income"),ESailingFlow::Passive,1);
+    Group(466,197,TEXT("Expenses"),-Wallet.Expenses());
+    Row(526,TEXT("Vehicles & gear"),ESailingFlow::Assets,-1);
+    Row(572,TEXT("Investments & crews"),ESailingFlow::Business,-1);
+    Row(618,TEXT("Travel, supplies & lots"),ESailingFlow::Supplies,-1);
+}
+
+void FPhonePainter::Investments(const FState& State) const
+{
+    using namespace Sailing::Balance;
+    const auto& P=City.PhoneAccount();
+    Box(16,112,328,143,Pine,21);
+    Text(Loc::String(TEXT("Passive income")),33,122,145,14,White,true);
+    Text(Loc::Format(TEXT("+{0} per {1} min"),{PassiveIncome(P),PayoutSeconds/60}),32,151,295,19,Mint,true);
+    if (PassiveIncome(P))
+    {
+        const auto Seconds=FMath::CeilToInt(NextPaymentIn(P));
+        Text(Loc::Format(TEXT("Next in {0}"),{FString::Printf(TEXT("%d:%02d"),Seconds/60,Seconds%60)}),184,124,145,13,Mint,true,true);
+    }
+    Text(Loc::Format(TEXT("Shares · {0}%    Influence · {1}"),{P.CompanyShares*25,P.Influence}),33,205,294,14,White,true);
+    for (int32 I=0; I<3; ++I)
+    {
+        const auto Deal=EDeal(int32(EDeal::Stake)+I);
+        const auto Offer=City.PhoneOffer(Deal);
+        const double Y=269+I*111;
+        Box(16,Y,328,102,White);
+        Text(Loc::String(Offer.Label),31,Y+11,205,15,Ink,true);
+        Text(Offer.bSold ? Loc::String(TEXT("Owned")) : PhoneAmount(Offer.Price),241,Y+11,87,15,Pine,true,true);
+        int32 Rate=ResortIncome;
+        if (Deal==EDeal::Stake)
+        {
+            Rate=0;
+            if (Offer.bSold) for (int32 Payment : StakeIncome) Rate+=Payment;
+            else Rate=StakeIncome[P.CompanyShares];
+        }
+        Text(Deal==EDeal::Penthouse ? Loc::String(TEXT("Private access · no income")) :
+             Loc::Format(TEXT("+{0} per {1} min"),{Rate,PayoutSeconds/60}),31,Y+42,296,14,Muted);
+        if (!Offer.bSold)
+        {
+            const bool Locked=P.Influence<Offer.Influence;
+            Text(Loc::Format(TEXT("Influence · {0} / {1}"),{P.Influence,Offer.Influence}),31,Y+70,179,13,Locked ? Rust : Muted);
+            Text(Loc::String(TEXT("Purchase"))+TEXT("   ›"),215,Y+68,111,14,Blue,true,true);
+            Hit(DealButton(Deal),16,Y,328,102);
+        }
+    }
+    if (!State.Feedback.IsEmpty())
+        Paragraph(Loc::String(State.Feedback),24,612,312,13,2,Pine);
+    else if (!P.bPenthouse)
+        Paragraph(Loc::Format(TEXT("Penthouse · Save {0} per research project and {1} for owning the resort. Applied · {2}"),
+            {ProjectDiscount,ResortDiscount,PenthousePrice-HomeQuote(P)}),24,612,312,13,3,Muted);
+    else Text(Loc::String(TEXT("Earn influence from trios, orders and voyages")),22,624,316,13,Muted,false,true);
 }
 
 void FPhonePainter::Exchange(const FState& State) const
 {
-    const auto& Account=City.PhoneAccount();
     const bool bBank=State.App==EApp::Finance, bNight=State.App==EApp::Market;
     const auto Primary=bNight ? White : Ink, Secondary=bNight ? FLinearColor(.53,.69,.66) : Muted;
-    const auto Accent=bNight ? FLinearColor(.34,1.,.15) : bBank ? FLinearColor(.01,.25,.21) : Blue;
+    const auto Accent=bNight ? FLinearColor(.34,1.,.15) : bBank ? Pine : Blue;
     const auto Paper=bNight ? FLinearColor(.025,.053,.049) : White;
-    const auto Money=[](int64 Price){return Loc::Format(TEXT("{0} coins"),{Price});};
-    const auto DealId=[](EDeal Deal){return FName(TEXT("Deal"),int32(Deal)+1);};
     const auto Action=[&](FName Name,const FString& Title,double X,double Y,double W,const FLinearColor& Color)
     {
         Box(X,Y,W,58,Color,16);
@@ -485,54 +811,31 @@ void FPhonePainter::Exchange(const FState& State) const
             Offer.bUpgrade ? Loc::String(TEXT("Engine · +15%")) : Loc::String(TEXT("Purchase"));
         Text(Sub,31,Y+54,145,13,Secondary);
         Text(Offer.bSold ? Loc::String(TEXT("Owned")) : Money(Offer.Price),177,Y+52,151,14,Accent,true,true);
-        if (!Offer.bSold) Hit(DealId(Deal),16,Y,328,94);
+        if (!Offer.bSold) Hit(DealButton(Deal),16,Y,328,94);
     };
     if (State.Pending!=EDeal::None)
     {
         const auto Deal=State.Pending;
         const auto Offer=City.PhoneOffer(Deal);
-        const bool bTransfer=Deal<=EDeal::Send;
         Box(16,144,328,334,Paper,25);
         Tile(AppIcon(State.App),146,172,68,68);
-        Text(Deal==EDeal::Send ? City.PhoneContact(State.Recipient) : Loc::String(Offer.Label),30,255,300,18,Primary,true,true);
-        Text(Money(bTransfer ? State.Amount : Offer.Price),29,301,302,28,Accent,true,true);
-        const auto Detail=Deal==EDeal::Send ? TEXT("Gifts cannot be returned") :
-            Offer.bUpgrade ? TEXT("Engine · +15%") : bTransfer ? TEXT("Confirm transfer") : TEXT("Confirm purchase");
-        Text(Loc::String(Detail),30,398,300,15,Secondary,false,true);
-        Action(TEXT("Confirm"),Loc::String(TEXT("Confirm")),24,530,312,Accent);
+        Text(Loc::String(Offer.Label),30,255,300,18,Primary,true,true);
+        Text(Money(Offer.Price),29,301,302,28,Accent,true,true);
+        const bool Locked=bBank && City.PhoneAccount().Influence<Offer.Influence;
+        const int64 Shortfall=Offer.Price-Player.Coins();
+        if (Locked)
+            Text(Loc::Format(TEXT("Influence · {0} / {1}"),{City.PhoneAccount().Influence,Offer.Influence}),30,392,300,15,Rust,true,true);
+        else if (bBank && Shortfall>0)
+            Text(Loc::Format(TEXT("{0} to go"),{Money(Shortfall)}),30,392,300,15,Rust,true,true);
+        else
+            Text(Loc::String(Offer.bUpgrade ? TEXT("Engine · +15%") : TEXT("Confirm purchase")),30,392,300,15,Secondary,false,true);
+        if (!bBank || (!Locked && Shortfall<=0))
+            Action(TEXT("Confirm"),Loc::String(TEXT("Confirm")),24,530,312,Accent);
         Action(TEXT("Cancel"),Loc::String(TEXT("Cancel")),24,603,312,Paper);
         return;
     }
-    if (State.bTransfer)
-    {
-        Box(16,116,328,104,Paper,20);
-        Text(Money(State.Amount),25,143,310,25,Primary,true,true);
-        const int32 Codes[]={1,2,3,4,5,6,7,8,9,0};
-        for (int32 I=0; I<10; ++I)
-        {
-            const double X=I==9 ? 129 : 18+(I%3)*111, Y=239+(I/3)*62;
-            Action(FName(TEXT("Amount"),Codes[I]+1),FString::FromInt(Codes[I]),X,Y,102,Paper);
-        }
-        Action(TEXT("Erase"),Loc::String(TEXT("Delete digit")),240,425,102,Paper);
-        Action(DealId(EDeal::Deposit),Loc::String(TEXT("Wallet to account")),17,506,158,Accent);
-        Action(DealId(EDeal::Withdraw),Loc::String(TEXT("Account to wallet")),185,506,158,Accent);
-        Action(TEXT("Recipient"),City.PhoneContact(State.Recipient)+TEXT("   ›"),17,587,158,Paper);
-        Action(DealId(EDeal::Send),Loc::String(TEXT("Send to contact")),185,587,158,Accent);
-        const int64 Total=Account.ContactTransfers.IsValidIndex(State.Recipient) ? Account.ContactTransfers[State.Recipient] : 0;
-        Text(Loc::Format(TEXT("Sent to {0} · {1}"),{City.PhoneContact(State.Recipient),Money(Total)}),18,674,324,13,Secondary,false,true);
-        return;
-    }
-    if (bBank)
-    {
-        Box(16,120,328,126,Accent,22);
-        Text(Loc::String(TEXT("Current account")),33,138,272,14,White);
-        Text(Money(Account.Savings),32,174,285,23,White,true);
-        Tile(18,269,138,58,58);
-        Action(TEXT("Transfer"),Loc::String(TEXT("Transfers")),16,260,328,Accent);
-        Text(Loc::Format(TEXT("Shares · {0}%    Influence · {1}"),{Account.CompanyShares*25,Account.Influence}),19,335,322,13,Muted,true);
-        for (int32 I=0; I<3; ++I) OfferRow(EDeal(int32(EDeal::Stake)+I),370+I*103);
-    }
-    else if (bNight)
+    if (bBank) { Finance(State); return; }
+    if (bNight)
     {
         const auto Offer=City.PhoneOffer(EDeal::Tank);
         Text(TEXT("DEEP  //  NET"),23,113,315,14,Accent,true);
@@ -541,7 +844,7 @@ void FPhonePainter::Exchange(const FState& State) const
         Text(Loc::String(Offer.Label),21,354,318,20,Primary,true,true);
         Text(Loc::String(TEXT("+50% air at every depth")),21,404,318,15,Accent,true,true);
         if (!Offer.bSold)
-            Action(DealId(EDeal::Tank),Loc::String(TEXT("Purchase"))+TEXT("   ·   ")+Money(Offer.Price),16,497,328,Accent);
+            Action(DealButton(EDeal::Tank),Loc::String(TEXT("Purchase"))+TEXT("   ·   ")+Money(Offer.Price),16,497,328,Accent);
         else Text(Loc::String(TEXT("Tank fitted · 50% more air")),16,510,328,16,Accent,true,true);
         Action(AppButton(EApp::Store),Loc::String(TEXT("Port store")),16,584,328,Paper);
     }
@@ -610,9 +913,12 @@ void FPhonePainter::Draw() const
     else
     {
         Surface.K2_DrawTexture(nullptr,{0,0},{Width,Height},{0,0},{1,1},bDark ? FLinearColor(.005,.011,.022) : FLinearColor(.9,.937,.99),BLEND_Opaque);
-        Text(Loc::String(Titles[int32(App)]),21,58,212,24,bDark ? White : Ink,true);
-        if (App<=EApp::Store || App==EApp::Tasks || (App>=EApp::Finance && App<=EApp::Transport))
-            Text(Loc::Format(TEXT("{0} coins"),{Player.Coins()}),238,72,101,13,bDark ? White : Blue,true,true);
+        const auto Title=App!=EApp::Finance || State.FinancePage==EFinancePage::Overview ? Titles[int32(App)] :
+            State.FinancePage==EFinancePage::Activity ? TEXT("This session") : TEXT("Investments");
+        Text(Loc::String(Title),21,58,212,24,bDark ? White : Ink,true);
+        if (App<=EApp::Store || App==EApp::Tasks || App==EApp::Market || App==EApp::Transport ||
+            (App==EApp::Finance && State.FinancePage!=EFinancePage::Overview))
+            Text(Money(Player.Coins()),238,72,101,13,bDark ? White : Blue,true,true);
         switch (App)
         {
         case EApp::Messages: case EApp::Collection: case EApp::Store: Lists(App); break;

@@ -22,6 +22,16 @@ struct FSeaFrame
     float Scale = 1.0f;
 };
 
+// Kinematic hulls share one damped response to a fitted waterplane. Components
+// are heave (metres), pitch and roll (degrees), in Unreal's rotation convention.
+struct FWaterplaneMotion
+{
+    FVector Pose = FVector::ZeroVector;
+    FVector Velocity = FVector::ZeroVector;
+    static FVector Fit(FVector2D ForeM, FVector2D AftM, FVector2D SpanM);
+    void Advance(FVector Target, FVector Rates, double Dt, double Wet = 1.);
+};
+
 struct FSeaSample
 {
     double HeightM = 0.0;
@@ -72,14 +82,16 @@ private:
 };
 
 // Two records per row go to the water material: XY stern at emission, time,
-// speed; and the travelling direction and propeller load.
+// speed; and the travelling direction, propeller load and 1 + hull contact.
+// Zero in the last channel marks the end of the history.
 struct FTrafficTrail
 {
     static constexpr int32 Samples = 8;
     FLinearColor Mark[Samples]{}, Axis[Samples]{};
     float LengthM = 0, BeamM = 0;
+    bool bTwinHull = false; // The yacht already emits two attached waves via HullWave.
     FBox2D Bounds{ForceInit};
-    void Record(FVector2D Stern, FVector2D Direction, float Speed, float Power, float Now);
+    void Record(FVector2D Stern, FVector2D Direction, float Speed, float Power, float Now, float Contact=1.f);
     FSeaSample At(FVector2D Point, float Now) const;
 private:
     float LastSample = -1, LastUpdate = -1;
@@ -90,7 +102,7 @@ struct FTrafficWater
     static constexpr int32 JetSkiCount = 8;
     static constexpr int32 Capacity = 3 + JetSkiCount;
     FTrafficTrail Trails[Capacity]{};
-    FSeaSample At(FVector2D Point, float Now) const;
+    FSeaSample At(FVector2D Point, float Now, bool bExcludeYacht=false) const;
 };
 
 struct FWaterImpacts
@@ -143,6 +155,8 @@ struct FLoads
 };
 
 FSeaSample SampleSea(FVector2D XYm, double TimeS, double DepthM = 0.0, double Scale = 1.0, bool bCoralPass = false);
+// Incident water at the yacht's stems, excluding their own wake and impact rings.
+FSeaSample SampleBowSea(FVector2D XYm, FSeaFrame Frame, bool bCoralPass, const FTrafficWater& Traffic);
 double SeaHeight(FVector2D XYm, FSeaFrame Frame, bool bCoralPass, double DisturbanceM=0.);
 // Two rows per surveyed beach, holding phase, shoaling and depth, then their spatial derivatives.
 inline constexpr int32 SurfProfileWidth = 97;

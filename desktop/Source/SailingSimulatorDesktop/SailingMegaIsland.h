@@ -61,6 +61,7 @@ public:
     void InitFieldCollection(USailingWallet& Wallet) { LoadEconomy(Wallet); }
     bool IsArtifactSiteTaken(const FIntVector& Site) const;
     bool SaveFieldInventory(USailingWallet& Wallet);
+    bool DigSand(const FVector& Eye,const FVector& Aim,class USailingSandSpray** Motion=nullptr);
     bool CollectFieldFind(USailingWallet& Wallet,Sailing::Cargo::EItem Item,const FIntVector* Site,int32& Credits);
     Sailing::Phone::FTask PhoneTask(int32 Index,const USailingWallet& Wallet) const;
     FString PhoneContact(int32 Index) const;
@@ -68,6 +69,8 @@ public:
     const struct FSailingPortProgress& PhoneAccount() const;
     Sailing::Phone::FOffer PhoneOffer(Sailing::Phone::EDeal Deal) const;
     FString PhoneTransaction(const Sailing::Phone::FState& Order, ASailingYachtPawn& Yacht, USailingWallet& Wallet);
+    void TrackSavingsGoal(FName Goal);
+    bool AwardPractice(USailingWallet& Wallet,uint8 TrialId);
     bool Tuned(int32 Vehicle) const;
     FString PhoneHeading(int32 Page) const;
     TArray<FString> PhoneRows(int32 Page, const USailingWallet& Wallet, bool bIncludeSender=true) const;
@@ -93,6 +96,7 @@ public:
     void StopDriving();
 
 private:
+    friend class USailingVoyageState;
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FMeridianCharacterCollision;
     friend class FMeridianGlassLift;
@@ -386,6 +390,8 @@ private:
     TArray<FBox2D> LawnExclusions;
     TArray<TOptional<FVector>> SurveyPoints;
     bool bEconomyLoaded=false;
+    bool bVoyageSlots=false;
+    bool bVoyageEvent=false;
     bool bLifeBuilt=false;
     bool bDriving=false;
     bool bSubsea=false;

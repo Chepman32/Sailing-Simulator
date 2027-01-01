@@ -23,6 +23,7 @@ class USailingExplorer : public UCameraComponent
 public:
     static constexpr float LookDegreesPerCount = .13f;
     USailingExplorer();
+    void BeginPlay() override;
     virtual void GetCameraView(float DeltaTime, FMinimalViewInfo& DesiredView) override;
     void Leave(ASailingYachtPawn& Yacht, const UCameraComponent& HelmCamera);
     void Return();
@@ -102,6 +103,7 @@ public:
     const FWaterEntry& LastWaterEntry() const { return WaterEntry; }
 
 private:
+    friend class USailingVoyageState;
     friend class USailingViewportClient;
 
     static constexpr double EyeHeight=162., CrouchEyeHeight=103., BodyRadius=23., CrownAboveEyeCm=12.;
@@ -203,6 +205,7 @@ private:
     float RecentDamage=0.f;
     FVector CollapseEye=FVector::ZeroVector, CollapsedEye=FVector::ZeroVector;
     FRotator CollapseView=FRotator::ZeroRotator;
+    UPROPERTY(Transient) TObjectPtr<class USkeletalMesh> SkipperShadowMesh;
     UPROPERTY() TObjectPtr<class USkeletalMeshComponent> SkipperBody;
     UPROPERTY() TObjectPtr<class UAnimSequence> ShadowWalk;
     UPROPERTY() TObjectPtr<class UAnimSequence> ShadowIdle;

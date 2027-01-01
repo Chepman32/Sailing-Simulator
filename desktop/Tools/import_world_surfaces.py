@@ -130,12 +130,15 @@ def city_people():
                 save(mesh)
 
 
-def bound_textures(material):
+def bound_textures(material, *, offshore=False):
     """Walk connected pins, including on commandlets with no GPU shader map."""
     properties = unreal.MaterialProperty
     pending = [EDIT.get_material_property_input_node(material, prop) for prop in
                (properties.MP_BASE_COLOR, properties.MP_NORMAL, properties.MP_ROUGHNESS,
                 properties.MP_METALLIC, properties.MP_AMBIENT_OCCLUSION)]
+    if offshore:
+        pending.extend(EDIT.get_material_property_input_node(material, prop) for prop in
+                       (properties.MP_SPECULAR, properties.MP_EMISSIVE_COLOR))
     visited, textures = set(), set()
     while pending:
         node = pending.pop()
@@ -146,7 +149,11 @@ def bound_textures(material):
             texture = node.get_editor_property("texture")
             if texture:
                 textures.add(texture.get_path_name())
-        pending.extend(EDIT.get_inputs_for_material_expression(material, node))
+        inputs = EDIT.get_inputs_for_material_expression(material, node)
+        if (offshore and isinstance(node, unreal.MaterialExpressionStaticSwitchParameter) and
+                str(node.get_editor_property("parameter_name")) == surfaces.OFFSHORE_SWITCH):
+            inputs = inputs[:1]  # The True pin is compiled into the offshore instance.
+        pending.extend(inputs)
     return textures
 
 
@@ -248,6 +255,23 @@ def verify_coastal_lighting():
     ground = ASSETS.load_asset("/Game/Coastal/Materials/M_CoastalGround")
     if not grid or grid.get_editor_property("srgb") or grid.get_path_name() not in bound_textures(ground):
         raise RuntimeError("Coastal ground must use the linear tree influence grid")
+    bed = ASSETS.load_asset("/Game/Coastal/Materials/MI_OffshoreSediment")
+    if (not bed or bed.get_editor_property("parent") != ground or
+            EDIT.get_material_default_static_switch_parameter_value(ground, surfaces.OFFSHORE_SWITCH) or
+            not EDIT.get_material_instance_static_switch_parameter_value(bed, surfaces.OFFSHORE_SWITCH)):
+        raise RuntimeError("The sediment switch must be active only on the offshore instance")
+    overrides = bed.get_editor_property("base_property_overrides")
+    if (ground.get_editor_property("shading_model") != unreal.MaterialShadingModel.MSM_CLEAR_COAT or
+            not overrides.get_editor_property("override_shading_model") or
+            overrides.get_editor_property("shading_model") != unreal.MaterialShadingModel.MSM_DEFAULT_LIT):
+        raise RuntimeError("Keep clear coat across the whole beach and default lighting on the deep bed")
+    expected = {surfaces.texture(name, role).get_path_name()
+                for name, roles in (("aerial_beach_01", ("color", "normal")),
+                                    ("coral_ground_02", ("color", "normal", "surface")))
+                for role in roles}
+    if bound_textures(ground, offshore=True) != expected:
+        raise RuntimeError("The offshore material must use only the five sediment maps")
+    unreal.log("Verified offshore material parent, switch and five sediment maps")
     unreal.log("Verified particle lighting, glass transmission, bark and ground layers")
 
 

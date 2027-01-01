@@ -14,6 +14,9 @@ bool FSailingBowSprayFlight::RunTest(const FString& Parameters)
     const float Cruise=Sailing::BowSheet(6.,0.,0.);
     TestTrue(TEXT("Flat water still feeds low spray at cruising speed"),
         Cruise>.2f && Cruise<Sailing::BowSheet(6.,2.,0.));
+    const float Receding=Sailing::BowSheet(4.,-1.,.11);
+    TestTrue(TEXT("A wet stem cutting through a receding wave still supplies the sheet"),
+        Receding>.13f && Receding<Sailing::BowSheet(4.,1.,.11) && Sailing::BowSheet(4.,-1.,.28)<Receding);
     TestTrue(TEXT("No bow spray at rest, astern, or clear of the water"),
         Sailing::BowSheet(0.,2.,0.)==0.f && Sailing::BowSheet(-6.,2.,0.)==0.f &&
         Sailing::BowSheet(6.,2.,.45)==0.f);
@@ -672,6 +675,60 @@ bool FSailingForcesTest::RunTest(const FString& Parameters)
     Hull.VelocityMps = FVector::ZeroVector;
     TestTrue(TEXT("A motionless and fully inverted boat still has a righting moment"),
         Sailing::CalculateLoads(Hull,Helm,0.,0.).TorqueNm.Size2D() > Sailing::MassKg*9.81);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSailingVesselResponseTest, "Sailing.Sea.VesselResponse",
+    EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSailingVesselResponseTest::RunTest(const FString&)
+{
+    using Sailing::FWaterplaneMotion;
+    const FVector2D Span(125.,23.);
+    const FVector BowCrest=FWaterplaneMotion::Fit({1.,1.},{0.,0.},Span);
+    TestTrue(TEXT("Uniform bow pressure pitches the ship without a false roll"),
+        BowCrest.X==.5 && BowCrest.Y>0. && BowCrest.Z==0.);
+    const FVector BeamCrest=FWaterplaneMotion::Fit({0.,1.},{0.,1.},Span);
+    TestTrue(TEXT("A starboard wave raises the starboard rail"), BeamCrest.Y==0. && BeamCrest.Z<0.);
+    FWaterplaneMotion Slow, Fast;
+    const FVector Rates(1.50,1.16,.83);
+    for (int32 I=0; I<30; ++I) Slow.Advance(BeamCrest,Rates,1./30.);
+    for (int32 I=0; I<60; ++I) Fast.Advance(BeamCrest,Rates,1./60.);
+    TestTrue(TEXT("The merchant hull has inertia and equal response at both frame rates"),
+        Slow.Pose.Z<0. && Slow.Pose.Z>BeamCrest.Z && Slow.Pose.Equals(Fast.Pose,1.e-7));
+    Slow.Advance(BowCrest,Rates,0.);
+    TestTrue(TEXT("Relocation clears old waterplane momentum"),Slow.Pose==BowCrest && Slow.Velocity.IsZero());
+    Slow.Velocity={1.5,12.,4.};
+    Slow.Advance(BeamCrest,Rates,.1,0.);
+    TestEqual(TEXT("An airborne hull follows a ballistic arc"), Slow.Pose.X,.5+.15-.04905,1.e-7);
+    TestEqual(TEXT("An airborne hull retains its roll rate"), Slow.Pose.Z,.4,1.e-7);
+    Slow.Velocity={3.,105.,-75.};
+    for (int32 I=0; I<60; ++I) Slow.Advance(BeamCrest,Rates,1./60.,0.);
+    TestTrue(TEXT("Prolonged flight over a storm trough cannot invert the rider"),
+        Slow.Pose.Y<=24. && Slow.Pose.Z>=-38. && Slow.Velocity.Y==0. && Slow.Velocity.Z==0.);
+    Slow.Advance(FVector::ZeroVector,Rates,1./60.);
+    TestTrue(TEXT("Water contact immediately restores the hull toward level"),Slow.Velocity.Y<0. && Slow.Velocity.Z>0.);
+
+    Sailing::FTrafficWater Traffic;
+    auto& Trail=Traffic.Trails[0];
+    Trail.LengthM=176.f; Trail.BeamM=29.f;
+    for (int32 T=0; T<=50; ++T) Trail.Record({5.*T,0.},{1.,0.},5.f,.8f,T);
+    double PeakRise=0., PhaseError=0.;
+    for (double A=5.; A<65.; A+=.5)
+    {
+        const auto Wave=Traffic.At({250.-A,.24*A},50.f);
+        PeakRise=FMath::Max(PeakRise,FMath::Abs(Wave.SurfaceRiseMps));
+        PhaseError=FMath::Max(PhaseError,FMath::Abs(Wave.SurfaceRiseMps+5.*Wave.Gradient.X));
+    }
+    TestTrue(TEXT("A passing train rises at a fixed point and co-moves with its source"),PeakRise>.01 && PhaseError<1.e-6);
+    Sailing::FRigidState Hull={{0,0,0},{0,0,-.3},FQuat::Identity,{10,0,0},FVector::ZeroVector};
+    Sailing::FHelm Helm;
+    Helm.bEngineOn=true;
+    Helm.Throttle=1.;
+    const double Steady=Sailing::CalculateLoads(Hull,Helm,0.,0.).ForceN.X;
+    Hull.VelocityMps.Z=-2.4;
+    const double Entry=Sailing::CalculateLoads(Hull,Helm,0.,0.).ForceN.X;
+    TestTrue(TEXT("Powered bows still lose headway on a hard entry"),Steady-Entry>2000. && Steady-Entry<8000.);
     return true;
 }
 #endif

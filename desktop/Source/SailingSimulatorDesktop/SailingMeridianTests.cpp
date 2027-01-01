@@ -29,10 +29,11 @@
 #include "Misc/ScopeExit.h"
 #include "SailingPlayerController.h"
 #include "SailingPortState.h"
+#include "SailingPortBalance.h"
+#include "SailingPortMissions.h"
 #include "SailingShoreGuard.h"
 #include "SailingTrial.h"
 #include "SailingWallet.h"
-#include "SailingWeather.h"
 
 using namespace Sailing::Meridian;
 using namespace Sailing::Islands;
@@ -1101,13 +1102,23 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianTripTest,"Sailing.Meridian.Transaction
 
 bool FMeridianTripTest::RunTest(const FString&)
 {
+    using namespace Sailing::Balance;
+    for (int32 Chapter=0; Chapter<UE_ARRAY_COUNT(ExpeditionRewards); ++Chapter)
+    {
+        const auto Caption=Sailing::Missions::SurveyTitle(Chapter);
+        const auto Hint=Sailing::Missions::SurveyDirections(Chapter);
+        TestTrue(TEXT("Each field target has a concise phone card"),!Caption.IsEmpty() && Caption.Len()<=24 &&
+            Hint.Contains(TEXT("E")) && Hint.Len()<=72);
+    }
+    TestTrue(TEXT("A completed survey has no further instructions"),Sailing::Missions::SurveyDirections(4).IsEmpty());
     FSailingPortProgress Trip;
     TestTrue(TEXT("A blank state starts a valid port profile"),Trip.Valid());
     TestTrue(TEXT("The office can accept an offer"),Trip.Accept());
     TestFalse(TEXT("The offer cannot be taken twice"),Trip.Accept());
     TestFalse(TEXT("Travel cannot record a manual delivery"),Trip.Deliver());
     Trip.Trip=EPortTrip::Departed;
-    TestTrue(TEXT("A real delivery unlocks the independent manual route"),Trip.Deliver() && Trip.Visited==1 && Trip.ManualRoutes==1);
+    TestTrue(TEXT("An outbound leg alone cannot unlock free travel or a licence"),
+        Trip.Deliver() && !Trip.Visited && !Trip.ManualRoutes);
     TestFalse(TEXT("The reward is held until return"),Trip.CanClaim());
     Trip.Trip=EPortTrip::Returned;
     TestTrue(TEXT("An arrived shipment is claimable"),Trip.CanClaim());
@@ -1116,7 +1127,7 @@ bool FMeridianTripTest::RunTest(const FString&)
     TestFalse(TEXT("A claimed contract cannot pay again"),Trip.CanClaim());
     Trip.Route=0;
     TestFalse(TEXT("A route requires a licence, captain and vessel"),Trip.Valid());
-    Trip.LicensedRoutes=1;
+    Trip.LicensedRoutes=Trip.ManualRoutes=1;
     Trip.bWorkboat=Trip.bCaptain=true;
     TestTrue(TEXT("A registered route and its payout clock serialize together"),Trip.Valid());
     auto& Line=Trip.AdditionalLines.AddDefaulted_GetRef();
@@ -1127,7 +1138,41 @@ bool FMeridianTripTest::RunTest(const FString&)
     Trip.bCarLanded=Trip.bCarAboard=Trip.bOffroad=true; Trip.ExpeditionTier=1;
     TestFalse(TEXT("A saved vehicle cannot be both ashore and on deck"),Trip.Valid());
 
+    for (int32 Route=0; Route<UE_ARRAY_COUNT(Outposts); ++Route)
+    {
+        const int32 Base=DeliveryRewards[Route], Par=DeliveryParSeconds[Route];
+        TestEqual(TEXT("An unhurried trip still pays the quoted minimum"),DeliveryPay(Route,false,2.*Par),Base);
+        TestEqual(TEXT("The speed award stops at 20 percent"),DeliveryPay(Route,false,0.),Base*6/5);
+        TestEqual(TEXT("The first-trip award is independent of speed"),DeliveryPay(Route,true,Par),Base*6/5+FirstDeliveryBonus);
+        TestEqual(TEXT("A slightly slower run retains part of the speed award"),DeliveryPay(Route,false,1.5*Par),Base*11/10);
+    }
+
     auto* Record=NewObject<USailingPortSave>();
+    auto& Account=Record->State;
+    Account.Clock=70.;
+    Account.ProjectStage=3;
+    Account.CompanyShares=4;
+    Account.bResort=true;
+    Account.NextInvestmentPayout=280.;
+    TestEqual(TEXT("Investments earn even without a captain"),PassiveIncome(Account),1180);
+    TestEqual(TEXT("An independent dividend clock is visible"),NextPaymentIn(Account),210.);
+    Account.bPenthouse=true;
+    TestEqual(TEXT("A residence is not a fifth source of dividends"),PassiveIncome(Account),1180);
+    Account.Route=0;
+    Account.NextRoutePayout=310.;
+    Account.ManualRoutes=Account.LicensedRoutes=15;
+    Account.bCaptain=Account.bWorkboat=true;
+    Account.ExtraCrews=3;
+    for (int32 I=1; I<=3; ++I)
+    {
+        auto& Extra=Account.AdditionalLines.AddDefaulted_GetRef();
+        Extra.Destination=I;
+        Extra.Due=250.+10.*I;
+    }
+    TestTrue(TEXT("A fully funded fleet is a valid save"),Account.Valid());
+    TestEqual(TEXT("Lines add fares without multiplying dividends"),PassiveIncome(Account),2400);
+    TestEqual(TEXT("The closest individual payment is shown"),NextPaymentIn(Account),190.);
+
     Record->State.LastAuctionLot=22;
     Record->State.AuctionCollection=5;
     Record->State.AuctionStamps=3;
@@ -1138,6 +1183,11 @@ bool FMeridianTripTest::RunTest(const FString&)
     if (!TestTrue(TEXT("The auction ledger reloads"),Reloaded && Reloaded->State.Valid())) return false;
     TestTrue(TEXT("A reload keeps both the claimed lot and its prizes and stamps"),Reloaded->State.LastAuctionLot==22 &&
         Reloaded->State.AuctionHistory==Record->State.AuctionHistory && Reloaded->State.AuctionStamps==3);
+    TestEqual(TEXT("The investment clock survives a reload"),Reloaded->State.NextInvestmentPayout,Account.NextInvestmentPayout);
+    TestEqual(TEXT("Reloading preserves all income streams"),PassiveIncome(Reloaded->State),PassiveIncome(Account));
+    Reloaded->State.NextInvestmentPayout=-1.;
+    TestFalse(TEXT("Reject a negative payment deadline"),Reloaded->State.Valid());
+    Reloaded->State.NextInvestmentPayout=Account.NextInvestmentPayout;
     Reloaded->State.AuctionHistory[0]=7;
     TestFalse(TEXT("Invalid auction prizes cannot enter the hold after reload"),Reloaded->State.Valid());
 
@@ -1547,6 +1597,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeridianVisitTest,"Sailing.Meridian.Visit",
 
 bool FMeridianVisitTest::RunTest(const FString&)
 {
+    using namespace Sailing::Balance;
+    using namespace Sailing::Missions;
     if (!FParse::Param(FCommandLine::Get(),TEXT("SailingMeridianVolatile")))
     {
         AddInfo(TEXT("Run with -SailingMeridianVolatile to visit the city with an isolated port profile."));
@@ -1673,16 +1725,27 @@ bool FMeridianVisitTest::RunTest(const FString&)
     const int64 StartingBalance=Wallet.Balance();
     Claim();
     const int64 Paid=Wallet.Balance();
-    if (!TestTrue(TEXT("Returning to the office pays the real wallet"),Paid>StartingBalance)) return false;
+    if (!TestEqual(TEXT("Returning to the office pays the first delivery exactly once"),
+        Paid,StartingBalance+DeliveryPay(0,true,0.))) return false;
+    TestTrue(TEXT("Collecting the reward opens the licence and the free return"),
+        City.PhoneAccount().ManualRoutes==1 && City.FreeArrival(FVector(Destination,0)*100.));
     Claim();
     TestEqual(TEXT("Revisiting the counter does not duplicate the payout"),Wallet.Balance(),Paid);
     const auto Service=[&](EMeridianService Which,int32 Button){ return City.ServiceAction(Which,Button,*Yacht,Wallet); };
-    // The second visit accepted a fresh contract. Cycle to each remaining island at the desk.
+    // Take all remaining cargo assignments from the phone, without walking
+    // back to a counter. A remote start still requires a genuine departure.
     Service(EMeridianService::Port,1);
     for (int32 I=1; I<UE_ARRAY_COUNT(Outposts); ++I)
     {
-        Service(EMeridianService::Port,1);
-        Service(EMeridianService::Port,0);
+        Place(Outposts[I].Position,0.);
+        Service(EMeridianService::Port,PhoneNext);
+        Service(EMeridianService::Port,PhoneAccept);
+        Service(EMeridianService::Port,PhoneNext);
+        Service(EMeridianService::Port,4);
+        TestTrue(TEXT("Ordering from the destination cannot bypass loading at a harbour"),
+            City.PhoneAccount().Trip==EPortTrip::Accepted && !City.PhoneAccount().bDepartingFromMarina);
+        TestTrue(TEXT("The suggested return point is within the harbour arrival radius"),
+            NearPort(NearestHarbourM(*Yacht)-OriginM,HarbourRadiusM));
         const auto Site=City.ContractLocation();
         if (!TestTrue(TEXT("Each island offers a distinct delivery"),Site && Site->Equals(Outposts[I].Position,.01))) return false;
         Place(Marina,0.);
@@ -1691,21 +1754,38 @@ bool FMeridianVisitTest::RunTest(const FString&)
         City.Advance(*Yacht,.1f);
         Place(*Site,0.);
         Tap(EKeys::E);
+        const int64 BeforeReturn=Wallet.Balance();
+        Service(EMeridianService::Port,PhoneClaim);
+        TestEqual(TEXT("An outstanding return leg blocks phone payment"),Wallet.Balance(),BeforeReturn);
         Place(Marina,0.);
         City.Advance(*Yacht,.1f);
-        Claim();
+        Place(*Site,0.);
+        Service(EMeridianService::Port,PhoneClaim);
+        TestEqual(TEXT("A returned crew must still be in port to collect by phone"),Wallet.Balance(),BeforeReturn);
+        Place(Marina,0.);
+        Service(EMeridianService::Port,PhoneClaim);
+        Service(EMeridianService::Port,PhoneClaim);
+        TestTrue(TEXT("Two phone taps pay one delivery and never start another"),
+            Wallet.Balance()==BeforeReturn+DeliveryPay(I,true,0.) && City.PhoneAccount().Trip==EPortTrip::Claimed &&
+            !City.ContractLocation() && !Explorer.Away());
         TestTrue(TEXT("The delivered island grants free return travel"),City.FreeArrival(FVector(*Site,0)*100.));
     }
     const int64 BeforeGallery=Wallet.Balance();
     Service(EMeridianService::Gallery,1);
-    TestEqual(TEXT("Exhibiting the complete set pays once"),Wallet.Balance(),BeforeGallery+8500);
+    TestEqual(TEXT("Exhibiting the complete set pays once"),Wallet.Balance(),BeforeGallery+GalleryReward);
     Service(EMeridianService::Gallery,1);
-    TestEqual(TEXT("The exhibited set remains claimed"),Wallet.Balance(),BeforeGallery+8500);
+    TestEqual(TEXT("The exhibited set remains claimed"),Wallet.Balance(),BeforeGallery+GalleryReward);
+    const int64 BeforeSonar=Wallet.Balance();
     Service(EMeridianService::Yard,0);
-    TestTrue(TEXT("The purchased sonar reveals real survey sites"),City.HasSonar());
+    TestTrue(TEXT("The yard and phone have one sonar price"),City.HasSonar() && Wallet.Balance()==BeforeSonar-SonarPrice);
+    Service(EMeridianService::Yard,0);
+    TestEqual(TEXT("A second visit does not debit an owned sonar"),Wallet.Balance(),BeforeSonar-SonarPrice);
     // Seed the purchase budget to exercise the licensed fleet and construction in the same visit.
     Wallet.Credit(80000);
+    const int64 BeforeFleet=Wallet.Balance();
+    const int32 FirstLine=City.PhoneAccount().Offer;
     Service(EMeridianService::Yard,1);
+    TestEqual(TEXT("Launch registration matches the phone"),Wallet.Balance(),BeforeFleet-LaunchPrice);
     Service(EMeridianService::Lounge,0);
     Service(EMeridianService::Port,2);
     City.Advance(*Yacht,.1f);
@@ -1713,9 +1793,12 @@ bool FMeridianVisitTest::RunTest(const FString&)
     for (const auto& Boat : Yacht->JetSkis()) if (Boat && Boat->IsHarbourLaunch()) bLaunch=Boat->HasWaterClearance();
     TestTrue(TEXT("Registration launches the player's speedboat in navigable water"),bLaunch);
     const int64 Financed=Wallet.Balance();
+    TestEqual(TEXT("The crew and licence each debit once"),Financed,BeforeFleet-LaunchPrice-CaptainPrice-LicencePrices[FirstLine]);
+    Service(EMeridianService::Port,2);
+    TestEqual(TEXT("No duplicate bill for an active line"),Wallet.Balance(),Financed);
     City.Advance(*Yacht,360.f);
     const int64 Payment=Wallet.Balance()-Financed;
-    TestTrue(TEXT("An assigned captain and boat earn route income"),Payment>0);
+    TestEqual(TEXT("An assigned captain and boat earn route income"),Payment,int64(RouteIncome[FirstLine]));
     City.Advance(*Yacht,360.f);
     TestEqual(TEXT("The second cycle settles one further payment"),Wallet.Balance(),Financed+2*Payment);
     const FVector2D Terrace=FirstStop(EMeridianService::Market).Rim(-.8,-18.);
@@ -1725,11 +1808,14 @@ bool FMeridianVisitTest::RunTest(const FString&)
     TestTrue(TEXT("The funded research terrace has a new walkable deck"),
         World->LineTraceSingleByChannel(Project,At(Terrace,Deck+.6),At(Terrace,Deck-.1),ECC_Visibility,Query));
     Wallet.Credit(160000);
+    Service(EMeridianService::Tower,PhoneAccept);
+    TestFalse(TEXT("The phone cannot launch a survey without its equipment"),City.ResearchLocation().IsSet());
     Service(EMeridianService::Yard,3);
     Service(EMeridianService::Yard,4);
     for (int32 Chapter=0; Chapter<4; ++Chapter)
     {
-        Service(EMeridianService::Tower,2);
+        Service(EMeridianService::Tower,PhoneAccept);
+        Service(EMeridianService::Tower,PhoneClaim);
         const auto Target=City.ResearchLocation();
         if (!TestTrue(TEXT("The commission places a field target on the chart"),Target.IsSet())) return false;
         const bool Sub=Chapter%2==1;
@@ -1754,11 +1840,16 @@ bool FMeridianVisitTest::RunTest(const FString&)
         Tap(EKeys::E);
         TestTrue(TEXT("Recall returns control to the operator's place on the deck"),Explorer.Mode()==ESkipperMode::Deck && Explorer.ShoreFooting().Equals(Operator,1.));
         const int64 BeforeReport=Wallet.Balance();
-        Service(EMeridianService::Tower,2);
-        TestTrue(TEXT("A completed field report earns its payout"),Wallet.Balance()>BeforeReport);
+        Service(EMeridianService::Tower,PhoneAccept);
+        TestEqual(TEXT("Accept cannot inadvertently cash in a pending report"),Wallet.Balance(),BeforeReport);
+        Service(EMeridianService::Tower,PhoneClaim);
+        TestEqual(TEXT("Send the report from the ship without visiting Signal Cay"),
+            Wallet.Balance(),BeforeReport+ExpeditionRewards[Chapter]);
         const int64 AfterReport=Wallet.Balance();
-        Service(EMeridianService::Tower,2);
-        TestEqual(TEXT("The same field report cannot pay twice"),Wallet.Balance(),AfterReport);
+        Service(EMeridianService::Tower,PhoneClaim);
+        TestTrue(TEXT("A second submission neither pays nor starts the next survey"),
+            Wallet.Balance()==AfterReport && City.PhoneAccount().SurveyStage==0 &&
+            City.PhoneAccount().SurveyChapter==Chapter+1 && !City.ResearchLocation());
     }
     Wallet.Credit(4200000);
     Service(EMeridianService::Lounge,2);
@@ -1766,10 +1857,13 @@ bool FMeridianVisitTest::RunTest(const FString&)
     Service(EMeridianService::Port,2);
     const int64 TwoCrews=Wallet.Balance();
     City.Advance(*Yacht,360.f);
-    TestTrue(TEXT("Two independent crews settle both working routes"),Wallet.Balance()-TwoCrews>2300);
+    TestEqual(TEXT("Two crews and one project each pay once per interval"),
+        Wallet.Balance()-TwoCrews,int64(PassiveIncome(City.PhoneAccount())));
+    const double OriginalDue=City.PhoneAccount().NextInvestmentPayout;
     const int64 Equity=Wallet.Balance();
     Service(EMeridianService::Tower,3);
-    TestEqual(TEXT("The player can purchase a stake in the shipping company"),Wallet.Balance(),Equity-68000);
+    TestEqual(TEXT("The player can purchase a stake in the shipping company"),Wallet.Balance(),Equity-StakePrices[0]);
+    TestEqual(TEXT("Adding a stake preserves the project clock"),City.PhoneAccount().NextInvestmentPayout,OriginalDue);
     if (Explorer.Away()) Tap(EKeys::T);
     for (int32 I=0; I<14; ++I)
     {
@@ -1832,7 +1926,7 @@ bool FMeridianVisitTest::RunTest(const FString&)
     TestTrue(TEXT("The deposited vehicle can be driven off the quay"),City.ExplorerPrompt(*Yacht)==TEXT("E   Drive the 4×4"));
     const int64 Refit=Wallet.Balance();
     Service(EMeridianService::Yard,5);
-    TestEqual(TEXT("The unlocked megayacht refit is installed once"),Wallet.Balance(),Refit-560000);
+    TestEqual(TEXT("The unlocked megayacht refit is installed once"),Wallet.Balance(),Refit-RefitQuote(City.PhoneAccount()));
     City.Advance(*Yacht,.1f);
     Explorer.Arrive(*Yacht,Ship->GetActorTransform().TransformPositionNoScale({1050.,120.,516.}),true);
     Tap(EKeys::E);
@@ -1843,62 +1937,15 @@ bool FMeridianVisitTest::RunTest(const FString&)
     Service(EMeridianService::Tower,5);
     TestTrue(TEXT("The purchased penthouse can be visited"),Explorer.ShoreFooting().Z>14000.);
     Tap(EKeys::T);
-    TActorIterator<ASailingWeather> Weather(World);
-    if (!Weather) { AddError(TEXT("The archipelago events require the world weather")); return false; }
-    const int32 Lighting=Weather->LightingChoice();
-    Weather->SelectLighting(2);
-    Weather->Tick(4.f);
-    int32 DemandCount=0, DriftCount=0, SprintCount=0;
-    for (int32 Window=0; Window<10; ++Window)
-    {
-        for (int32 Advance=0; !City.EventLocation() && Advance<51; ++Advance) City.Advance(*Yacht,30.f);
-        const auto Event=City.EventLocation();
-        if (!TestTrue(TEXT("Simulation time opens the next scheduled event"),Event.IsSet())) return false;
-        const FString Kind=City.EventName();
-        if (Kind==TEXT("Floating cargo"))
-        {
-            ++DriftCount;
-            Place(*Event,0.);
-            const int64 Before=Wallet.Balance();
-            Tap(EKeys::E); Tap(EKeys::E);
-            TestEqual(TEXT("A floating cargo batch pays exactly once"),Wallet.Balance(),Before+2600);
-        }
-        else if (Kind==TEXT("Triple cargo demand"))
-        {
-            ++DemandCount;
-            int32 DemandRoute=INDEX_NONE;
-            for (int32 I=0; I<UE_ARRAY_COUNT(Outposts); ++I) if (Outposts[I].Position.Equals(*Event,1.)) DemandRoute=I;
-            for (int32 I=0; I<UE_ARRAY_COUNT(Outposts); ++I)
-            {
-                Service(EMeridianService::Port,0);
-                if (City.ContractLocation() && City.ContractLocation()->Equals(*Event,1.)) break;
-                Service(EMeridianService::Port,1); Service(EMeridianService::Port,1);
-            }
-            if (DemandRoute==INDEX_NONE || !City.ContractLocation() || !City.ContractLocation()->Equals(*Event,1.))
-            { AddError(TEXT("Demand must match an actual accessible cargo contract")); return false; }
-            Place(Marina,0.); City.Advance(*Yacht,.1f);
-            Place(Marina-FVector2D(0.,135.),-90.,210.); City.Advance(*Yacht,.1f);
-            Place(*Event,0.); Tap(EKeys::E); Place(Marina,0.); City.Advance(*Yacht,.1f);
-            const int64 Before=Wallet.Balance();
-            Service(EMeridianService::Port,0);
-            constexpr int32 Base[]={3600,4800,5700,6600};
-            TestEqual(TEXT("Demand triples the completed, on-time cargo batch"),Wallet.Balance()-Before,int64(Base[DemandRoute])*9/2);
-        }
-        else
-        {
-            ++SprintCount;
-            const int64 Before=Wallet.Balance();
-            for (int32 Gate=0; Gate<6; ++Gate)
-            {
-                const auto Buoy=City.EventLocation();
-                if (!Buoy) { AddError(TEXT("The night race lost its next buoy")); return false; }
-                Place(*Buoy,0.,270.); City.Advance(*Yacht,.1f);
-            }
-            TestEqual(TEXT("The six-buoy race awards its purse on the sixth gate"),Wallet.Balance()-Before,int64(14500));
-        }
-        if (!TestFalse(TEXT("A claimed event remains closed"),City.EventLocation().IsSet())) return false;
-    }
-    TestTrue(TEXT("Ten windows include cargo, rush orders and night races"),DemandCount>=3 && DriftCount>=3 && SprintCount>=3);
+    // Current Coral Pass offers line guidance in place of the retired timed events.
+    TestFalse(TEXT("Line guidance is available at the lounge"),Service(EMeridianService::Lounge,1).IsEmpty());
+    const int64 BeforeDividends=Wallet.Balance();
+    const int64 BeforePassive=Wallet.Total(ESailingFlow::Passive);
+    const int64 Forecast=PassiveIncome(City.PhoneAccount());
+    City.Advance(*Yacht,float(PayoutSeconds));
+    TestEqual(TEXT("The displayed total matches six minutes of fleet and property payments"),Wallet.Balance()-BeforeDividends,Forecast);
+    TestEqual(TEXT("Every payment reaches the passive category"),Wallet.Total(ESailingFlow::Passive)-BeforePassive,Forecast);
+
     const FString EmptyLedger=Service(EMeridianService::Lounge,4);
     TArray<int32> OriginalCargo;
     Wallet.ReadSnapshot(OriginalCargo);
@@ -1917,7 +1964,7 @@ bool FMeridianVisitTest::RunTest(const FString&)
         City.Advance(*Yacht,601.f);
         const int64 Before=Wallet.Balance();
         Service(EMeridianService::Lounge,3); Service(EMeridianService::Lounge,3);
-        TestEqual(TEXT("A lot charges once even if the counter is pressed twice"),Wallet.Balance(),Before-180);
+        TestEqual(TEXT("A lot charges once even if the counter is pressed twice"),Wallet.Balance(),Before-AuctionPrice);
     }
     TArray<FString> Recent;
     Service(EMeridianService::Lounge,4).ParseIntoArray(Recent,TEXT(" · "));
@@ -1926,7 +1973,19 @@ bool FMeridianVisitTest::RunTest(const FString&)
     const int32 BeforeExchange=Pendants();
     Service(EMeridianService::Lounge,5);
     TestEqual(TEXT("Repeat finds can be exchanged for a physical shell pendant"),Pendants(),BeforeExchange+1);
-    Weather->SelectLighting(Lighting);
+
+    // All four garage pickups and the race start need navigable ground,
+    // including the loaner before the player owns a sports car.
+    for (const int32 Index : {2,0,1,3,4})
+    {
+        Service(EMeridianService::Garage,Index);
+        City.CarInput={1.,0.};
+        for (int32 Frame=0; Frame<36; ++Frame) City.Advance(*Yacht,1.f/60);
+        TestTrue(FString::Printf(TEXT("Mango Cay vehicle %d can accelerate off the start"),Index),
+            City.Driving() && City.RoadSpeedKph()>6.);
+        City.StopDriving();
+    }
+    Explorer.BoardAtHelm(*Yacht);
     return true;
 }
 
@@ -1941,11 +2000,11 @@ bool FMeridianTraversalTest::RunTest(const FString&)
     if (!Yacht || !Yacht->Meridian()) { AddError(TEXT("Requires the playable port"));return false; }
     auto& City=*Yacht->Meridian();auto& Explorer=Yacht->Explorer();
     auto& Wallet=*World->GetGameInstance()->GetSubsystem<USailingWallet>();
-    Wallet.Credit(6800);
+    Wallet.Credit(Sailing::Balance::TraversalPrice);
     const int64 Balance=Wallet.Balance();
     City.ServiceAction(EMeridianService::Gallery,2,*Yacht,Wallet);
     City.ServiceAction(EMeridianService::Gallery,2,*Yacht,Wallet);
-    TestTrue(TEXT("A single gallery purchase equips both devices"),City.HasTraversalKit() && Wallet.Balance()==Balance-6800);
+    TestTrue(TEXT("A single gallery purchase equips both devices"),City.HasTraversalKit() && Wallet.Balance()==Balance-Sailing::Balance::TraversalPrice);
     const bool bLeftHelm=!Explorer.Away();
     if (bLeftHelm) Yacht->ToggleExplorer();
     const auto& Cay=FirstStop(EMeridianService::Gallery);

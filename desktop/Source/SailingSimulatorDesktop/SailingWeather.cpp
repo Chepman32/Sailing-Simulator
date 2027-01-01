@@ -23,8 +23,11 @@
 #include "RHI.h"
 #include "SailingExplorer.h"
 #include "SailingGroundCover.h"
+#include "SailingJetSki.h"
 #include "SailingMegaIsland.h"
 #include "SailingTrial.h"
+#include "SailingWake.h"
+#include "SailingWeatherQuads.h"
 #include "UnrealClient.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -34,6 +37,59 @@ constexpr int32 RainCount = 4096;
 constexpr int32 LavaBombCount=30;
 constexpr double EruptionInterval=15.*60.;
 constexpr double EruptionDuration=38.;
+
+// A fast turn can fold a ballistic sheet through itself. Draw its mass
+// as overlapping soft droplets instead of bridging across those folds.
+// Expand from the back so each input and its two earlier neighbours are
+// still intact when read. Mesh storage is allocated once in BeginPlay.
+void ScatterSheet(int32 Start,const FVector& Eye,const FVector& Right,
+                  TArray<FVector>& Points,TArray<FVector2D>& UVs,TArray<FLinearColor>& Colors)
+{
+    using FSheet=Sailing::FSpraySheet;
+    for (int32 I=FSheet::Vertices-1; I>=0; --I)
+    {
+        const int32 At=Start+I, V=Start+I*4;
+        const double Across=UVs[At].Y;
+        FLinearColor Color=Colors[At];
+        // The narrow root is already covered by the aerated surface film.
+        // Fade into the spray as it breaks free to avoid a string of bright
+        // beads against the hull at low speed.
+        const float Mass=Color.A*FMath::SmoothStep(.0,.30,Across)*(1.-FMath::SmoothStep(.60,1.,Across))
+            *FMath::SmoothStep(.01f,.19f,Color.B);
+        if (Mass<.01f || I<FSheet::Rows)
+        {
+            for (int32 J=0; J<4; ++J) Points[V+J]=Eye;
+            continue;
+        }
+        FVector Center=Points[At];
+        const FVector View=(Center-Eye).GetSafeNormal();
+        const auto Project=[&](FVector Delta) { return Delta-View*FVector::DotProduct(Delta,View); };
+        const FVector Spread=Project(Center-Points[At-1]);
+        const FVector Along=Project(Center-Points[At-FSheet::Rows]);
+        const FVector Up=Spread.GetSafeNormal(UE_SMALL_NUMBER,FVector::CrossProduct(Right,View));
+        const FVector Side=FVector::CrossProduct(View,Up).GetSafeNormal(UE_SMALL_NUMBER,Right);
+        // The birth coordinate follows the water even as it changes slots.
+        // Break up the sampling lattice without frame-random flicker.
+        const double Phase=UVs[At].X*13.72+Across*41.7;
+        const float Seed=.5+.5*FMath::Sin(Phase*2.35);
+        // A sample seen along its path must not collapse into an upright
+        // streak. Give the atomized fringe a wider, thinner envelope as it
+        // spreads. Reduce density as the projected area increases.
+        const double H=FMath::Clamp(Spread.Size()*.83,6.,19.);
+        const double Span=FMath::Abs(FVector::DotProduct(Along,Side));
+        const double Diffusion=Color.B*(.6+.4*Across);
+        const double W=FMath::Clamp(.80*Span+7.+12.*Diffusion,.87*H,32.);
+        Center+=Up*(.40*H*FMath::Cos(Phase))+Side*(.50*W*FMath::Sin(Phase));
+        const FVector X=Side*W, Y=Up*H;
+        Points[V]=Center-X-Y;
+        Points[V+1]=Center+X-Y;
+        Points[V+2]=Center-X+Y;
+        Points[V+3]=Center+X+Y;
+        Color.G=Seed;
+        Color.A=Mass*(.44f+.32f*Seed)*FMath::Clamp((Span+6.)/W,.38,1.)/(1.+1.25*Diffusion);
+        for (int32 J=0; J<4; ++J) Colors[V+J]=Color;
+    }
+}
 #define CORAL_CAY(Name,CX,CY,RX,RY,Rise,Ridge,Phase)
 #define CORAL_VOLCANO(X,Y,Radius,Rim) const FVector2D VolcanoCenterCm(X*100.,Y*100.);
 #include "CoralPassLayout.inl"
@@ -153,12 +209,14 @@ ASailingWeather::ASailingWeather()
     TowBanner->SetMaterial(1,Cord.Object);
     DisplaySmoke->SetMaterial(0,Smoke.Object);
     Rain = Effect(TEXT("Rain"));
-    Airborne = Effect(TEXT("Coastal aerosols"));
+    Aerosols = CreateDefaultSubobject<USailingWeatherQuads>(TEXT("AerosolQuads"));
+    Aerosols->SetupAttachment(GetRootComponent());
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Motes(TEXT("/Game/Coastal/Materials/M_CoastalAir"));
-    Airborne->SetMaterial(0,Motes.Object);
-    Spindrift = Effect(TEXT("CrestSpray"));
+    Aerosols->SetMaterial(0,Motes.Object);
+    SprayQuads = CreateDefaultSubobject<USailingWeatherQuads>(TEXT("SprayQuads"));
+    SprayQuads->SetupAttachment(GetRootComponent());
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> SprayMaterial(TEXT("/Game/Coastal/Materials/M_StormSpindrift.M_StormSpindrift"));
-    Spindrift->SetMaterial(0,SprayMaterial.Object);
+    SprayQuads->SetMaterial(0,SprayMaterial.Object);
     BreakerLips = Effect(TEXT("BreakerLips"));
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> LipMaterial(TEXT("/Game/Coastal/Materials/M_BreakerLip.M_BreakerLip"));
     BreakerLips->SetMaterial(0,LipMaterial.Object);
@@ -199,6 +257,7 @@ void ASailingWeather::BeginPlay()
 #endif
     }
     SeaActor = Cast<ASailingSea>(UGameplayStatics::GetActorOfClass(this, ASailingSea::StaticClass()));
+    Wake = Cast<ASailingWake>(UGameplayStatics::GetActorOfClass(this,ASailingWake::StaticClass()));
     if (Fog)
     {
         HeightFog = Fog->FindComponentByClass<UExponentialHeightFogComponent>();
@@ -268,7 +327,6 @@ void ASailingWeather::BeginPlay()
     }
     FParse::Value(FCommandLine::Get(), TEXT("SailingCapture="), CapturePath);
     FRandomStream Drops(1249);
-    TArray<int32> Indices;
     FProcMeshSection DropsSection;
     const FVector2D Corners[] = {{0,1},{1,1},{0,0},{1,0}};
     for (int32 I = 0; I < RainCount; ++I)
@@ -295,30 +353,22 @@ void ASailingWeather::BeginPlay()
     // Airborne dust and pollen form a fixed volume. Only replace points that
     // pass the invisible outer fade, so turning the camera never moves them.
     FRandomStream Air(2273);
-    TArray<int32> AirIndices;
-    TArray<FVector2D> AirUVs;
     for (int32 I=0; I<512; ++I)
     {
         AirSeeds.Emplace(Air.FRandRange(-800.f,800.f),Air.FRandRange(-800.f,800.f),
                          Air.FRandRange(-380.f,380.f),Air.FRand());
-        AirUVs.Append(Corners,4);
-        const int32 V=I*4;
-        AirIndices.Append({V,V+1,V+2,V+1,V+3,V+2});
     }
-    AirVertices.Init(FVector::ZeroVector,AirUVs.Num());
-    AirColors.Init(FLinearColor::Transparent,AirUVs.Num());
-    Airborne->CreateMeshSection_LinearColor(0,AirVertices,AirIndices,{},AirUVs,AirColors,{},false);
+    AirVertices.Init(FVector::ZeroVector,AirSeeds.Num()*4);
+    AirColors.Init(FLinearColor::Transparent,AirVertices.Num());
+    Aerosols->Initialize(AirSeeds.Num());
 
     constexpr int32 PuffCount = UE_ARRAY_COUNT(SprayPuffs)+UE_ARRAY_COUNT(SprayDrops);
-    SprayVertices.Init(FVector::ZeroVector,4*PuffCount);
-    SprayColors.Init(FLinearColor::Transparent,4*PuffCount);
-    for (int32 I = 0; I < PuffCount; ++I)
-    {
-        SprayUVs.Append(Corners,4);
-        const int32 V = I*4;
-        Indices.Append({V,V+1,V+2,V+1,V+3,V+2});
-    }
-    Spindrift->CreateMeshSection_LinearColor(0,SprayVertices,Indices,{},SprayUVs,SprayColors,{},false);
+    using FSheet=Sailing::FSpraySheet;
+    constexpr int32 Total=4*(PuffCount+2*FSheet::Vertices);
+    SprayVertices.Init(FVector::ZeroVector,Total);
+    SprayColors.Init(FLinearColor::Transparent,Total);
+    SprayUVs.SetNumUninitialized(Total);
+    SprayQuads->Initialize(PuffCount,2*FSheet::Vertices);
     BreakingSheets.Initialize(*BreakerLips);
 }
 
@@ -548,6 +598,18 @@ void ASailingWeather::Tick(float DeltaSeconds)
             Light->SetEnableLightShaftBloom(false);
         }
         if (Moon) Moon->GetLightComponent()->SetIntensity(MoonLux);
+        // The editor draws a warning into the scene (and save thumbnails) when
+        // both beams have equal priority during a time-of-day transition.
+        // Match the renderer's brighter-light choice for water and fog.
+        if (Sun && Moon)
+        {
+            auto* Solar = Sun->FindComponentByClass<UDirectionalLightComponent>();
+            auto* Lunar = Moon->FindComponentByClass<UDirectionalLightComponent>();
+            const bool bSunBrighter = FVector3f(Solar->GetColoredLightBrightness()).SizeSquared() >=
+                FVector3f(Lunar->GetColoredLightBrightness()).SizeSquared();
+            Solar->SetForwardShadingPriority(bSunBrighter ? 1 : 0);
+            Lunar->SetForwardShadingPriority(bSunBrighter ? 0 : 1);
+        }
         if (Optics)
         {
             const float Noon = Strengths[0] * FMath::SmoothStep(32000.f, 82500.f, SunLux);
@@ -912,7 +974,7 @@ void ASailingWeather::SetGraphicsQuality(int32 Level, bool bTarget60, bool bHard
 void ASailingWeather::UpdateAirborne(float Amount,float Dt,const FVector& Eye,FRotator View,FVector Wind)
 {
     AirDensity=FMath::Lerp(AirDensity,Amount,1.f-FMath::Exp(-Dt*3.5f));
-    Airborne->SetVisibility(AirDensity>.01f);
+    Aerosols->SetVisibility(AirDensity>.01f);
     if (AirDensity<=.01f) return;
     const double Time=GetWorld()->GetTimeSeconds();
     AirTravel+=FVector(Wind.X*3.6,Wind.Y*3.6,-6.)*Dt;
@@ -938,8 +1000,8 @@ void ASailingWeather::UpdateAirborne(float Amount,float Dt,const FVector& Eye,FR
         AirVertices[V+3]=P+Cross+Height;
         for (int32 J=0; J<4; ++J) AirColors[V+J].A=Fade*(.26+.71*Seed.W);
     }
-    Airborne->SetWorldLocation(Eye);
-    Airborne->UpdateMeshSection_LinearColor(0,AirVertices,{},{},AirColors,{},false);
+    Aerosols->SetWorldLocation(Eye);
+    Aerosols->Submit(AirVertices,AirColors);
 }
 
 void ASailingWeather::UpdateRain(float Strength, float DeltaSeconds, const FVector& Eye, const FVector& Right, const FVector& Wind)
@@ -1049,6 +1111,9 @@ void ASailingWeather::SkipperSplash(const ASailingYachtPawn& Yacht,FVector Conta
         Puff.WidthM = Size*(bMist ? .32f+.24f*Puff.Seed : .10f+.13f*Puff.Seed);
         Puff.HeightM = Size*(bMist ? .23f+.22f*Puff.Seed : .20f+.30f*Puff.Seed);
         Puff.Strength = (bMist ? .45f : .89f)*(.38f+.62f*Force);
+        // The airborne fringe returns to the water even kilometres from the yacht.
+        // Use the same drag, surface crossing and foam deposition as the chines.
+        ShedDrops(Puff,bEntry ? 5 : 3);
     }
 }
 
@@ -1119,12 +1184,73 @@ void ASailingWeather::EmitShoreSpray(Sailing::FSeaFrame Frame, const FVector& Ey
     }
 }
 
+void ASailingWeather::EmitCraftSpray(const ASailingYachtPawn& Yacht,const ASailingJetSki& Ski,const FVector& Wind,float Now)
+{
+    const auto& Drive=Ski.Drive();
+    const auto Sheets=Sailing::ChineSpray(Drive);
+    const float Jet=FMath::Max(0.,Drive.Jet)*Drive.IntakeWet;
+    const float Energy=FMath::Max3(Sheets.X,Sheets.Y,Jet);
+    if (Energy<.09f) return;
+    // At speed a frame can span most of a metre. Distribute emissions
+    // over the travelled interval, including the fractional frame at the end.
+    const float Period=FMath::Clamp(.74f/FMath::Max(1.f,float(Drive.SpeedMps())),.038f,.088f);
+    const float Span=Period+FMath::Clamp(Now-NextCraftSpray,0.f,.04f);
+    NextCraftSpray=Now+Period;
+    const FVector2D Size=Ski.WaterlineSizeM();
+    const FVector2D Center=FVector2D(Ski.GetActorLocation())*.01;
+    const FVector2D Bow=Drive.Bow(), Beam(-Bow.Y,Bow.X);
+    const FVector Boat(Drive.VelocityMps,0.);
+    const auto Waterline=[&](FVector2D Local,float Age)
+    {
+        const FVector2D At=Sailing::SpraySourceM(Drive,Center,Local,Age);
+        auto Frame=Yacht.SeaFrame();
+        Frame.TimeS-=Age;
+        return FVector(At,Yacht.RenderedSurfaceHeightM(At,Frame)+.025);
+    };
+    for (int32 Side=0; Side<2; ++Side)
+    {
+        if (Sheets[Side]<.09f) continue;
+        const FVector2D Outboard=Beam*(Side ? 1. : -1.);
+        const FVector2D Rail(.30*Size.X,(Side ? .46 : -.46)*Size.Y);
+        const int32 Count=Sheets[Side]>.82f ? 3 : 2;
+        for (int32 I=0; I<Count; ++I)
+        {
+            auto* Puff=AcquireBowPuff(Side,Now,false);
+            if (!Puff) break;
+            const float Age=Span*(I+SprayRandom.FRandRange(.08f,.92f))/Count;
+            const float Fan=SprayRandom.FRand();
+            Puff->LaunchFromCraft(Waterline(Rail,Age),FVector(Outboard,0.),FVector(Bow,0.),Boat,Wind,Now-Age,
+                                  Sheets[Side],Fan,false,SprayRandom);
+            ShedDrops(*Puff,3);
+            // The continuous sheet carries the dense water. Leave only
+            // diffuse, wind-borne mist in the camera-facing particles.
+            Puff->Strength*=.29f;
+            Puff->Sheet=.10f;
+        }
+    }
+    if (Jet<.10f) return;
+    const FVector Nozzle((Bow-Beam*(.48*Sailing::JetDeflection(Drive))).GetSafeNormal(),0.);
+    for (int32 Side=0; Side<2; ++Side)
+    {
+        if (auto* Puff=AcquireBowPuff(Side,Now,false))
+        {
+            const float Age=.5f*Span*(Side+SprayRandom.FRand());
+            const FVector Stern=Waterline({-.48*Size.X,0.},Age);
+            Puff->LaunchFromCraft(Stern,FVector(Beam*(Side ? 1. : -1.),0.),Nozzle,Boat,Wind,Now-Age,
+                                  Jet,SprayRandom.FRand(),true,SprayRandom);
+            ShedDrops(*Puff,4);
+            Puff->HeightM*=.58f;
+            Puff->Strength*=.36f;
+        }
+    }
+}
+
 void ASailingWeather::UpdateSpindrift(const ASailingYachtPawn& Yacht,float Air,const FVector& Eye,const FVector& Forward,const FVector& Right)
 {
     const auto Frame = Yacht.SeaFrame();
     if (Air < .01f)
     {
-        Spindrift->SetVisibility(false);
+        SprayQuads->SetVisibility(false);
         BreakerLips->SetVisibility(false);
         return;
     }
@@ -1169,10 +1295,41 @@ void ASailingWeather::UpdateSpindrift(const ASailingYachtPawn& Yacht,float Air,c
         }
     }
 
+    auto* Ski=Yacht.Explorer().MountedJetSki();
+    if (SheetCraft.Get()!=Ski)
+    {
+        for (auto& Sheet : ChineSheets) Sheet.Clear();
+        SheetCraft=Ski;
+        NextCraftSpray=Now;
+    }
+    if (Ski && Now>=NextCraftSpray) EmitCraftSpray(Yacht,*Ski,Wind,Now);
     const auto BowWater = Yacht.BowContacts();
+    // At steady planing speed part of the displaced water rolls into
+    // surface foam. A re-entry diverts the full load into the airborne sheet.
+    const FVector2f ChineLoad=Ski ? Sailing::ChineSpray(Ski->Drive())*
+        float(.78+.22*FMath::SmoothStep(.55,3.8,Ski->Drive().BowEntryMps)) : FVector2f::ZeroVector;
+    const FVector2D Axis=Ski ? Ski->Drive().Bow() : FVector2D(Yacht.GetActorForwardVector()).GetSafeNormal();
+    const FVector2D CraftVelocity=Ski ? Ski->Drive().VelocityMps : FVector2D(Yacht.GetVelocity())*.01;
+    const FVector2D Size=Ski ? Ski->WaterlineSizeM() : FVector2D::ZeroVector;
+    bool bHasSpray=false;
     for (int32 Side=0; Side<BowWater.Num(); ++Side)
     {
         const FBowContact& Contact = BowWater[Side];
+        const FVector2D Out(-Axis.Y*(Side ? 1. : -1.),Axis.X*(Side ? 1. : -1.));
+        const FVector2D Rail=Ski ? FVector2D(Ski->GetActorLocation())*.01+Axis*(.30*Size.X)+Out*(.46*Size.Y)
+                                   : FVector2D(Contact.WaterlineM)-Axis*.19+Out*.36;
+        const double Load=Ski ? ChineLoad[Side] : Contact.Sheet;
+        auto& Sheet=ChineSheets[Side];
+        if (FVector2D::DistSquared(Rail,FVector2D(Eye)*.01)<FMath::Square(60.))
+        {
+            const double Surface=Load>.025 ? Yacht.RenderedSurfaceHeightM(Rail) :
+                (Ski ? Ski->GetActorLocation().Z*.01 : Contact.WaterlineM.Z);
+            Sheet.Record({FVector(Rail,Surface+.014),FVector(Out,0.),FVector(CraftVelocity,0.),Wind,Now,0.,Load});
+        }
+        else Sheet.Clear();
+        const int32 Start=SprayVertices.Num()-4*(2-Side)*Sailing::FSpraySheet::Vertices;
+        bHasSpray|=Sheet.Write(Start,Now,Air,SprayVertices,SprayUVs,SprayColors);
+        ScatterSheet(Start,Eye,Right,SprayVertices,SprayUVs,SprayColors);
         const bool bStrike = Contact.LastStrikeS>LastThrown[Side] && Now-Contact.LastStrikeS<.24f;
         if (!bStrike && (Contact.Sheet<.13f || Now<NextSheet[Side])) continue;
         LastThrown[Side]=Contact.LastStrikeS;
@@ -1201,10 +1358,14 @@ void ASailingWeather::UpdateSpindrift(const ASailingYachtPawn& Yacht,float Air,c
                 Puff->OriginM.Z=Yacht.RenderedSurfaceHeightM(FVector2D(Puff->OriginM))+.025;
             if (FVector::DistSquared(Origin,Eye*.01)<32.*32.)
                 ShedDrops(*Puff,bStrike ? 12 : 4);
+            if (!bStrike)
+            {
+                Puff->Strength*=.41f;
+                Puff->Sheet=.18f;
+            }
         }
     }
 
-    bool bHasSpray=false;
     for (int32 I=0; I<UE_ARRAY_COUNT(SprayPuffs); ++I)
     {
         const auto& Puff = SprayPuffs[I];
@@ -1251,11 +1412,24 @@ void ASailingWeather::UpdateSpindrift(const ASailingYachtPawn& Yacht,float Air,c
         }
         FVector Velocity;
         const FVector Center=Drop.Evaluate(Age,Velocity);
-        if (Velocity.Z<0. && Center.Z<Sailing::SeaHeight(FVector2D(Center),Frame,Yacht.HasCoralCoast()))
+        if (Velocity.Z<0.)
         {
-            Drop.Strength=0;
-            for (int32 J=0; J<4; ++J) SprayVertices[V+J]=Eye;
-            continue;
+            // Include the moving shoulders, passing wakes and local impacts
+            // in the crossing, using one analytic sample per falling drop.
+            const float Gap=Center.Z-Yacht.SurfaceHeightM(FVector2D(Center));
+            const float HitAge=Drop.ContactAge(Age,Gap);
+            if (HitAge>=0)
+            {
+                if (auto* Field=Wake.Get())
+                {
+                    const FVector Hit=Drop.Evaluate(HitAge,Velocity);
+                    Field->ReturnSpray(FVector2D(Hit),FVector2D(Velocity),.018*FVector2D(Wind),
+                                       Drop.Aeration(-Velocity.Z),Drop.Born+HitAge);
+                }
+                Drop.Strength=0;
+                for (int32 J=0; J<4; ++J) SprayVertices[V+J]=Eye;
+                continue;
+            }
         }
         bHasSpray=true;
         const FVector Sight=Center-Eye*.01;
@@ -1270,9 +1444,9 @@ void ASailingWeather::UpdateSpindrift(const ASailingYachtPawn& Yacht,float Air,c
         const float Alpha=Air*Drop.Strength*(Drop.RadiusM/Radius)*FMath::SmoothStep(0.f,.035f,Age);
         for (int32 J=0; J<4; ++J) SprayColors[V+J]=FLinearColor(1.f,0.f,0.f,Alpha);
     }
-    Spindrift->SetVisibility(bHasSpray);
+    SprayQuads->SetVisibility(bHasSpray);
     if (!bHasSpray) return;
-    Spindrift->UpdateMeshSection_LinearColor(0,SprayVertices,{},SprayUVs,SprayColors,{},false);
+    SprayQuads->Submit(SprayVertices,SprayColors);
 }
 
 void ASailingWeather::StartStrike(float Time, const FVector& Eye, const FVector& Forward, const FVector& Right)

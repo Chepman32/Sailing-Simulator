@@ -29,7 +29,7 @@ def verify(content, listing):
     expected.update(f"MegaIsland/Materials/M_{name}.uasset" for name in ("Roadway","Sidewalk","StreetKerb","LawnBlades"))
     expected.add("MegaIsland/Meshes/SM_LawnBlades.uasset")
     expected.update(f"Coastal/Meshes/SM_{name}.uasset" for name in ("SeaFronds","ReefHead","ReefCoral","RockUrchin"))
-    expected.update(f"Coastal/Materials/M_{name}.uasset" for name in ("ClimbHands","PhoneFinish","DiffusingPlume","ReefCoral","BenthicLife","FlightBanner"))
+    expected.update(f"Coastal/Materials/M_{name}.uasset" for name in ("ClimbHands","LooseSand","PhoneFinish","DiffusingPlume","ReefCoral","BenthicLife","FlightBanner"))
     expected.update(f"Coastal/Textures/T_{name}.uasset" for name in ("SkipperSkin","SkipperDermis","FlightBanner"))
     expected.update(("Coastal/People/SK_Castaway.uasset","Coastal/People/SK_Castaway_PhysicsAsset.uasset",
                      "Coastal/Materials/M_Castaway.uasset","Coastal/Meshes/SM_SirensLight.uasset"))

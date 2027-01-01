@@ -1,6 +1,7 @@
 #include "SailingCrabs.h"
 #include "SailingCoastalVisibility.h"
 #include "SailingFinds.h"
+#include "SailingIslandCoast.h"
 #include "SailingSeabed.h"
 #include "SailingTrial.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -16,6 +17,12 @@ constexpr double AnimationRadiusCm=1350.;
 bool Habitat(int32 Kind,double Z)
 {
     return Kind==0 ? Z>=-16 && Z<=315 : Z< -40 && Z>Sailing::Seabed::TraceFloorCm;
+}
+
+FVector2D CrabHome(FIntPoint Cell, FRandomStream& R)
+{
+    R.Initialize(HashCombineFast(GetTypeHash(Cell.X),GetTypeHash(Cell.Y))^0x7d93ce1b);
+    return FVector2D((Cell.X+R.FRandRange(.15f,.85f))*PatchCm,(Cell.Y+R.FRandRange(.15f,.85f))*PatchCm);
 }
 }
 USailingCrabs::USailingCrabs()
@@ -57,8 +64,8 @@ void USailingCrabs::Place(FCrab& C,FIntPoint Cell)
     C={};
     C.Cell=Cell;
     if (CollectedCells.Contains(Cell)) return;
-    FRandomStream R(HashCombineFast(GetTypeHash(Cell.X),GetTypeHash(Cell.Y))^0x7d93ce1b);
-    const FVector2D XY((Cell.X+R.FRandRange(.15f,.85f))*PatchCm,(Cell.Y+R.FRandRange(.15f,.85f))*PatchCm);
+    FRandomStream R;
+    const FVector2D XY=CrabHome(Cell,R);
     if (!Sailing::Seabed::HabitatGround(*GetOwner(),XY,C.Home,C.Normal)) return;
     const bool Land=Habitat(0,C.Home.Z);
     if (!Land && !Habitat(1,C.Home.Z)) return;
@@ -190,6 +197,36 @@ bool USailingCrabs::Nearest(bool Underwater,FVector From,FVector& Found) const
         if (D<Distance) {Distance=D; Found=C.Position;}
     }
     return Distance<UE_DOUBLE_BIG_NUMBER;
+}
+
+TOptional<FVector> USailingCrabs::OrderCrab(FVector From, FVector Beach) const
+{
+    if (!Models[0] || !Meshes[0]) return {};
+    // Outside the active patch, shortlist likely cells from the coastal survey.
+    // Check the same physical floor used by Place before marking a specific crab.
+    const FIntPoint Centre(FMath::FloorToInt(Beach.X/PatchCm), FMath::FloorToInt(Beach.Y/PatchCm));
+    struct FCandidate { FVector2D XY; double DistSq; };
+    TArray<FCandidate, TInlineAllocator<128>> Pending;
+    for (int32 Y = -5; Y <= 5; ++Y)
+    for (int32 X = -5; X <= 5; ++X)
+    {
+        const FIntPoint Cell = Centre + FIntPoint(X, Y);
+        const int32 Slot=((Cell.X%Side+Side)%Side)+Side*((Cell.Y%Side+Side)%Side);
+        if (Animals[Slot].Cell == Cell || CollectedCells.Contains(Cell)) continue;
+        FRandomStream Random;
+        const FVector2D XY = CrabHome(Cell, Random);
+        const auto Coast = Sailing::Meridian::SampleCoast(XY * .01);
+        if (Coast.Coverage > .9 && (Coast.GroundM < -.2 || Coast.GroundM > 3.2)) continue;
+        Pending.Add({XY, FVector2D::DistSquared(XY, FVector2D(From))});
+    }
+    Pending.Sort([](const FCandidate& A, const FCandidate& B) { return A.DistSq < B.DistSq; });
+    for (int32 I = 0; I < FMath::Min(8, Pending.Num()); ++I)
+    {
+        FVector Home, Normal;
+        if (Sailing::Seabed::HabitatGround(*GetOwner(),Pending[I].XY,Home,Normal) && Habitat(0, Home.Z))
+            return Home;
+    }
+    return {};
 }
 
 Sailing::FPickupTarget USailingCrabs::Target(const Sailing::FPickupAim& Aim, ESailingCrab& Kind) const

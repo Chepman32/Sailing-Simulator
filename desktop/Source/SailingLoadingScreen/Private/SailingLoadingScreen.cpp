@@ -8,6 +8,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Internationalization/BreakIterator.h"
 #include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "MoviePlayer.h"
@@ -265,6 +267,18 @@ class FSailingLoadingScreenModule : public IModuleInterface
 
     FDelegateHandle FirstWindowTick;
 };
+}
+
+bool Sailing::WantsVoyageMenu()
+{
+    const TCHAR* Args = FCommandLine::Get();
+    // Existing capture, benchmark and automation entry points start directly on the water.
+    if (FParse::Param(Args, TEXT("SailingMenuTest"))) return true;
+    return !FParse::Param(Args, TEXT("SailingMeridianVolatile")) && !FParse::Param(Args, TEXT("SailingHideHUD")) &&
+        !FParse::Param(Args, TEXT("NullRHI")) && !FParse::Param(Args, TEXT("SailingSkipMenu")) &&
+        !FCString::Strifind(Args, TEXT("Automation RunTests")) &&
+        !FCString::Strifind(Args, TEXT("SailingWaterView=")) && !FCString::Strifind(Args, TEXT("SailingWaterFrames=")) && !FCString::Strifind(Args, TEXT("SailingBenchmark=")) &&
+        !FCString::Strifind(Args, TEXT("SailingHarbourRoute=")) && !FCString::Strifind(Args, TEXT("SailingCapture="));
 }
 
 bool Sailing::CanShowLoadingScreen()

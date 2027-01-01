@@ -456,6 +456,12 @@ def island_ground():
 
 
 def people_surface_path(mesh, slot):
+    # Match the per-resident slots authored by import_island_cast.finish.
+    # The surface pass and its verifier must address the same package.
+    if mesh.get_path_name().startswith(f"{ROOT}/People/Island/SK_"):
+        section=str(slot.get_editor_property("imported_material_slot_name"))
+        name=mesh.get_name().removeprefix("SK_")
+        return f"{ROOT}/People/Island/Materials/M_{name}_{section}"
     key=str(slot.get_editor_property("material_slot_name"))
     # The street atlas combines clothing and skin. Only hair has a separate atlas.
     if mesh.get_name().startswith("SK_Street") or mesh.get_name()=="SK_Beagle":

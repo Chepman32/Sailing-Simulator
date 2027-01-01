@@ -1,5 +1,10 @@
 #include "SailingTrial.h"
+#include "SailingVoyageState.h"
+#include "SailingVoyageSession.h"
+#include "SailingWallet.h"
+#include "Engine/GameInstance.h"
 #include "SailingSpray.h"
+#include "SailingWake.h"
 #include "SailingBodyCollision.h"
 #include "SailingIslandCoast.h"
 #include "SailingMegaIsland.h"
@@ -11,6 +16,7 @@
 #include "SailingSeabed.h"
 #include "SailingEncounter.h"
 #include "SailingExplorer.h"
+#include "SailingHandTools.h"
 #include "SailingJetSki.h"
 #include "SailingEntryBubbles.h"
 
@@ -34,6 +40,8 @@
 #include "Misc/Parse.h"
 #include "Misc/ScopeLock.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
+#include "PBDRigidsSolver.h"
 #include "ProceduralMeshComponent.h"
 #include "Engine/Texture2D.h"
 #include "SailingPlayerController.h"
@@ -50,27 +58,43 @@ double NearerBow(double Course, double Heading)
     return FMath::Abs(FMath::UnwindRadians(Course - Heading)) <= UE_DOUBLE_HALF_PI ?
         FMath::UnwindRadians(Course) : FMath::UnwindRadians(Course + UE_DOUBLE_PI);
 }
-constexpr int32 SeaCells = 112;
+constexpr int32 SeaCells = 128;
 constexpr double CellM = 0.36;
-constexpr double SeaRadiusM = SeaCells * CellM * 0.5;
+constexpr double SeaRadiusM = 20.16;
 constexpr double FootCellM = .10;
-// Concentrate the same vertex budget around the feet. The outer square shares
-// its perimeter vertices with the existing annular LODs.
+// Resolve the waterline along the near hull without increasing the distance
+// to the first offshore ring. The outer half gains spacing progressively
+// with a continuous first derivative. The CPU contact sampler uses this
+// same mapping and the same triangle diagonal as the displacement mesh.
 double WaterCoordinate(int32 Index)
 {
-    const double T=(Index-SeaCells*.5)/(SeaCells*.5);
-    return (SeaCells*.5*FootCellM)*T + (SeaRadiusM-SeaCells*.5*FootCellM)*T*T*T;
+    constexpr int32 Half=SeaCells/2;
+    constexpr double Growth=.0013;
+    constexpr double Remaining=SeaRadiusM-Half*(FootCellM+Growth*Half);
+    const double Offset=Index-Half;
+    const double N=FMath::Abs(Offset);
+    const double Outer=FMath::Max(0.,2.*N/Half-1.);
+    return FMath::Sign(Offset)*(N*(FootCellM+Growth*N)+Remaining*Outer*Outer*(.5+.5*Outer));
 }
-// Four quadrants in the dense lattice, eight octants in each of two outer bands.
-constexpr int32 SeaTileCount = 4 + 8 * 2;
+// Keep only the centre patch under the eye. Four quadrants meeting at the
+// camera leave all four eligible for the expensive displacement passes.
+constexpr int32 NearTileCount = 3 * 3;
+constexpr int32 SeaTileCount = NearTileCount + 8 * 2;
 int32 SeaTileAt(const FVector& Center)
 {
     const double X = Center.X, Y = Center.Y;
-    const int32 Quadrant = (X < 0 ? 1 : 0) + (Y < 0 ? 2 : 0);
     const double Radius = FMath::Max(FMath::Abs(X), FMath::Abs(Y)) / CmPerM;
-    if (Radius <= SeaRadiusM) return Quadrant;
+    if (Radius <= SeaRadiusM)
+    {
+        const auto Axis = [](double Cm) {
+            constexpr double HalfWidth = 2.8 * CmPerM;
+            return Cm < -HalfWidth ? 0 : Cm > HalfWidth ? 2 : 1;
+        };
+        return Axis(X) + 3 * Axis(Y);
+    }
+    const int32 Quadrant = (X < 0 ? 1 : 0) + (Y < 0 ? 2 : 0);
     const int32 Octant = 2 * Quadrant + (FMath::Abs(X) > FMath::Abs(Y) ? 1 : 0);
-    return 4 + Octant + (Radius > 115. ? 8 : 0);
+    return NearTileCount + Octant + (Radius > 65. ? 8 : 0);
 }
 constexpr double ChasePitch = -4.4;
 constexpr double ChaseYawOffset = -46.0;
@@ -201,6 +225,7 @@ ASailingYachtPawn::ASailingYachtPawn()
     Catamaran = Part(TEXT("Catamaran"), Hull, DetailedYacht.Get(), nullptr, FVector::ZeroVector, FVector::OneVector);
     SkipperModel = Part(TEXT("Skipper"), Hull, Helmsman.Get(), nullptr, FVector::ZeroVector, FVector::OneVector);
     SkipperView = CreateDefaultSubobject<USailingExplorer>(TEXT("SkipperView"));
+    HandTools = CreateDefaultSubobject<USailingHandTools>(TEXT("HandTools"));
     SkipperView->SetupAttachment(Hull);
     Bubbles = CreateDefaultSubobject<USailingEntryBubbles>(TEXT("WaterEntryBubbles"));
     Bubbles->SetupAttachment(Hull);
@@ -259,13 +284,22 @@ ASailingYachtPawn::ASailingYachtPawn()
 void ASailingYachtPawn::BeginPlay()
 {
     Super::BeginPlay();
+    // A GameInstance outlives OpenLevel, including its wallet and hold.
+    if (Sailing::UsesVoyageSlots(GetWorld()))
+        if (auto* Wallet=GetGameInstance()->GetSubsystem<USailingWallet>()) Wallet->BeginVoyage();
     bCoralPass = GetWorld()->GetMapName().EndsWith(TEXT("CoralPass"));
     if (bCoralPass)
     {
         City=GetWorld()->SpawnActor<ASailingMegaIsland>(Sailing::Meridian::At(FVector2D::ZeroVector),FRotator::ZeroRotator);
         if (City) City->Build();
     }
-    if (TActorIterator<ASailingSea> Sea{GetWorld()}; Sea) SurfaceForSampling=*Sea;
+    if (TActorIterator<ASailingSea> Sea{GetWorld()}; Sea)
+    {
+        SurfaceForSampling=*Sea;
+        Sea->AddTickPrerequisiteActor(this);
+    }
+    for (TActorIterator<ASailingWake> Wake(GetWorld()); Wake; ++Wake)
+        Wake->AddTickPrerequisiteActor(this);
     auto Coast=MakeShared<Sailing::FShoreMap,ESPMode::ThreadSafe>(*GetWorld());
     if (City) City->FinishVegetation(*Coast);
     {
@@ -406,7 +440,7 @@ const TCHAR* ASailingYachtPawn::ViewName() const
 
 void ASailingYachtPawn::ActivateView()
 {
-    const bool bAtHelm = (View == EYachtView::Helm || HandsetLift>0.f) && !bCinematic;
+    const bool bAtHelm = UsingHelmEye();
     SkipperModel->SetOwnerNoSee(bAtHelm);
     SkipperModel->SetCastHiddenShadow(bAtHelm && !SkipperView->Away());
     if (SkipperView->Away())
@@ -528,6 +562,7 @@ bool ASailingYachtPawn::TravelTo(FVector ApprovedSpot)
         bRefloatRequested.store(false);
     }
     ++TravelSerial;
+    bVoyageEvent=true;
     return true;
 }
 
@@ -814,7 +849,11 @@ void ASailingYachtPawn::AdvanceMooring(double Dt)
     if (Berthing == EBerthing::Securing)
     {
         MooringDrive.Weight = 1. - Helm.Mooring.Strength;
-        if (Helm.Mooring.Strength >= 1.) Berthing = EBerthing::Idle;
+        if (Helm.Mooring.Strength >= 1.)
+        {
+            Berthing = EBerthing::Idle;
+            bVoyageEvent=true;
+        }
         return;
     }
     if (Berthing == EBerthing::Braking)
@@ -954,8 +993,8 @@ void ASailingYachtPawn::RecenterView()
 
 void ASailingYachtPawn::OrbitView(FVector2D Pixels)
 {
-    const bool bBorrowed = HandsetLift>0.f && View!=EYachtView::Helm && !bCinematic;
-    const bool bAtHelm = bBorrowed || (View == EYachtView::Helm && !bCinematic);
+    const bool bAtHelm = UsingHelmEye();
+    const bool bBorrowed = bAtHelm && View!=EYachtView::Helm;
     float& Yaw = bBorrowed ? ReadingYaw : bCinematic ? CinematicYaw : ViewYaw;
     float& Pitch = bBorrowed ? ReadingPitch : bCinematic ? CinematicPitch : ViewPitch;
     const float NewYaw = Yaw + Pixels.X * (bAtHelm ? USailingExplorer::LookDegreesPerCount : FMath::RadiansToDegrees(.0047));
@@ -994,7 +1033,7 @@ void ASailingYachtPawn::SetRearLook(bool bEnabled)
 
 void ASailingYachtPawn::UpdateView(float DeltaSeconds)
 {
-    if ((View == EYachtView::Helm || HandsetLift>0.f) && !bCinematic)
+    if (UsingHelmEye())
     {
         // Borrow the helm eye while reading without losing orbit angles or zoom.
         const bool bBorrowed=View!=EYachtView::Helm;
@@ -1031,8 +1070,27 @@ void ASailingYachtPawn::UpdateView(float DeltaSeconds)
 
 void ASailingYachtPawn::CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutView)
 {
+    const auto* PC = GetController<ASailingPlayerController>();
+    const auto* Tools = PC && PC->CanEquip(*this) ? &PC->Tools() : nullptr;
+    const auto Held = Tools && !Tools->bOpen ? Tools->Equipped : ESailingTool::None;
+    // Keep the helm bearing when the player opens the wheel to swap tools.
+    const bool bBorrowEye = Tools && Tools->Equipped != ESailingTool::None && !SkipperView->Away();
+    if (bToolCamera != bBorrowEye)
+    {
+        bToolCamera = bBorrowEye;
+        if (!bBorrowEye) { ReadingYaw=0.f; ReadingPitch=-3.f; }
+        ActivateView();
+        if (!SkipperView->Away()) UpdateView(0.f);
+    }
     Super::CalcCamera(DeltaSeconds,OutView);
-    if (const auto* PC=GetController<ASailingPlayerController>(); PC && PC->GetPanel()==ESailingPanel::Phone &&
+    if (Tools) HandTools->Pose(OutView, Held, Tools->Lift, Tools->Stroke, Tools->Scoop);
+    else HandTools->Pose(OutView, Held, 0.f, 0.f);
+    if (Held == ESailingTool::Binoculars && Tools->Lift > .75f)
+    {
+        const double HalfAngle = FMath::DegreesToRadians(OutView.FOV * .5);
+        OutView.FOV = FMath::RadiansToDegrees(2. * FMath::Atan(FMath::Tan(HalfAngle) / Tools->Magnification()));
+    }
+    if (PC && PC->GetPanel()==ESailingPanel::Phone &&
         PC->Phone().App==Sailing::Phone::EApp::Camera)
     {
         const auto& Lens=PC->Phone();
@@ -1076,6 +1134,23 @@ void ASailingYachtPawn::CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutView
 void ASailingYachtPawn::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    // The visible rigid body was pulled at Chaos' interpolated results
+    // time. Use that time once for the whole rendered frame. Publishing
+    // from the asynchronous step instead repeats or skips wave phases
+    // depending on which side of a render tick the solver finished on.
+    FPhysScene* Scene=GetWorld()->GetPhysicsScene();
+    if (const auto* Solver=Scene ? Scene->GetSolver() : nullptr)
+    {
+        const double Presented=Solver->GetPhysicsResultsTime_External();
+        FScopeLock Lock(&HelmMutex);
+        // A loaded voyage seeds WaterFrame before the first physics
+        // callback establishes its clock offset. Hold the seed until then.
+        if (!ResumeSeaTime)
+        {
+            const float Time=FMath::Max(SeaFrame().TimeS,float(Presented+SeaTimeOffset));
+            WaterFrame.store({Time,SeaScale.load(std::memory_order_relaxed)},std::memory_order_relaxed);
+        }
+    }
     if (!Controller)
     {
         Helm = {};
@@ -1167,6 +1242,12 @@ void ASailingYachtPawn::AsyncPhysicsTickActor(float DeltaSeconds, float SimTime)
             PhysicsShoreGuard = {};
             PhysicsWakeTrail = {};
         }
+        if (ResumeSeaTime)
+        {
+            SeaTimeOffset=*ResumeSeaTime-SimTime;
+            ResumeSeaTime.Reset();
+        }
+        SimTime+=SeaTimeOffset;
         PhysicsWakeTrail.Record(Wake, SimTime);
     }
     const FVector CenterOfMassCm = OriginCm + Rotation.RotateVector(Body->CenterOfMass());
@@ -1183,7 +1264,6 @@ void ASailingYachtPawn::AsyncPhysicsTickActor(float DeltaSeconds, float SimTime)
         bRefloatRequested.store(true);
     Body->AddForce(Loads.ForceN * CmPerM);
     Body->AddTorque(Loads.TorqueNm * FMath::Square(CmPerM));
-    WaterFrame.store({ SimTime, Scale }, std::memory_order_relaxed);
 }
 
 void ASailingYachtPawn::RefloatIfGrounded()
@@ -1276,8 +1356,9 @@ void ASailingYachtPawn::UpdateBowContact()
     const auto Frame = SeaFrame();
     for (int32 Side = 0; Side < 2; ++Side)
     {
-        const FVector Bow = GetActorTransform().TransformPositionNoScale({445., Side ? 193. : -193., 19.});
-        const auto Sea = Sailing::SampleSea(FVector2D(Bow)*.01, Frame.TimeS, 0, Frame.Scale, bCoralPass);
+        constexpr double FlareHeightCm = 19.;
+        const FVector Bow = GetActorTransform().TransformPositionNoScale({445., Side ? 193. : -193., FlareHeightCm});
+        const auto Sea = Sailing::SampleBowSea(FVector2D(Bow)*.01, Frame, bCoralPass, MarineTraffic->Field());
         const double Clearance = Bow.Z*.01-Sea.HeightM;
         const FVector Velocity = Hull->GetPhysicsLinearVelocityAtPoint(Bow)*.01;
         // The stem meets the moving surface at dH/dt + grad(H) dot Vbow.
@@ -1285,7 +1366,10 @@ void ASailingYachtPawn::UpdateBowContact()
         const double Surge = FVector::DotProduct(Velocity-Sea.VelocityMps,GetActorForwardVector().GetSafeNormal2D());
         auto& Contact = BowWater[Side];
         Contact.WaterlineM = FVector(Bow.X*.01,Bow.Y*.01,Sea.HeightM);
-        Contact.Sheet = Sailing::BowSheet(Surge,Closing,Clearance);
+        // The flare marks hard entries. The stem still cuts water below it
+        // when heave or roll lifts that marker clear of the surface.
+        const double StemClearance = Clearance - .01*FlareHeightCm*GetActorUpVector().Z;
+        Contact.Sheet = Sailing::BowSheet(Surge,Closing,StemClearance);
         if (LastBowClearance[Side] > 0 && Clearance <= 0 && Frame.TimeS-Contact.LastStrikeS > 1.15)
         {
             if (Closing > .48)
@@ -1311,6 +1395,12 @@ Sailing::FSail ASailingYachtPawn::ReadSail() const
     return Sailing::SolveSail(GetActorForwardVector().GetSafeNormal2D(), RelativeAir, Helm);
 }
 
+static FName SeaTileName(int32 Index)
+{
+    // Keep the original subobject name for maps saved with the one-piece grid.
+    return Index == 0 ? FName(TEXT("WaterSurface")) : FName(*FString::Printf(TEXT("SeaTile%d"), Index));
+}
+
 ASailingSea::ASailingSea()
 {
     PrimaryActorTick.bCanEverTick = true;
@@ -1318,9 +1408,7 @@ ASailingSea::ASailingSea()
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("OceanOrigin")));
     for (int32 I = 0; I < SeaTileCount; ++I)
     {
-        // Keep the original subobject name for maps saved with the one-piece grid.
-        const FName Name = I == 0 ? FName(TEXT("WaterSurface")) : FName(*FString::Printf(TEXT("SeaTile%d"), I));
-        auto* Tile = CreateDefaultSubobject<UProceduralMeshComponent>(Name);
+        auto* Tile = CreateDefaultSubobject<UProceduralMeshComponent>(SeaTileName(I));
         Tile->SetupAttachment(RootComponent);
         Tile->bForceMipStreaming = true;
         Tile->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -1479,6 +1567,13 @@ void ASailingSea::BindSurfProfile()
 
 void ASailingSea::BuildSurface()
 {
+    // A placed actor can load a shorter array from a previously saved map.
+    // The constructor has already created the additional components.
+    while (SurfaceTiles.Num() < SeaTileCount)
+    {
+        const FName Name = SeaTileName(SurfaceTiles.Num());
+        SurfaceTiles.Add(CastChecked<UProceduralMeshComponent>(GetDefaultSubobjectByName(Name)));
+    }
     constexpr int32 Stride = SeaCells + 1;
     constexpr int32 Perimeter = 4 * SeaCells;
     TArray<FVector> Vertices;
@@ -1489,12 +1584,23 @@ void ASailingSea::BuildSurface()
         for (int32 X = 0; X <= SeaCells; ++X)
         {
             const double Px=WaterCoordinate(X), Py=WaterCoordinate(Y);
-            const int32 A = Vertices.Add(FVector(Px,Py,0)*CmPerM);
+            Vertices.Add(FVector(Px,Py,0)*CmPerM);
             const double Dx=.5*(WaterCoordinate(X+1)-WaterCoordinate(X-1));
             const double Dy=.5*(WaterCoordinate(Y+1)-WaterCoordinate(Y-1));
             UVs.Emplace(FMath::Max(Dx,Dy),0);
-            if (X < SeaCells && Y < SeaCells)
+        }
+    }
+    // Two short rows of vertices fit a small post-transform cache. Walk narrow
+    // strips so the displacement shader can reuse the previous row's results.
+    constexpr int32 StripWidth = 8;
+    static_assert(SeaCells % (2 * StripWidth) == 0);
+    for (int32 Start = 0; Start < SeaCells; Start += StripWidth)
+    {
+        for (int32 Y = 0; Y < SeaCells; ++Y)
+        {
+            for (int32 X = Start; X < Start + StripWidth; ++X)
             {
+                const int32 A = Y * Stride + X;
                 Indices.Append({ A, A + Stride, A + 1, A + 1, A + Stride, A + Stride + 1 });
             }
         }
@@ -1505,7 +1611,10 @@ void ASailingSea::BuildSurface()
     for (int32 I = 0; I < SeaCells; ++I) Edge.Add(SeaCells * Stride + SeaCells - I);
     for (int32 I = 0; I < SeaCells; ++I) Edge.Add((SeaCells - I) * Stride);
 
-    // Every annulus uses the preceding edge vertices, so a snapped centre never opens a seam.
+    // Follow the same strips outwards even when the perimeter halves. Only
+    // submission order changes, including at the stitched edges of each ring.
+    constexpr int32 StripCount = Perimeter / StripWidth;
+    TArray<int32> RadialStrips[StripCount];
     for (double Radius = SeaRadiusM, StepM = CellM; Radius < 38000.0;)
     {
         const double Outer = Radius + StepM;
@@ -1513,7 +1622,7 @@ void ASailingSea::BuildSurface()
         const int32 InnerCount = Edge.Num();
         // As radial spacing grows, adjacent vertices along the edge can be twice
         // as close as the supported wavelength requires. Stitch pairs to one edge.
-        const int32 EdgeStep = InnerCount % 8 == 0 && StepM >= 16. * Outer / InnerCount ? 2 : 1;
+        const int32 EdgeStep = InnerCount>64 && InnerCount % 8 == 0 && StepM >= 16. * Outer / InnerCount ? 2 : 1;
         const int32 OuterCount = InnerCount / EdgeStep;
         for (int32 I = 0; I < OuterCount; ++I)
         {
@@ -1524,8 +1633,9 @@ void ASailingSea::BuildSurface()
             const double RadialSpacing = StepM * InnerPoint.Size2D() / (Radius * CmPerM);
             UVs.Emplace(FMath::Max(RadialSpacing, 8. * Outer / OuterCount), 0);
             const int32 Mid = Edge[(Inner + 1) % InnerCount];
-            Indices.Append({ Edge[Inner], Mid, First + I, Mid, First + Next, First + I });
-            if (EdgeStep == 2) Indices.Append({ Mid, Edge[Next * EdgeStep], First + Next });
+            TArray<int32>& Strip = RadialStrips[I * StripCount / OuterCount];
+            Strip.Append({ Edge[Inner], Mid, First + I, Mid, First + Next, First + I });
+            if (EdgeStep == 2) Strip.Append({ Mid, Edge[Next * EdgeStep], First + Next });
         }
         Edge.SetNum(OuterCount, EAllowShrinking::No);
         for (int32 I = 0; I < OuterCount; ++I) Edge[I] = First + I;
@@ -1535,6 +1645,7 @@ void ASailingSea::BuildSurface()
         StepM = StepM >= 90.0 ? 38000.0 - Radius
             : CellM + .047 * (Radius - SeaRadiusM) + .080 * FMath::Max(0., Radius - 320.);
     }
+    for (const auto& Strip : RadialStrips) Indices.Append(Strip);
     // A single horizon-sized bounding box submits even the water behind the camera
     // to the displacement, velocity and depth passes. Partition the existing faces
     // once, copying the very same positions and footprints at the shared edges.
@@ -1579,6 +1690,14 @@ UMaterialInstanceDynamic* ASailingSea::SurfaceMaterial() const
 void ASailingSea::SetSurfaceFrame(Sailing::FSeaFrame Frame)
 {
     if (!Water) return;
+    const bool bNewMaterial=Water.Get()!=WaveOwner.Get();
+    if (bNewMaterial)
+    {
+        WaveOwner=Water.Get();
+        UploadedPreviousScale.Reset();
+        SentWakeRevision=MAX_uint32;
+    }
+    const bool bNewScale=bNewMaterial || Frame.Scale!=PreviousSurfaceFrame.Scale;
     if (PreviousSurfaceFrame.TimeS > Frame.TimeS || Frame.TimeS-PreviousSurfaceFrame.TimeS > .25f)
         PreviousSurfaceFrame = Frame;
     Water->SetVectorParameterValue(TEXT("SeaHistory"),FLinearColor(PreviousSurfaceFrame.TimeS,PreviousSurfaceFrame.Scale,
@@ -1592,15 +1711,28 @@ void ASailingSea::SetSurfaceFrame(Sailing::FSeaFrame Frame)
         TEXT("PrevAmp4"), TEXT("PrevAmp5") };
     static_assert(UE_ARRAY_COUNT(Modes) == Sailing::SeaWaveCount);
     static_assert(UE_ARRAY_COUNT(PreviousAmplitudes) == (Sailing::SeaWaveCount+3)/4);
-    FLinearColor PackedPreviousAmplitudes[UE_ARRAY_COUNT(PreviousAmplitudes)] = {};
+    static_assert(Sailing::SeaWaveCount<=32);
+    // Update every phase that contributes. At a weather transition send
+    // the zero amplitudes too, so the previous-frame WPO sees the last crest.
     for (int32 I = 0; I < Sailing::SeaWaveCount; ++I)
     {
+        const uint32 Bit=1u<<I;
+        if (!bNewScale && !(ActiveModes & Bit)) continue;
         const FLinearColor Mode = Sailing::SeaWaveParameter(I, Frame);
-        Water->SetVectorParameterValue(Modes[I], Mode);
-        PackedPreviousAmplitudes[I/4].Component(I%4) = Sailing::SeaWaveAmplitude(I, PreviousSurfaceFrame.Scale);
+        if (Mode.B!=0.f) ActiveModes|=Bit;
+        else ActiveModes&=~Bit;
+        if (bNewMaterial || WaveIndices[I]==INDEX_NONE || !Water->SetVectorParameterByIndex(WaveIndices[I],Mode))
+            Water->InitializeVectorParameterAndGetIndex(Modes[I],Mode,WaveIndices[I]);
     }
-    for (int32 I = 0; I < UE_ARRAY_COUNT(PreviousAmplitudes); ++I)
-        Water->SetVectorParameterValue(PreviousAmplitudes[I], PackedPreviousAmplitudes[I]);
+    if (!UploadedPreviousScale.IsSet() || UploadedPreviousScale.GetValue()!=PreviousSurfaceFrame.Scale)
+    {
+        FLinearColor Packed[UE_ARRAY_COUNT(PreviousAmplitudes)] = {};
+        for (int32 I=0; I<Sailing::SeaWaveCount; ++I)
+            Packed[I/4].Component(I%4)=Sailing::SeaWaveAmplitude(I,PreviousSurfaceFrame.Scale);
+        for (int32 I=0; I<UE_ARRAY_COUNT(PreviousAmplitudes); ++I)
+            Water->SetVectorParameterValue(PreviousAmplitudes[I],Packed[I]);
+        UploadedPreviousScale=PreviousSurfaceFrame.Scale;
+    }
     PreviousSurfaceFrame = Frame;
     Water->SetScalarParameterValue(TEXT("SeaTime"), Frame.TimeS);
     Water->SetScalarParameterValue(TEXT("SeaScale"), Frame.Scale);
@@ -1790,8 +1922,14 @@ ASailingTrialMode::ASailingTrialMode()
     PlayerControllerClass = ASailingPlayerController::StaticClass();
 }
 
+void ASailingTrialMode::InitializeHUDForPlayer_Implementation(APlayerController* NewPlayer)
+{
+    if (!Sailing::IsTitleWorld(GetWorld())) Super::InitializeHUDForPlayer_Implementation(NewPlayer);
+}
+
 void ASailingTrialMode::RestartPlayer(AController* NewPlayer)
 {
+    if (Sailing::IsTitleWorld(GetWorld())) return;
     using namespace Sailing::Meridian;
     if (IsValid(NewPlayer) && GetWorld()->GetMapName().EndsWith(TEXT("CoralPass")))
     {

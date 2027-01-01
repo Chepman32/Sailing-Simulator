@@ -5,6 +5,7 @@
 #include "SailingSeabed.generated.h"
 
 class UStaticMesh;
+class UMaterialInterface;
 class UStaticMeshComponent;
 class UInstancedStaticMeshComponent;
 
@@ -15,6 +16,8 @@ namespace Sailing::Seabed
 {
 constexpr double TileCm = 16000.;
 constexpr double TraceFloorCm = -5200.;
+// Depth at which world_surfaces.seabed_sediment selects 100% sediment.
+constexpr double FullSedimentZCm = -115.;
 constexpr int32 Extent = 21;
 constexpr int32 FindSlots = 2;
 
@@ -59,6 +62,7 @@ private:
     };
     FPatch Plant(FIntPoint Cell) const;
     UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Models;
+    UPROPERTY() TObjectPtr<UMaterialInterface> OffshoreSediment;
     UPROPERTY(Transient) TObjectPtr<AActor> Terrain;
     UPROPERTY() TObjectPtr<UStaticMesh> GrowthModels[5];
     UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Growth[5];

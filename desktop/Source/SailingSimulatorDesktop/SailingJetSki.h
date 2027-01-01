@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "SailingJetSkiMotion.h"
+#include "SailingPhysics.h"
 #include "SailingJetSki.generated.h"
 
 class ASailingYachtPawn;
@@ -60,6 +61,7 @@ public:
     void Arrive(const ASailingYachtPawn& Yacht, FVector2D At);
 
 private:
+    friend class USailingVoyageState;
     bool HasWaterClearance(FVector2D PositionM, FVector2D Bow) const;
     void StepPose(const ASailingYachtPawn& Yacht, double Dt);
     void FitNavigation();
@@ -68,9 +70,14 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> NavigationSurface;
     UPROPERTY(Transient) TObjectPtr<UCanvasRenderTarget2D> NavigationChart;
     double NextChartUpdate=0.;
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FMotoryachtHelmTest;
+    FString PaintedSpeedLabel;
+#endif
     void ShowPose(double Alpha);
     FTransform PreviousPose = FTransform::Identity, CurrentPose = FTransform::Identity;
-    FVector SuspensionVelocity = FVector::ZeroVector;
+    Sailing::FWaterplaneMotion Ride;
+    double KeelDepthM=.34;
 
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Body;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> HelmHull;

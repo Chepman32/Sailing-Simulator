@@ -442,6 +442,13 @@ bool FSailingMacKeysTest::RunTest(const FString&)
     Slate.OnKeyDown(MKeyCode, SoftSign, false);
     Slate.OnKeyUp(MKeyCode, SoftSign, false);
 
+    constexpr int UKeyCode=0x20;
+    constexpr uint32 CyrillicGe=0x433;
+    Slate.OnKeyDown(UKeyCode,CyrillicGe,false);
+    TestTrue(TEXT("Holding the physical U key opens equipment in a Cyrillic layout"),Player->Tools().bOpen);
+    Slate.OnKeyUp(UKeyCode,CyrillicGe,false);
+    TestFalse(TEXT("The Cyrillic key release closes the wheel"),Player->Tools().bOpen);
+
     ASailingYachtPawn* Yacht = Player->GetPawn<ASailingYachtPawn>();
     if (!TestNotNull(TEXT("Playable yacht"), Yacht)) return false;
     if (Yacht->Meridian())

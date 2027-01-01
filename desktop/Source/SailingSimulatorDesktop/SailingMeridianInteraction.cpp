@@ -8,6 +8,7 @@
 #include "SailingLocalization.h"
 #include "SailingPlayerController.h"
 #include "SailingPortState.h"
+#include "SailingPortMissions.h"
 #include "SailingTrial.h"
 #include "SailingWallet.h"
 
@@ -49,7 +50,13 @@ FString ASailingMegaIsland::HelmPrompt(const ASailingYachtPawn& Yacht) const
     if (Yacht.MooringInProgress()) return {};
     const FVector2D Here=FVector2D(Yacht.GetActorLocation())*.01;
     if (const auto Target=ContractLocation(); Target && FVector2D::DistSquared(*Target,Here)<FMath::Square(30.))
+    {
+        if (Economy->State.Trip!=EPortTrip::Departed)
+            return TEXT("Visit a harbour pier first and sail out with the cargo");
+        if (Yacht.GetVelocity().SizeSquared2D()>FMath::Square(220.))
+            return TEXT("Slow to 4 knots to transfer the cargo");
         return TEXT("E   Log the delivery");
+    }
     if (const auto Target=EventLocation(); Target && Economy->State.EventIndex%3==0 && FVector2D::DistSquared(*Target,Here)<FMath::Square(20.))
         return TEXT("E   Recover floating cargo");
     const int32 Berth=NearbyPier(Here,MooringReachM);
@@ -206,7 +213,27 @@ FString ASailingMegaIsland::ExplorerPrompt(const ASailingYachtPawn& Yacht) const
     if (NearbyPierLadder(Yacht.Explorer())) return TEXT("E   Climb the pier ladder");
     if (const auto Panel=AimedGlassLiftPanel(Yacht.Explorer())) return GlassLiftPrompt(*Panel);
     if (NearFlightDeck(Yacht.Explorer())) return TEXT("E   Launch survey drone");
-    if (Surveying()) return CanSurveyHere() ? TEXT("E   Record survey") : TEXT("E   Recall survey craft");
+    if (Surveying())
+    {
+        using namespace Sailing::Localization;
+        if (CanSurveyHere()) return TEXT("E   Record survey");
+        const auto Target=ResearchLocation();
+        if (!Target) return TEXT("E   Recall survey craft");
+        const int32 Chapter=Economy->State.SurveyChapter;
+        if (bSubsea!=(Chapter%2==1))
+            return bSubsea ? TEXT("Drone needed · E to recall") : TEXT("Submersible needed · E to recall");
+        if (FVector2D::DistSquared(*Target,FVector2D(SurveyBase)*.01)>
+            FMath::Square(Sailing::Missions::SurveyReachM+Sailing::Missions::SurveyRadiusM(bSubsea)))
+            return TEXT("Out of range · E to recall and sail closer");
+        if (bSubsea)
+        {
+            const int32 DepthM=FMath::FloorToInt(-SurveyPosition.Z*.01), RequiredM=Chapter==1 ? 6 : 2;
+            if (DepthM>=RequiredM) return Format(TEXT("Depth {0} m · E to recall"),{DepthM});
+            return Format(TEXT("Depth {0} m · C to {1} m · E to recall"),{DepthM,RequiredM});
+        }
+        return Format(Chapter==2 ? TEXT("Altitude {0} m · Space / C to 110 m · E to recall") :
+            TEXT("Altitude {0} m · Space / C to 5–55 m · E to recall"),{FMath::RoundToInt(SurveyPosition.Z*.01)});
+    }
     if (const auto Prompt=CranePrompt(Yacht); !Prompt.IsEmpty()) return Prompt;
     if (NearLandedCar(Yacht.Explorer())) return TEXT("E   Drive the 4×4");
     if (bDriving) return FMath::Abs(CarSpeed)<.9 ? TEXT("E   Leave car") : TEXT("Slow down to leave the car");

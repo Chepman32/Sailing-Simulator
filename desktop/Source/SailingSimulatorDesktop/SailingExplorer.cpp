@@ -1521,8 +1521,17 @@ TOptional<FString> USailingExplorer::CollectPickup(ASailingYachtPawn& Yacht,USai
         }
         else if (!Yacht.Finds().Collect(Pickup.Index,Wallet,&Credits)) return FString();
         const auto Name=Sailing::Localization::String(Get(Pickup.Item).Name);
-        return Credits ? FString::Printf(TEXT("%s  ·  +%d credits"),*Name,Credits)
-            : Sailing::Localization::Format(TEXT("Collected: {0}"),{Name});
+        if (const auto* Island=Yacht.Meridian())
+        {
+            const auto& Account=Island->PhoneAccount();
+            const int32 Count=FPlatformMath::CountBits(Account.SampleBatch);
+            if (!Count && Credits)
+                return Sailing::Localization::Format(TEXT("{0} · Trio complete · +{1} credits"),{Name,Credits});
+            if (Count)
+                return Credits ? Sailing::Localization::Format(TEXT("{0} · +{1} credits · Samples {2}/3"),{Name,Credits,Count}) :
+                    Sailing::Localization::Format(TEXT("{0} · Samples {1}/3 · Find a different type"),{Name,Count});
+        }
+        return Sailing::Localization::Format(TEXT("Collected: {0}"),{Name});
     }
     return {};
 }

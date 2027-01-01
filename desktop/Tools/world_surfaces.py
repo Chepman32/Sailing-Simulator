@@ -14,6 +14,7 @@ SOURCE = Path(__file__).resolve().parents[2] / "assets/world-surfaces"
 ROOT = "/Game/WorldSurfaces"
 MARK = "World surface detail"
 SEABED_MARK = "Sand, shell gravel and algal turf"
+OFFSHORE_SWITCH = "OffshoreSediment"
 SAMPLER = unreal.MaterialSamplerType
 EXISTING = {
     "wooden_planks": (250., .23, .72, {"color":"diff_4k", "normal":"nor_dx_4k", "surface":"rough_4k"}),
@@ -275,6 +276,52 @@ def seabed_sediment(asset):
         mat.link(weight,blend,"Alpha")
         blend.set_editor_property("desc",SEABED_MARK)
         mat.assign(blend,prop)
+
+
+def specialize_seabed(asset):
+    """Keep the original graph at the shore and compile only its sediment branch at depth."""
+    props = (PROP.MP_BASE_COLOR, PROP.MP_NORMAL, PROP.MP_SPECULAR,
+             PROP.MP_EMISSIVE_COLOR, PROP.MP_ROUGHNESS)
+    roots = [EDIT.get_material_property_input_node(asset, prop) for prop in props]
+    if all(isinstance(node, unreal.MaterialExpressionStaticSwitchParameter) and
+           str(node.get_editor_property("parameter_name")) == OFFSHORE_SWITCH for node in roots):
+        return
+    if not all(isinstance(node, unreal.MaterialExpressionLinearInterpolate) and
+               node.get_editor_property("desc") == SEABED_MARK for node in roots):
+        raise RuntimeError("Rebuild the coastal ground sediment layers before specializing them")
+
+    def select(shallow, deep, y):
+        node = mat.expression(asset, unreal.MaterialExpressionStaticSwitchParameter,
+                              -180, y, parameter_name=OFFSHORE_SWITCH, default_value=False, desc=SEABED_MARK)
+        mat.link(deep, node, "True")
+        mat.link(shallow, node, "False")
+        return node
+
+    # Below -115 cm all five shoreline lerps select their B input.
+    # Leave the parent's coat pins alone. Only the offshore instance
+    # omits that lobe, on meshes which never reach the wet sand.
+    for i, (prop, node) in enumerate(zip(props, roots)):
+        deep = EDIT.get_inputs_for_material_expression(asset, node)[1]
+        mat.assign(select(node, deep, 1800 + 190*i), prop)
+
+
+def save_seabed_instance(ground):
+    name = "MI_OffshoreSediment"
+    folder = f"{mat.ROOT}/Materials"
+    path = f"{folder}/{name}"
+    instance = (mat.ASSETS.load_asset(path) if mat.ASSETS.does_asset_exist(path) else
+                mat.TOOLS.create_asset(name,folder,unreal.MaterialInstanceConstant,
+                                       unreal.MaterialInstanceConstantFactoryNew()))
+    EDIT.set_material_instance_parent(instance,ground)
+    overrides = instance.get_editor_property("base_property_overrides")
+    overrides.set_editor_property("override_shading_model", True)
+    overrides.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+    instance.set_editor_property("base_property_overrides", overrides)
+    EDIT.set_material_instance_static_switch_parameter_value(instance,OFFSHORE_SWITCH,True)
+    if not EDIT.get_material_instance_static_switch_parameter_value(instance,OFFSHORE_SWITCH):
+        raise RuntimeError("The offshore material did not select the sediment branch")
+    if not mat.ASSETS.save_loaded_asset(instance,only_if_is_dirty=False):
+        raise RuntimeError(f"Could not save {path}")
 
 
 def apply(asset):

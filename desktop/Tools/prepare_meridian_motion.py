@@ -82,7 +82,7 @@ def quaternion(matrices):
     return q
 
 
-def read_capture(path):
+def read_capture(path, fps=FPS, interval=None):
     header, motion = path.read_text().split('MOTION')
     names, parents, offsets, channels = [], {}, {}, {}
     stack = []
@@ -105,7 +105,13 @@ def read_capture(path):
     width = sum(map(len,channels.values()))
     raw = np.fromstring(motion[head.end():],sep=' ').reshape(-1,width)
     # Frame zero is the BVH converter's inserted calibration pose.
-    samples = np.rint(1+np.arange(0,(len(raw)-2)*dt,1/FPS)/dt).astype(int)
+    if interval is None:
+        samples = np.rint(1+np.arange(0,(len(raw)-2)*dt,1/fps)/dt).astype(int)
+    else:
+        begin,end=interval
+        samples=np.rint(np.linspace(begin,end,round((end-begin)*fps)+1)/dt).astype(int)
+        if samples[0]<1 or samples[-1]>=len(raw):
+            raise ValueError(f'Capture range outside {path}: {samples[0]}..{samples[-1]}')
     keys = raw[samples]
     span, rest, pos, rot = 0, {}, {}, {}
     for name in names:
@@ -396,11 +402,13 @@ class Rig:
         return loc,trans,(meters*FPS/(frames-1) if walk else 0.)
 
 
-def write_motion(destination, role, group, number, rig, loc, trans, speed, contacts):
+def write_motion(destination, role, group, number, rig, loc, trans, speed, contacts, sample_rate=FPS):
     dest=destination/role/group/f'A_{group}_{number:02}.mtn'
     dest.parent.mkdir(parents=True,exist_ok=True)
     with dest.open('wb') as f:
-        f.write(struct.pack('<4sHHHf',b'MTN1',len(trans),len(loc),len(contacts),speed))
+        f.write(struct.pack('<4sHHHf',b'MTN1' if sample_rate==FPS else b'MTN2',len(trans),len(loc),len(contacts),speed))
+        if sample_rate!=FPS:
+            f.write(struct.pack('<H',sample_rate))
         for idx,right in contacts:
             f.write(struct.pack('<HB',idx,right))
         for n,qs in loc.items():

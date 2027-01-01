@@ -1,0 +1,10 @@
+// Adaptive weights are distance taper * exp2(falloff * squared error).
+// For non-positive falloff the taper bounds the product even on a perfect
+// plane match. A probe only replaces a corner on a strict improvement.
+#if COMPILER_METAL && METAL_SM6_PROFILE
+    float2 SailingDelta = abs(ScreenProbeScreenPosition - ScreenCoord);
+    float SailingUpperBound = 1.0f - saturate(min(SailingDelta.x, SailingDelta.y) / (float)ScreenProbeDownsampleFactor);
+    float SailingFalloff = bFoliage ? ScreenProbeInterpolationDepthWeightFoliage : ScreenProbeInterpolationDepthWeight;
+    [branch] if (SailingFalloff <= 0.0f && SailingUpperBound <= ScreenProbeSample.Weights[CornerIndex])
+        continue;
+#endif

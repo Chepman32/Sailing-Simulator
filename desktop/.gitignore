@@ -11,3 +11,23 @@
 /*.xcodeproj
 *.pyd
 __pycache__/
+
+# Unpacked by Tools/resident_meshes.py from ResidentMeshes/*.xz
+/Content/MegaIsland/People/Island/SK_Ada.uasset
+/Content/MegaIsland/People/Island/SK_Ben.uasset
+/Content/MegaIsland/People/Island/SK_Elio.uasset
+/Content/MegaIsland/People/Island/SK_Hana.uasset
+/Content/MegaIsland/People/Island/SK_Idris.uasset
+/Content/MegaIsland/People/Island/SK_Inez.uasset
+/Content/MegaIsland/People/Island/SK_Jules.uasset
+/Content/MegaIsland/People/Island/SK_Kai.uasset
+/Content/MegaIsland/People/Island/SK_Lian.uasset
+/Content/MegaIsland/People/Island/SK_Luis.uasset
+/Content/MegaIsland/People/Island/SK_Mara.uasset
+/Content/MegaIsland/People/Island/SK_Mei.uasset
+/Content/MegaIsland/People/Island/SK_Nico.uasset
+/Content/MegaIsland/People/Island/SK_Noa.uasset
+/Content/MegaIsland/People/Island/SK_Pia.uasset
+/Content/MegaIsland/People/Island/SK_Ren.uasset
+/Content/MegaIsland/People/Island/SK_Sol.uasset
+/Content/MegaIsland/People/Island/SK_Teo.uasset

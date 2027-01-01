@@ -1,5 +1,7 @@
 #include "SailingPlayerController.h"
 #include "SailingPhonePhotos.h"
+#include "SailingVoyageMenu.h"
+#include "SailingVoyageSession.h"
 #include "SailingMeridianAudio.h"
 #include "SailingMegaIsland.h"
 
@@ -96,6 +98,7 @@ private:
         case kVK_ANSI_R: return EKeys::R;
         case kVK_ANSI_S: return EKeys::S;
         case kVK_ANSI_T: return EKeys::T;
+        case kVK_ANSI_U: return EKeys::U;
         case kVK_ANSI_V: return EKeys::V;
         case kVK_ANSI_W: return EKeys::W;
         case kVK_ANSI_X: return EKeys::X;
@@ -162,7 +165,7 @@ void ASailingPlayerController::BeginPlay()
     GConfig->GetFloat(TEXT("Sailing.Controls"),TEXT("MouseSensitivity"),SavedSensitivity,GGameUserSettingsIni);
     SetMouseSensitivity(SavedSensitivity);
     bMouseScaleDirty=false;
-    UpdatePointerMode();
+    if (!Sailing::IsTitleWorld(GetWorld())) UpdatePointerMode();
     Weather = Cast<ASailingWeather>(UGameplayStatics::GetActorOfClass(this, ASailingWeather::StaticClass()));
     int32 SavedQuality=0;
     GConfig->GetInt(TEXT("Sailing.World"),TEXT("Graphics"),SavedQuality,GGameUserSettingsIni);
@@ -171,17 +174,25 @@ void ASailingPlayerController::BeginPlay()
     int32 SavedLimit=60;
     GConfig->GetInt(TEXT("Sailing.World"),TEXT("FrameLimit"),SavedLimit,GGameUserSettingsIni);
     ApplyFrameLimit(SavedLimit);
-    if (auto* Viewport=GetWorld()->GetGameViewport())
+    if (auto* Viewport=GetWorld()->GetGameViewport(); Viewport && !Sailing::IsTitleWorld(GetWorld()))
     {
         const auto Cursor=MakeSailingCursor();
         for (const auto Type : {EMouseCursor::Default, EMouseCursor::Hand, EMouseCursor::CardinalCross})
             Viewport->SetSoftwareCursorWidget(Type,Cursor);
     }
     VoyageSound->LoadPreferences();
+    if (Sailing::UsesVoyageSlots(GetWorld()))
+        GetWorld()->OnWorldBeginPlay.AddUObject(this, &ASailingPlayerController::StartVoyageSession);
 }
 
 void ASailingPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
+    if (MenuWidget)
+    {
+        MenuWidget->RemoveFromParent();
+        MenuWidget = nullptr;
+        SettingsWidget.Reset();
+    }
     if (GameKeyboard && FSlateApplication::IsInitialized())
         FSlateApplication::Get().UnregisterInputPreProcessor(GameKeyboard);
     GameKeyboard.Reset();
@@ -213,6 +224,8 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
     GraphicsChoice=FMath::Clamp(Choice,0,4);
     const FProfile& P=Profiles[GraphicsChoice];
     AppliedQuality=P.ScalabilityLevel+1;
+    // A settings change on the title screen should not compile scene shaders.
+    if (Sailing::IsTitleWorld(GetWorld())) return;
     auto Quality = Scalability::GetQualityLevels();
     const float ResolutionQuality = Quality.ResolutionQuality;
     Quality.SetFromSingleQualityLevel(P.ScalabilityLevel);
@@ -270,6 +283,16 @@ void ASailingPlayerController::ApplyGraphics(int32 Choice)
     Set(TEXT("r.SSR.Temporal"),int32(bFast || (bDetailedWater && !bUltra)));
 #if PLATFORM_MAC
     Set(TEXT("r.Shadow.Virtual.Enable"),int32(bDetailedWater && !bFast));
+    // On Metal the moving shore requires fresh sun pages. In Native, drawing
+    // their casters directly is cheaper than building a second depth hierarchy
+    // to reject hidden casters. Keep the shadow atlas and SMRT sampling intact.
+    auto& CVars=IConsoleManager::Get();
+    if (auto* ShadowHZB=CVars.FindConsoleVariable(TEXT("r.Shadow.Virtual.UseHZB")))
+    {
+        const auto* RedrawSun=CVars.FindConsoleVariable(TEXT("r.Shadow.Virtual.Cache.ForceInvalidateDirectional"));
+        if (bNative && RedrawSun && RedrawSun->GetInt()!=0) ShadowHZB->Set(0,ECVF_SetByGameOverride);
+        else ShadowHZB->Unset(ECVF_SetByGameOverride);
+    }
 #endif
     Set(TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Allow"),int32(bDetailedWater && !bFast));
     // Give foliage penumbras several independent rays. Keep the ray march
@@ -350,7 +373,7 @@ void ASailingPlayerController::ApplyFrameLimit(int32 Limit)
 {
     FrameLimit=Limit==30 || Limit==60 ? Limit : 0;
     if (auto* Cap=IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS")))
-        Cap->Set(FrameLimit,ECVF_SetByGameOverride);
+        Cap->Set(Sailing::IsTitleWorld(GetWorld()) ? 90 : FrameLimit,ECVF_SetByGameOverride);
 }
 
 bool ASailingPlayerController::WorldChoiceSelected(EWorldSetting Row,int32 Index) const
@@ -374,7 +397,7 @@ bool ASailingPlayerController::WorldChoiceSelected(EWorldSetting Row,int32 Index
 
 void ASailingPlayerController::SetWorldChoice(EWorldSetting Row,int32 Index)
 {
-    if (Panel != ESailingPanel::World &&
+    if (!(MenuWidget && MenuWidget->IsSettings()) && Panel != ESailingPanel::World &&
         !(Panel == ESailingPanel::Pause && Pause == ESailingPausePage::Graphics &&
             (Row == EWorldSetting::Graphics || Row == EWorldSetting::FrameLimit)) &&
         !(Panel == ESailingPanel::Pause && Pause == ESailingPausePage::Preview && Row == EWorldSetting::Graphics)) return;
@@ -483,6 +506,7 @@ void ASailingPlayerController::UpdatePointerMode()
     bShowMouseCursor = !bLook;
     auto* Viewport = GetWorld()->GetGameViewport();
     if (!Viewport) return;
+    Viewport->SetUseSoftwareCursorWidgets(!MenuWidget);
     const TSharedPtr<SWidget> GameWidget = Viewport->GetGameViewportWidget();
     if (GameKeyboard) GameKeyboard->SetFocusTargets(GameWidget, SettingsWidget);
     const TSharedPtr<SWidget> Focus = SettingsWidget.IsValid() ? SettingsWidget : GameWidget;
@@ -528,7 +552,11 @@ void ASailingPlayerController::Notice(FString Message)
 
 FString ASailingPlayerController::NoticeText() const
 {
-    return FPlatformTime::Seconds() < NoticeUntil ? RecentNotice : FString();
+    if (FPlatformTime::Seconds()<NoticeUntil) return RecentNotice;
+    using Sailing::Missions::ETrial;
+    if (Panel==ESailingPanel::None && (Handset.Practice.Active==ETrial::Helm || Handset.Practice.Active==ETrial::Dive))
+        return Handset.Practice.Progress();
+    return {};
 }
 
 void ASailingPlayerController::EndSignalView(ASailingYachtPawn& Yacht)
@@ -538,7 +566,7 @@ void ASailingPlayerController::EndSignalView(ASailingYachtPawn& Yacht)
     SetViewTargetWithBlend(&Yacht, .25f);
 }
 
-void ASailingPlayerController::Signal(ASailingYachtPawn& Yacht, FKey Key)
+void ASailingPlayerController::Signal(ASailingYachtPawn& Yacht, FKey Key, bool bHandheld)
 {
     if (Key == EKeys::J || Key == EKeys::B)
     {
@@ -553,20 +581,40 @@ void ASailingPlayerController::Signal(ASailingYachtPawn& Yacht, FKey Key)
     }
     const float Now = GetWorld()->GetTimeSeconds();
     if (Now - LastFlareTime < 1.4f) return;
+    FTransform Muzzle;
+    if (bHandheld)
+    {
+        FVector Eye;
+        FRotator Rotation;
+        GetPlayerViewPoint(Eye, Rotation);
+        Muzzle = USailingHandTools::Muzzle(Eye, Rotation);
+        const FVector Axis = Muzzle.GetUnitAxis(EAxis::X);
+        const FCollisionQueryParams Query(SCENE_QUERY_STAT(HandheldFlare), true);
+        if (Axis.Z < .12 || GetWorld()->LineTraceTestByChannel(Eye, Muzzle.GetLocation(), ECC_Visibility, Query) ||
+            GetWorld()->LineTraceTestByChannel(Muzzle.GetLocation(), Muzzle.GetLocation()+Axis*600., ECC_Visibility, Query))
+        {
+            Notice(TEXT("Aim up at open sky"));
+            return;
+        }
+    }
+    else Belt = {};
     Flares.RemoveAll([](const TWeakObjectPtr<ASailingSignal>& Flare) { return !Flare.IsValid(); });
     if (Flares.Num() >= 3)
     {
         Flares[0]->Destroy();
         Flares.RemoveAt(0);
     }
-    auto* Flare = GetWorld()->SpawnActor<ASailingSignal>(Yacht.GetActorLocation(), FRotator::ZeroRotator);
+    auto* Flare = GetWorld()->SpawnActor<ASailingSignal>(bHandheld ? Muzzle.GetLocation() : Yacht.GetActorLocation(), FRotator::ZeroRotator);
     if (!Flare) return;
     const bool bGreen = Key == EKeys::G;
-    Flare->Light(bGreen, Yacht);
+    Flare->Light(bGreen, Yacht, bHandheld ? &Muzzle : nullptr);
     Flares.Add(Flare);
-    SignalShot = Flare;
     LastFlareTime = Now;
-    SetViewTarget(Flare);
+    if (!bHandheld)
+    {
+        SignalShot = Flare;
+        SetViewTarget(Flare);
+    }
     Notice(bGreen ? TEXT("Green flare") : TEXT("Red flare"));
 }
 
@@ -598,6 +646,7 @@ bool ASailingPlayerController::HasShortcutModifier(bool bIgnoreControl) const
 
 void ASailingPlayerController::FlushPressedKeys()
 {
+    Belt = {};
     PickupPressTime=-1.;
     Super::FlushPressedKeys();
     bLeftShift = bRightShift = false;
@@ -751,7 +800,10 @@ void ASailingPlayerController::TravelToPin(ASailingYachtPawn& Yacht)
     if (!bFree) Wallet->PayFare();
     if (auto* City=Yacht.Meridian()) City->OnTravel(*Wallet);
     if (bAboard) Chart.BreakTrack();
-    Chart.ClearWaypoint();
+    if (Chart.MissionKind()==ESailingMission::None) Chart.ClearWaypoint();
+    else Chart.RefreshArrival(Yacht);
+    Handset.Practice.Previous.Reset();
+    Handset.Practice.bSubmerged=false;
     Chart.Recenter(Yacht);
     ClosePanel();
     Notice(Sailing::Localization::Format(TEXT("Arrived  ·  {0} coins left"), {Wallet->Balance()}));
@@ -859,11 +911,16 @@ FBox2D ASailingPlayerController::ChartPlot(const ASailingTrialHUD* HUD) const
 
 bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+    if (MenuWidget) return true;
+    if (!Params.IsSimulatedInput())
+        if (const auto* Viewport = Cast<USailingViewportClient>(GetWorld()->GetGameViewport());
+            Viewport && Viewport->IsStartupLoading()) return true;
     const bool bHandled = Super::InputKey(Params);
     ASailingYachtPawn* Yacht = GetPawn<ASailingYachtPawn>();
     if (!Yacht || !IsLocalController()) return bHandled;
 
-    const FKey Key = Params.Key;
+    const FKey Key = Params.Key == EKeys::Gamepad_Special_Right ||
+        (Params.Key == EKeys::Gamepad_FaceButton_Right && Panel != ESailingPanel::None) ? EKeys::Escape : Params.Key;
     // A chord sees the modifier at the key event, even when its press or
     // release and O arrive between the same two player ticks.
     if (Key == EKeys::LeftShift || Key == EKeys::RightShift)
@@ -874,6 +931,7 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
         return bHandled;
     }
     USailingExplorer& Explorer = Yacht->Explorer();
+    if (Panel==ESailingPanel::None && ToolInput(*Yacht,Params)) return true;
     if (Panel==ESailingPanel::None && Key==EKeys::MiddleMouseButton &&
         ((Params.Event==IE_Pressed && IsDriving()) || (Params.Event==IE_Released && bRearLook)))
     {
@@ -888,12 +946,11 @@ bool ASailingPlayerController::InputKey(const FInputKeyEventArgs& Params)
         // Ignore cursor re-centering while the loading screen owns the view.
         // Offscreen replays must never orbit with the desktop cursor.
         static const bool bOffscreen=FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen"));
-        const auto* Viewport=Cast<USailingViewportClient>(GetWorld()->GetGameViewport());
-        if (!Params.IsSimulatedInput() && (bOffscreen || (Viewport && Viewport->IsStartupLoading()))) return true;
+        if (!Params.IsSimulatedInput() && bOffscreen) return true;
         // Captured mouse coordinates stay centred. Accumulate raw movement
         // even if the player drags back to the original aim before releasing.
         if (PickupPressTime>=0.) PickupMotion+=FMath::Abs(Params.AmountDepressed);
-        const float Delta=Params.AmountDepressed*MouseScale;
+        const float Delta=Params.AmountDepressed*MouseScale/Belt.Magnification();
         const FVector2D Motion(Key==EKeys::MouseX ? Delta : 0.f,Key==EKeys::MouseY ? Delta : 0.f);
         if (Explorer.Away()) Explorer.Look(Motion.X,Motion.Y);
         else Yacht->OrbitView({Motion.X,-Motion.Y});
@@ -1202,8 +1259,16 @@ void ASailingPlayerController::PostProcessInput(float DeltaTime, bool bGamePause
         if (GetMousePosition(Mouse.X, Mouse.Y)) MovePointer(Mouse, *Yacht, Cast<ASailingTrialHUD>(GetHUD()));
     }
     if (bGamePaused) return;
+    AdvanceVoyageClock(DeltaTime);
+    if (MenuWidget) return;
+    AdvanceTools(*Yacht, DeltaTime);
     if (Panel==ESailingPanel::Phone) AdvancePhone(DeltaTime,*Yacht);
     USailingExplorer& Explorer = Yacht->Explorer();
+    auto& Practice=Handset.Practice;
+    if (Practice.Active!=Sailing::Missions::ETrial::None &&
+        Practice.Advance(DeltaTime,FVector2D(Yacht->GetActorLocation())*.01,!Explorer.Away(),
+                         Explorer.Mode()==ESkipperMode::Swim,Explorer.DepthM()))
+        Notice(Practice.Finish(*Yacht,*GetGameInstance()->GetSubsystem<USailingWallet>()));
     const auto& Entry = Explorer.LastWaterEntry();
     if (LastWaterEntry != Entry.Sequence)
     {
@@ -1229,7 +1294,7 @@ void ASailingPlayerController::PostProcessInput(float DeltaTime, bool bGamePause
     {
         if (Chart.bFollowing) Chart.Recenter(*Yacht);
     }
-    if (Panel != ESailingPanel::None || (!Explorer.Away() && HasShortcutModifier()))
+    if (Panel != ESailingPanel::None || Belt.bOpen || (!Explorer.Away() && HasShortcutModifier()))
     {
         if (auto* City=Yacht->Meridian()) { City->CarInput=FVector2D::ZeroVector; City->VerticalInput=0; }
         Yacht->DriveHelm(DeltaTime, 0, 0, 0);

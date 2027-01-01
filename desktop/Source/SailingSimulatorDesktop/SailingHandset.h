@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "SailingCargo.h"
+#include "SailingLocalMissions.h"
 
 namespace Sailing::Phone
 {
@@ -14,7 +15,6 @@ inline constexpr EApp Grid[]={
     EApp::Finance, EApp::Market, EApp::Transport
 };
 inline FName AppButton(EApp App) { return FName(TEXT("PhonePage"),int32(App)+1); }
-inline constexpr int32 LaunchPrice=9500;
 inline constexpr int32 FirstNumber=101;
 inline constexpr int32 ContactCount=3;
 inline constexpr TCHAR Keys[]=TEXT("0123456789*#");
@@ -39,7 +39,9 @@ struct FTask
     bool bSent;
 };
 
-enum class EDeal : uint8 { Deposit, Withdraw, Send, Stake, Resort, Penthouse, Tank, Car, Buggy, Offroad, Launch, None };
+enum class EDeal : uint8 { Stake, Resort, Penthouse, Tank, Car, Buggy, Offroad, Launch, None };
+enum class EFinancePage : uint8 { Overview, Activity, Investments };
+inline FName DealButton(EDeal Deal) { return FName(TEXT("Deal"),int32(Deal)+1); }
 struct FOffer
 {
     const TCHAR* Label;
@@ -92,10 +94,10 @@ struct FState
     float MapZoom=0.f;
     int32 Habitat=0;
 
+    Missions::FPractice Practice;
     FName Focus;
     EDeal Pending=EDeal::None;
-    int32 Recipient=0, Amount=0;
-    bool bTransfer=false;
+    EFinancePage FinancePage=EFinancePage::Overview;
     int32 Page=0, Photo=INDEX_NONE;
     float Zoom=1.f;
     FRotator Aim=FRotator::ZeroRotator;
@@ -105,8 +107,8 @@ struct FState
         Focus=NAME_None;
         Pending=EDeal::None;
         Feedback.Reset();
-        bTransfer=false;
-        Page=Amount=Recipient=0;
+        FinancePage=EFinancePage::Overview;
+        Page=0;
         Photo=INDEX_NONE;
         Zoom=1.f;
         Aim=FRotator::ZeroRotator;

@@ -67,8 +67,8 @@ void FShadingBudget::Reset(FIntPoint Output, EShadingMode Mode)
     // Target 30 keeps at least one shading sample per 2x2 TSR pixels.
     NormalFloor = bTarget60 ? FractionFor(.375,960.*540.) : FractionFor(.5625,1440.*810.);
     EmergencyFloor = bTarget60 ? FractionFor(1./3.,832.*468.) : FractionFor(.5,1280.*720.);
-    InitialFraction = bTarget60 ? FractionFor(.4375,1280.*720.) : FractionFor(2./3.,1920.*1080.);
-    Fraction = InitialFraction;
+    Fraction = bTarget60 ? FractionFor(.4375,1280.*720.) : FractionFor(2./3.,1920.*1080.);
+    ReservedFraction = Fraction;
     Samples = FastWindows = SlowWindows = 0;
     PeakMs = 0.f;
 }
@@ -88,7 +88,14 @@ float FShadingBudget::Update(float GpuMs)
         const float Floor=NormalFloor*(bTarget60 ? 1.f : TemporalFraction());
         ResolvePressure = Fraction<=Floor+.001f && PeakMs>OverloadMs ? ResolvePressure+1 : 0;
         ResolveHeadroom = PeakMs<TargetMs*.84f && Fraction>.72f*TemporalFraction() ? ResolveHeadroom+1 : 0;
-        if (ResolvePressure>=5 && ResolveLevel<2) { ++ResolveLevel; ResolvePressure=0; }
+        if (ResolvePressure>=5 && ResolveLevel<2)
+        {
+            ++ResolveLevel;
+            ResolvePressure=0;
+            // Scene textures and Lumen scratch buffers use the upper bound. Reclaim
+            // unused space when the reconstruction grid is resizing anyway.
+            ReservedFraction = NormalFloor * (bTarget60 ? 1.f : TemporalFraction());
+        }
         if (ResolveHeadroom>=24 && ResolveLevel>0) { --ResolveLevel; ResolveHeadroom=0; }
     }
     // Stay above the normal floor for isolated stalls. A sustained costly view
@@ -111,6 +118,8 @@ float FShadingBudget::Update(float GpuMs)
         }
     }
     else FastWindows = 0;
+    // Let recovery grow the pool. Brief changes of shading scale reuse it.
+    ReservedFraction = FMath::Max(ReservedFraction, Fraction);
     Samples = 0;
     PeakMs = 0.f;
     return Fraction;
@@ -118,9 +127,7 @@ float FShadingBudget::Update(float GpuMs)
 
 float FShadingBudget::AllocationFraction() const
 {
-    // Keep enough target space to recover after an orbit or a storm. Crossing
-    // the normal floor must not repeatedly reallocate the scene textures.
-    return FMath::CeilToFloat(8.f * FMath::Max(Fraction, InitialFraction)) / 8.f;
+    return FMath::CeilToFloat(8.f * ReservedFraction) / 8.f;
 }
 
 FDisplayModes ReadDisplayModes(const FViewport& Viewport, const SWindow& Window)

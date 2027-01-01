@@ -1,5 +1,10 @@
 import { inventoryRussian } from "./inventoryRussian";
 import { meridianRussian } from "./meridianRussian";
+import { portBalanceMessages } from "./portBalanceMessages";
+import { missionRussian } from "./missionRussian";
+import { missionCardsRussian } from "./missionCardsRussian";
+import { toolTranslations } from "./toolMessages";
+import { voyageMenuTranslations } from "./voyageMenuMessages";
 import { readFileSync, writeFileSync } from "node:fs";
 import { LANGUAGE_ALIASES, LANGUAGE_OPTIONS, getMessages, isRtlLanguage, type LanguageCode } from "../../app/components/i18n";
 import { getDiverMessages } from "../../app/components/diverMessages";
@@ -355,7 +360,7 @@ const requiredDesktopKeys = new Set([
 ]);
 
 function desktopTranslations(code: LanguageCode): Record<string, string> {
-  if (code === "ru") return { ...russian, ...meridianRussian };
+  if (code === "ru") return { ...russian, ...meridianRussian, ...portBalanceMessages, ...missionRussian, ...missionCardsRussian };
   const path = new URL(`./locales/${code}.json`, import.meta.url);
   const words = JSON.parse(readFileSync(path, "utf8")) as Record<string, string>;
   for (const key of requiredDesktopKeys) {
@@ -395,7 +400,10 @@ const output = [
 for (const [index, { code }] of LANGUAGE_OPTIONS.entries()) {
   if (code === "en") continue;
   const desktop = desktopTranslations(code);
-  const translations = { ...shared(code, desktop), ...desktop, "Frame rate limit": frameLimits[code] };
+  const translations = {
+    ...shared(code, desktop), ...desktop, "Frame rate limit": frameLimits[code],
+    ...toolTranslations(code), ...voyageMenuTranslations(code),
+  };
   if (code !== "ru") {
     Object.assign(translations, shortcuts(desktop, code));
   }

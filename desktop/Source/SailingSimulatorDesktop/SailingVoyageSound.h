@@ -18,7 +18,7 @@ class USoundWaveProcedural;
 class FSailingMusicLibrary;
 #endif
 
-enum class ESailingCue : uint8 { Horn, Bell, Flare, LiftWater };
+enum class ESailingCue : uint8 { Horn, Bell, Flare, LiftWater, Dig };
 enum class ESailingAudioBus : uint8 { Music, World, Engine, Master, Ambience, Effects, People, Interface, Count };
 
 UCLASS()

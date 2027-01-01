@@ -20,6 +20,21 @@ int32 RingIndex(FIntPoint Cell, int32 Width)
 {
     return (Cell.X % Width + Width) % Width + Width * ((Cell.Y % Width + Width) % Width);
 }
+
+FVector2D PatchLocation(FIntPoint Cell, FRandomStream& Random)
+{
+    Random.Initialize(GetTypeHash(Cell) ^ 0x31a7f4d9u);
+    return FVector2D((Cell.X + Random.FRandRange(.18f, .82f)) * PatchCm,
+                     (Cell.Y + Random.FRandRange(.18f, .82f)) * PatchCm);
+}
+
+bool PatchFloor(const AActor& Owner, FVector2D XY, FVector& Ground, FVector& Normal)
+{
+    FName Bed;
+    if (!SailingCoastalGround(Owner, XY, Ground, Normal, 420., &Bed) ||
+        Sailing::Seabed::IsTerrain(Bed) || Bed == TEXT("Cube")) return false;
+    return Ground.Z <= 315. && (Ground.Z >= -16. || Ground.Z <= -105.);
+}
 }
 
 bool SailingCaveFloor(const AActor& Owner, FVector2D XY, FVector& Point, FVector& Normal)
@@ -172,18 +187,63 @@ void USailingFinds::Place(int32 I, FIntPoint Cell)
     if (Taken.Contains(Site.Key)) return;
     const auto* Yacht=Cast<ASailingYachtPawn>(GetOwner());
     if (Yacht && Yacht->Meridian() && Yacht->Meridian()->IsArtifactSiteTaken(Site.Key)) return;
-    FRandomStream Random(GetTypeHash(Cell) ^ 0x31a7f4d9u);
-    const FVector2D XY((Cell.X + Random.FRandRange(.18f, .82f)) * PatchCm,
-                       (Cell.Y + Random.FRandRange(.18f, .82f)) * PatchCm);
+    FRandomStream Random;
+    const FVector2D XY = PatchLocation(Cell, Random);
     FVector Ground, Normal;
-    FName Bed;
-    if (!SailingCoastalGround(*GetOwner(), XY, Ground, Normal, 420., &Bed) ||
-        Sailing::Seabed::IsTerrain(Bed) || Bed == TEXT("Cube")) return;
-    const double Z = Ground.Z;
-    if (Z > 315. || (Z < -16. && Z > -105.)) return;
-    Site.bShore = Z >= -16.;
+    if (!PatchFloor(*GetOwner(), XY, Ground, Normal)) return;
+    Site.bShore = Ground.Z >= -16.;
     const EItem Item = RollFind(Site.bShore ? ESource::Beach : ESource::Reef, Random);
     Show(I, Item, Ground, Normal, Random.FRandRange(-180.f, 180.f));
+}
+
+TOptional<FVector> USailingFinds::OrderFind(EItem Item, FVector From) const
+{
+    if ((Item != EItem::SeaGlass && Item != EItem::Nacre) || !ModelFor(Item)) return {};
+    TOptional<FVector> Best;
+    double RangeSq = FMath::Square(14400.);
+    for (int32 I = 0; I < Props.Num(); ++I)
+    {
+        const auto* Prop = Props[I].Get();
+        if (Sites[I].Item != Item || !Prop || !Prop->IsVisible()) continue;
+        const double D = FVector::DistSquared(From, Prop->Bounds.Origin);
+        if (D >= RangeSq) continue;
+        RangeSq = D;
+        Best = Prop->Bounds.Origin;
+    }
+    // The streamed 9 x 9 ring covers 40 m around the camera. Its live sites
+    // also include the separate seabed deposits, including nacre in hollows.
+    const FIntPoint Centre(FMath::FloorToInt(From.X/PatchCm), FMath::FloorToInt(From.Y/PatchCm));
+    if (Best && LastCell && *LastCell == Centre && RangeSq < FMath::Square(Sailing::CoastalVisibility::FadeEndCm)) return Best;
+    const bool Shore = Item == EItem::SeaGlass;
+    struct FCandidate { FVector2D XY; double DistSq; };
+    TArray<FCandidate, TInlineAllocator<128>> Pending;
+    for (int32 Y = -12; Y <= 12; ++Y)
+    for (int32 X = -12; X <= 12; ++X)
+    {
+        const FIntPoint Cell = Centre + FIntPoint(X, Y);
+        const FIntVector Key(Cell.X, Cell.Y, 0);
+        if (Sites[RingIndex(Cell, Side)].Key == Key || Taken.Contains(Key)) continue;
+        FRandomStream Random;
+        const FVector2D XY = PatchLocation(Cell, Random);
+        const double D = FVector2D::DistSquared(FVector2D(From), XY);
+        if (D >= RangeSq || RollFind(Shore ? ESource::Beach : ESource::Reef, Random) != Item) continue;
+        const auto Coast = Sailing::Meridian::SampleCoast(XY * .01);
+        if (Coast.Coverage > .9 && (Shore ? Coast.GroundM < -.8 || Coast.GroundM > 4. : Coast.GroundM > -.5)) continue;
+        Pending.Add({XY, D});
+    }
+    Pending.Sort([](const FCandidate& A, const FCandidate& B) { return A.DistSq < B.DistSq; });
+    // Only the nearest matching seeds need actual collision queries. Unloaded
+    // terrain and sites on the wrong side of the waterline never become pins.
+    for (int32 I = 0; I < FMath::Min(10, Pending.Num()) && Pending[I].DistSq < RangeSq; ++I)
+    {
+        FVector Ground, Normal;
+        if (!PatchFloor(*GetOwner(), Pending[I].XY, Ground, Normal) || Shore != (Ground.Z >= -16.)) continue;
+        const double D = FVector::DistSquared(From, Ground);
+        if (D >= RangeSq) continue;
+        RangeSq = D;
+        Best = Ground;
+    }
+    return Best;
 }
 
 void USailingFinds::PlaceDeposit(int32 I, FIntPoint Tile, int32 Slot)

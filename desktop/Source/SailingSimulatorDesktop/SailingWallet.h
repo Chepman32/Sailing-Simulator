@@ -7,6 +7,15 @@
 
 enum class ESailingCraftResult : uint8 { Crafted, MissingMaterials, NoSpace, NotARecipe };
 
+// Per-session turnover excludes starting funds and loading an existing save.
+enum class ESailingFlow : uint8 { Finds, Orders, Sales, Port, Passive, Assets, Business, Supplies, Count };
+
+struct FSailingBalance
+{
+    int64 Coins=0;
+    int64 Totals[int32(ESailingFlow::Count)]{};
+};
+
 UCLASS()
 class USailingWallet : public UGameInstanceSubsystem
 {
@@ -16,9 +25,17 @@ public:
     using FStack = Sailing::Cargo::FStack;
     USailingWallet();
     void Initialize(FSubsystemCollectionBase& Collection) override;
-    int64 Balance() const { return Coins; }
-    bool Spend(int32 Price);
-    bool Credit(int64 Amount);
+    void BeginVoyage();
+    static bool ValidSnapshot(int64 Balance,TConstArrayView<int32> Cargo);
+    int64 Balance() const { return Funds.Coins; }
+    int64 Total(ESailingFlow Flow) const { return Funds.Totals[int32(Flow)]; }
+    int64 Income() const;
+    int64 Expenses() const;
+    bool Spend(int32 Price, ESailingFlow Flow=ESailingFlow::Supplies);
+    bool Credit(int64 Amount, ESailingFlow Flow=ESailingFlow::Port);
+    FSailingBalance Checkpoint() const { return Funds; }
+    void RestoreBalance(const FSailingBalance& Before) { Funds=Before; }
+    bool RestoreSnapshot(const FSailingBalance& Before, TConstArrayView<int32> Cargo);
     void ReadSnapshot(TArray<int32>& Cargo) const;
     bool RestoreSnapshot(int64 Balance, TConstArrayView<int32> Cargo);
     const FStack& Slot(int32 Index) const { check(Index >= 0 && Index < Sailing::Cargo::SlotCount); return Hold[Index]; }
@@ -43,6 +60,6 @@ public:
     int32 SellCrabs();
 private:
     ESailingCraftResult PlanCraft(EItem Item,FStack* Planned,TArray<Sailing::Cargo::FIngredient>* Missing) const;
-    int64 Coins = 0;
+    FSailingBalance Funds;
     FStack Hold[Sailing::Cargo::SlotCount];
 };

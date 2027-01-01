@@ -1,0 +1,53 @@
+// The 1:1 Metal resolve visits up to 64 * 24 neighbours per threadgroup.
+// Cache the union of their footprints (8 + 2 * 8)^2 for dense tiles only.
+// All reconstruction weights, sample order and colour reads stay in UE.
+#if COMPILER_METAL && METAL_SM6_PROFILE && USE_SPATIAL_RECONSTRUCTION && !SUBSTRATE_ENABLED && !DEBUG_MODE && DOWNSAMPLE_FACTOR_X == 1 && DOWNSAMPLE_FACTOR_Y == 1 && REFLECTION_THREADGROUP_SIZE_2D == 8
+    #define SAILING_TILE_RESOLVE 1
+    groupshared uint SailingActive;
+    groupshared float4 SailingOriginAndDistance[576];
+    groupshared float4 SailingDirectionAndPDF[576];
+
+    bool SailingLoadTile(uint2 Lane, int2 Base, uint Slice, bool Reconstruct)
+    {
+        // Uniform test before any barriers. Leave sparse translucency and
+        // oversized kernels on the direct path.
+        if (ReflectionPass == 2 || SpatialReconstructionKernelRadius > 8.0f ||
+            SpatialReconstructionKernelRadius <= 1.0f || NumSpatialReconstructionSamples < 16)
+            return false;
+        uint Index = Lane.x + Lane.y * 8;
+        if (Index == 0) SailingActive = 0;
+        GroupMemoryBarrierWithGroupSync();
+        if (Reconstruct) InterlockedAdd(SailingActive, 1);
+        GroupMemoryBarrierWithGroupSync();
+        bool Dense = SailingActive * NumSpatialReconstructionSamples >= 768;
+        if (Dense)
+        {
+            for (uint I = Index; I < 576; I += 64)
+            {
+                int2 P = Base + int2(I % 24, I / 24);
+                float4 Point = float4(0, 0, 0, -1);
+                float4 Ray = 0;
+                if (all(uint2(P - int2(ReflectionTracingViewMin)) < ReflectionTracingViewSize))
+                {
+                    int3 Address = int3(P, Slice);
+                    float Depth = DownsampledDepth[Address].x;
+                    if (Depth > 0)
+                    {
+                        float2 UV = GetScreenUVFromReflectionTracingCoord(P);
+                        Point.xyz = GetTranslatedWorldPositionFromScreenUV(UV, Depth);
+                        bool Hit;
+                        Point.w = DecodeRayDistance(TraceHit[Address].x, Hit);
+                        FRayData SampleRay = GetRayData(Address);
+                        Ray = float4(SampleRay.Direction, SampleRay.PDF);
+                    }
+                }
+                SailingOriginAndDistance[I] = Point;
+                SailingDirectionAndPDF[I] = Ray;
+            }
+        }
+        GroupMemoryBarrierWithGroupSync();
+        return Dense;
+    }
+#else
+    #define SAILING_TILE_RESOLVE 0
+#endif

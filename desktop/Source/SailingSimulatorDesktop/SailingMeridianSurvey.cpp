@@ -6,9 +6,31 @@
 #include "SailingHarbourFX.h"
 #include "SailingJetSki.h"
 #include "SailingPortState.h"
+#include "SailingPortMissions.h"
+#include "SailingLocalization.h"
 #include "SailingTrial.h"
 
 using namespace Sailing::Meridian;
+
+FString Sailing::Missions::SurveyTitle(int32 Chapter)
+{
+    static constexpr const TCHAR* Titles[]={
+        TEXT("Skipper Cay pier"),TEXT("Shipwright channel"),TEXT("Signal Cay spire"),TEXT("Long Cay reef")
+    };
+    return Chapter>=0 && Chapter<UE_ARRAY_COUNT(Titles) ? Sailing::Localization::String(Titles[Chapter]) : FString();
+}
+
+FString Sailing::Missions::SurveyDirections(int32 Chapter)
+{
+    // Facing the bow, the drone station is on the left and the sub on the right.
+    static constexpr const TCHAR* Instructions[]={
+        TEXT("E at left bow to fly the drone. At the mark fly 5–55 m high, press E."),
+        TEXT("E at right bow to launch the sub. Dive to 6 m at the mark, press E."),
+        TEXT("E at left bow to fly the drone. At the spire fly at 110 m, press E."),
+        TEXT("E at right bow to launch the sub. Dive to 2 m at the reef, press E.")
+    };
+    return Chapter>=0 && Chapter<UE_ARRAY_COUNT(Instructions) ? Sailing::Localization::String(Instructions[Chapter]) : FString();
+}
 
 TOptional<FVector2D> ASailingMegaIsland::ResearchLocation() const
 {
@@ -29,7 +51,7 @@ bool ASailingMegaIsland::CanSurveyHere() const
     const auto Site=ResearchLocation();
     if (!SurveyCraft || !Site || bSubsea!=(Economy->State.SurveyChapter%2==1)) return false;
     const FVector Position=SurveyPosition*.01;
-    if (FVector2D::DistSquared(FVector2D(Position),*Site)>FMath::Square(bSubsea ? 26. : 34.)) return false;
+    if (FVector2D::DistSquared(FVector2D(Position),*Site)>FMath::Square(Sailing::Missions::SurveyRadiusM(bSubsea))) return false;
     if (bSubsea) return Position.Z<=(Economy->State.SurveyChapter==1 ? -6. : -2.);
     if (Economy->State.SurveyChapter==2)
     {
@@ -117,7 +139,7 @@ void ASailingMegaIsland::AdvanceSurvey(ASailingYachtPawn& Yacht,float Seconds)
     const FVector Demand=Forward*CarInput.X*(bSubsea ? 650. : 2200.)+FVector::UpVector*VerticalInput*(bSubsea ? 280. : 690.);
     SurveyVelocity+=(Demand-SurveyVelocity)*(1.-FMath::Exp(-Dt*(bSubsea ? 1.6 : 3.5)));
     FVector Next=SurveyPosition+SurveyVelocity*Dt;
-    const FVector2D FromBase=FVector2D(Next-SurveyBase).GetClampedToMaxSize(195000.);
+    const FVector2D FromBase=FVector2D(Next-SurveyBase).GetClampedToMaxSize(100.*Sailing::Missions::SurveyReachM);
     Next.X=SurveyBase.X+FromBase.X;
     Next.Y=SurveyBase.Y+FromBase.Y;
     const double Surface=Yacht.SurfaceHeightM(FVector2D(Next)*.01)*100.;

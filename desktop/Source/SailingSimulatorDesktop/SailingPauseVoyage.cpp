@@ -5,6 +5,8 @@
 #include "SailingPlayerController.h"
 #include "SailingTrial.h"
 #include "SailingWeather.h"
+#include "SailingVoyageMenu.h"
+#include "SailingVoyageSession.h"
 #include "Internationalization/Internationalization.h"
 #include "Widgets/SBoxPanel.h"
 
@@ -71,8 +73,24 @@ TSharedRef<SWidget> MakeSailingVoyageOverview(ASailingPlayerController& Player)
         Quantity(Sailing::SignificantWaveHeight(Sea.Scale), TEXT("{0} m")))];
     const auto* Weather = Player.WorldWeather();
     const TCHAR* Climate = Weather ? Weather->ClimateName() : nullptr;
+    auto Commands = SNew(SHorizontalBox);
+    if (Sailing::UsesVoyageSlots(Player.GetWorld()))
+    {
+        const auto Button = [&](const TCHAR* Label, const TCHAR* Key, EVoyageMenu Page)
+        {
+            Commands->AddSlot().FillWidth(1).Padding(0,0,6,0)
+                [Action(FText::FromString(Loc::String(Label)+TEXT("  ·  ")+Key),
+                    [Weak=TWeakObjectPtr<ASailingPlayerController>(&Player),Page] {
+                        if (Weak.IsValid()) Weak->OpenVoyageMenu(Page);
+                    })];
+        };
+        Button(TEXT("Save game"), TEXT("F5"), EVoyageMenu::Save);
+        Button(TEXT("Load game"), TEXT("F9"), EVoyageMenu::Load);
+        Button(TEXT("Main menu"), TEXT("F10"), EVoyageMenu::Return);
+    }
 
     return SNew(SVerticalBox)
+        + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,12)[Commands]
         + SVerticalBox::Slot().AutoHeight()
         [SNew(SBorder).BorderImage(Solid()).BorderBackgroundColor(PanelFieldColor).Padding(FMargin(16,12))
             [SNew(SHorizontalBox)

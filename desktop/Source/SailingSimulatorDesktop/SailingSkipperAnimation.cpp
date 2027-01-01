@@ -118,6 +118,20 @@ void USailingExplorer::AdvanceRecovery(ASailingYachtPawn& Yacht,float Dt)
     }
 }
 
+void USailingExplorer::BeginPlay()
+{
+    Super::BeginPlay();
+    // Keep the original rig and its clips resident from world load. Loading
+    // them on the first step ashore used to flush streaming while rendering
+    // and introduce a new hit group after Metal had linked the RT pipeline.
+    // Only register the shadow caster when the skipper actually needs it.
+    SkipperShadowMesh=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/MegaIsland/People/Street/SK_StreetBase"));
+    ShadowWalk=LoadObject<UAnimSequence>(nullptr,TEXT("/Game/MegaIsland/People/Motion/StreetBase/Walk/A_Walk_01"));
+    ShadowIdle=LoadObject<UAnimSequence>(nullptr,TEXT("/Game/MegaIsland/People/Motion/StreetBase/Wait/A_Wait_01"));
+    FallAnimation=LoadObject<UAnimSequence>(nullptr,TEXT("/Game/MegaIsland/People/Skipper/A_Collapse"));
+    StandAnimation=LoadObject<UAnimSequence>(nullptr,TEXT("/Game/MegaIsland/People/Skipper/A_Stand"));
+}
+
 void USailingExplorer::UpdateSkipperBody(const ASailingYachtPawn& Yacht)
 {
     const bool bRecovering=State==ESkipperMode::Incapacitated;
@@ -129,15 +143,9 @@ void USailingExplorer::UpdateSkipperBody(const ASailingYachtPawn& Yacht)
     }
     if (!SkipperBody)
     {
-        // Collapse and recovery are bound to the skipper's original skeleton.
-        auto* Mesh=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/MegaIsland/People/Street/SK_StreetBase"));
-        if (!Mesh) return;
-        ShadowWalk=LoadObject<UAnimSequence>(nullptr,TEXT("/Game/MegaIsland/People/Motion/StreetBase/Walk/A_Walk_01"));
-        ShadowIdle=LoadObject<UAnimSequence>(nullptr,TEXT("/Game/MegaIsland/People/Motion/StreetBase/Wait/A_Wait_01"));
-        FallAnimation=LoadObject<UAnimSequence>(nullptr,TEXT("/Game/MegaIsland/People/Skipper/A_Collapse"));
-        StandAnimation=LoadObject<UAnimSequence>(nullptr,TEXT("/Game/MegaIsland/People/Skipper/A_Stand"));
+        if (!SkipperShadowMesh) return;
         SkipperBody=NewObject<USkeletalMeshComponent>(GetOwner());
-        SkipperBody->SetSkeletalMeshAsset(Mesh);
+        SkipperBody->SetSkeletalMeshAsset(SkipperShadowMesh);
         SkipperBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         SkipperBody->SetCanEverAffectNavigation(false);
         SkipperBody->SetOwnerNoSee(true);

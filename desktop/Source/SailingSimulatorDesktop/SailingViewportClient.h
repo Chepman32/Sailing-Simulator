@@ -7,6 +7,7 @@
 
 class ACameraActor;
 class ASailingWeather;
+class UMaterialInterface;
 class SWidget;
 class ISceneViewExtension;
 UCLASS()
@@ -19,6 +20,8 @@ public:
     void DetachViewportClient() override;
     void FinalizeViews(FSceneViewFamily* Family, const TMap<ULocalPlayer*, FSceneView*>& PlayerViews) override;
     float FramesPerSecond() const { return DisplayFPS; }
+    void EnterTitle();
+    void BeginTravel();
     bool IsStartupLoading() const { return StartupOverlay.IsValid(); }
     FIntPoint RenderResolution() const { return RequestedResolution; }
     void SetRenderResolution(FIntPoint Size);
@@ -46,10 +49,15 @@ private:
     double MipRequestChangedAt=0.;
     int32 PreviousMipRequests=INDEX_NONE;
     int32 StartupViews=0;
+    int32 FirstLitView=0;
     FRenderCommandFence StartupFence;
     bool bStartupFencePending=false;
 
     void RecordBenchmark(FIntPoint Size, double Now);
+    bool bFirstPersonRun=false;
+    struct FFirstPersonRun;
+    TSharedPtr<FFirstPersonRun> FirstPersonRun;
+    void MeasureFirstPerson(FSceneViewFamily& Family, double Now);
     bool PrepareDiveBenchmark();
     bool PrepareAlongsideBenchmark();
     void UpdateWaterView();
@@ -83,8 +91,15 @@ private:
 #if PLATFORM_MAC
     TSharedPtr<ISceneViewExtension,ESPMode::ThreadSafe> DisplayExtension;
     void RegisterDisplayUpscaler();
-    bool bActivatePreview = false;
+    void FinishWindowHandoff();
+    FDelegateHandle WindowHandoff;
     bool bArmBackgroundIdle = false;
+    bool bArrivalStreamingBoost = false;
+    bool bArrivalHitsQueued = false;
+    struct FMetalWarmup;
+    TSharedPtr<FMetalWarmup,ESPMode::ThreadSafe> MetalWarmup;
+    TArray<TWeakObjectPtr<UMaterialInterface>> PendingHitMaterials;
+    bool MetalLightingReady(const FSceneViewFamily& Family);
 #endif
     FIntPoint PreviousSize = FIntPoint::ZeroValue;
     float ReconstructionScale = 1;

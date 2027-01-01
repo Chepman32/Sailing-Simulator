@@ -1,0 +1,16 @@
+// Evaluated after the near-field self-intersection retry. The ray, hit
+// distance, material ID, bookmark and geometry normal all survive.
+bool SailingNeedsCache = true;
+#if COMPILER_METAL && METAL_SM6_PROFILE && !ENABLE_VISUALIZE_MODE
+    if (MinimalRayResult.bHit && MinimalRayResult.HitT < SailingUnusedBelow)
+    {
+        // Preserve the exact subset that emits feedback and updates page
+        // ages. The remaining lanes have no surface-cache side effects.
+        #if SURFACE_CACHE_FEEDBACK
+            SailingNeedsCache = SurfaceCacheFeedbackBufferSize > 0 &&
+                all((Context.TraceCoord & SurfaceCacheFeedbackBufferTileWrapMask) == SurfaceCacheFeedbackBufferTileJitter);
+        #else
+            SailingNeedsCache = false;
+        #endif
+    }
+#endif

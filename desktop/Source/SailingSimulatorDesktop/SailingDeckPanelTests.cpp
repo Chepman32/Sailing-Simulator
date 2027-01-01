@@ -39,8 +39,8 @@ bool FSailingCrabStacksTest::RunTest(const FString&)
     TestTrue(TEXT("Each habitat fills its own stacks up to 100"),
         Wallet->Slot(4).Item == EItem::ShoreCrab && Wallet->Slot(5).Item == EItem::SeabedCrab &&
         Wallet->Slot(4).Count == 100 && Wallet->Slot(5).Count == 100 && Wallet->Slot(6).Count == 1 && Wallet->Slot(7).Count == 1);
-    TestEqual(TEXT("Each crab sells at ten times its former price"), Wallet->SellCrabs(), 4040);
-    TestTrue(TEXT("The sale credits the wallet and clears only the catch"), Wallet->Balance() == 4040 && Wallet->Occupied() == GearCount);
+    TestEqual(TEXT("Selling 101 crabs from each habitat at 35 and 80"), Wallet->SellCrabs(), 11615);
+    TestTrue(TEXT("The sale credits the wallet and clears only the catch"), Wallet->Balance() == 11615 && Wallet->Occupied() == GearCount);
     TestEqual(TEXT("A second sale cannot pay for the same crabs again"), Wallet->SellCrabs(), 0);
     return true;
 }

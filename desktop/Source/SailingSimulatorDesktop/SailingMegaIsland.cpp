@@ -211,7 +211,8 @@ void ASailingMegaIsland::StreamDistricts()
     {
         const FString Name=ToLoad->Model.ToString();
         const FSoftObjectPath Package(FString::Printf(TEXT("/Game/MegaIsland/Meshes/SM_%s.SM_%s"),*Name,*Name));
-        ToLoad->Load=UAssetManager::GetStreamableManager().RequestAsyncLoad(Package);
+        ToLoad->Load=UAssetManager::GetStreamableManager().RequestAsyncLoad(
+            Package,FStreamableDelegate(),FStreamableManager::AsyncLoadHighPriority);
         ToLoad->bMissing=!ToLoad->Load;
         NextStreamingUpdate=CityTime;
     }

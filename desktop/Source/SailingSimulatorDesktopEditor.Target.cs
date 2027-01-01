@@ -8,5 +8,6 @@ public class SailingSimulatorDesktopEditorTarget : TargetRules
         DefaultBuildSettings = BuildSettingsVersion.V7;
         IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_8;
         ExtraModuleNames.Add("SailingSimulatorDesktop");
+        if (Target.Platform == UnrealTargetPlatform.Mac) ExtraModuleNames.Add("SailingMetalShaders");
     }
 }

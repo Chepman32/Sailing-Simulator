@@ -1,7 +1,11 @@
 #include "SailingPlayerController.h"
+#include "SailingPhoneFinance.h"
+#include "SailingMissionGuide.h"
+#include "SailingPortMissions.h"
 #include "SailingPhonePhotos.h"
 #include "SailingCollection.h"
 #include "SailingMegaIsland.h"
+#include "SailingPortState.h"
 #include "SailingTrial.h"
 #include "SailingLocalization.h"
 #include "SailingWallet.h"
@@ -25,12 +29,7 @@ void ASailingPlayerController::UsePhone(int32 Index)
         if (Sailing::Collection::Sets().IsValidIndex(Index)) Handset.Habitat=Index;
         return;
     }
-    if (Handset.App==EApp::Tasks)
-    {
-        Handset.Open(EApp::Messages);
-        return;
-    }
-    if (Handset.App>EApp::Store) return;
+    if (Handset.App>EApp::Store && Handset.App!=EApp::Tasks) return;
     if (Handset.App==EApp::Collection)
     {
         if (Sailing::Collection::Sets().IsValidIndex(Index)) SelectedHabitat=Index;
@@ -38,8 +37,23 @@ void ASailingPlayerController::UsePhone(int32 Index)
     }
     auto* Yacht=GetPawn<ASailingYachtPawn>();
     auto* Purse=GetGameInstance()->GetSubsystem<USailingWallet>();
-    if (Yacht && Yacht->Meridian() && Purse)
-        Notice(Sailing::Localization::String(Yacht->Meridian()->PhoneAction(GetPhonePage(),Index,*Purse)));
+    if (!Yacht || !Yacht->Meridian() || !Purse) return;
+    if (Handset.App==EApp::Tasks)
+    {
+        UseMission(Index,*Yacht,*Purse);
+        return;
+    }
+    if (Handset.App==EApp::Messages && Index>=0 && Index<ContactCount)
+    {
+        if (const auto Site=Sailing::Missions::Target(*Yacht,ESailingMission::Order,Index))
+        {
+            Chart.SetMission(Site->PositionM,Site->Title,*Yacht,ESailingMission::Order,Index,Site->ElevationM);
+            Notice(Sailing::Localization::Format(TEXT("Marked · {0} · I to follow"),{Chart.WaypointDistance(*Yacht)}));
+            return;
+        }
+        if (Chart.MissionKind()==ESailingMission::Order && Chart.MissionIndex()==Index) Chart.ClearMission();
+    }
+    Notice(Sailing::Localization::String(Yacht->Meridian()->PhoneAction(GetPhonePage(),Index,*Purse)));
 }
 
 void ASailingPlayerController::PhoneBack()
@@ -47,7 +61,7 @@ void ASailingPlayerController::PhoneBack()
     auto& S=Handset;
     if (S.bCalling) { S.bCalling=false; S.Number.Reset(); }
     else if (S.Pending!=EDeal::None) { S.Pending=EDeal::None; S.Focus=NAME_None; }
-    else if (S.bTransfer) S.ResetPage();
+    else if (S.FinancePage!=EFinancePage::Overview) S.ResetPage();
     else if (S.Photo!=INDEX_NONE) { S.Photo=INDEX_NONE; S.Focus=NAME_None; }
     else if (S.App==EApp::Home) ClosePanel();
     else SelectApp(EApp::Home);
@@ -96,11 +110,28 @@ void ASailingPlayerController::ActivatePhone(FName Name,ASailingYachtPawn& Yacht
     auto& S=Handset;
     const int32 I=Name.GetNumber()-1;
     const FString Button=Name.GetPlainNameString();
-    if (Name==TEXT("PhoneBack") || Name==TEXT("PhotoClose") || Name==TEXT("HangUp") || Name==TEXT("Cancel")) PhoneBack();
+    if (Name==TEXT("PhoneBack") || Name==TEXT("PhotoClose") || Name==TEXT("HangUp") ||
+        Name==TEXT("Cancel") || Name==TEXT("FinanceOverview")) PhoneBack();
     else if (Button==TEXT("PhonePage") && I>=0 && I<=int32(EApp::Recent)) SelectApp(EApp(I));
     else if (Name==TEXT("PhoneZoom")) S.bLocalMap=!S.bLocalMap;
     else if (Name==TEXT("ChartPage")) OpenPanel(ESailingPanel::Chart);
     else if (Button==TEXT("PhoneAction")) UsePhone(I);
+    else if (S.App==EApp::Tasks && Yacht.Meridian())
+    {
+        const auto Completed=Yacht.Meridian()->PhoneAccount().LocalAwards;
+        S.Feedback.Reset();
+        if (Name==TEXT("NextTrial"))
+        {
+            S.Practice.Choice=S.Practice.Available(Completed);
+            S.Practice.Choice=S.Practice.Available(Completed,true);
+        }
+        else if (Name==TEXT("NextRoute"))
+        {
+            auto* Purse=GetGameInstance()->GetSubsystem<USailingWallet>();
+            S.Feedback=Sailing::Localization::String(Yacht.Meridian()->ServiceAction(
+                EMeridianService::Port,Sailing::Missions::PhoneNext,Yacht,*Purse));
+        }
+    }
     else if (S.App==EApp::Dialler)
     {
         if (Button==TEXT("Dial")) S.Dial(I);
@@ -142,17 +173,57 @@ void ASailingPlayerController::ActivatePhone(FName Name,ASailingYachtPawn& Yacht
         {
             S.Pending=EDeal(I);
             S.Focus=TEXT("Confirm");
+            if (S.App==EApp::Finance && Yacht.Meridian())
+            {
+                const auto Offer=Yacht.Meridian()->PhoneOffer(S.Pending);
+                if (Yacht.Meridian()->PhoneAccount().Influence<Offer.Influence || Coins()<Offer.Price)
+                    S.Focus=TEXT("Cancel");
+            }
         }
-        else if (Name==TEXT("Transfer")) { S.bTransfer=true; S.Focus=NAME_None; }
-        else if (Name==TEXT("Recipient")) S.Recipient=(S.Recipient+1)%ContactCount;
-        else if (Name==TEXT("Erase")) S.Amount/=10;
-        else if (Button==TEXT("Amount") && I>=0 && I<10 && S.Amount<100000000) S.Amount=10*S.Amount+I;
         else if (Name==TEXT("Confirm") && S.Pending!=EDeal::None && Yacht.Meridian())
         {
             auto* Purse=GetGameInstance()->GetSubsystem<USailingWallet>();
             const auto Result=Yacht.Meridian()->PhoneTransaction(S,Yacht,*Purse);
             S.ResetPage();
+            if (S.App==EApp::Finance) S.FinancePage=EFinancePage::Investments;
             S.Feedback=Result;
+        }
+        else if (S.App==EApp::Finance && Yacht.Meridian())
+        {
+            if (Name==TEXT("FinanceActivity") || Name==TEXT("Investments"))
+            {
+                S.FinancePage=Name==TEXT("FinanceActivity") ? EFinancePage::Activity : EFinancePage::Investments;
+                S.Focus=NAME_None;
+                return;
+            }
+            const FFinancePlan Plan(*Yacht.Meridian(),Wallet());
+            if (Name==TEXT("PreviousGoal")) Yacht.Meridian()->TrackSavingsGoal(Plan.Previous);
+            else if (Name==TEXT("NextGoal")) Yacht.Meridian()->TrackSavingsGoal(Plan.Next);
+            else if (Name==TEXT("OpenGoal") && !Plan.Id.IsNone())
+            {
+                if (Plan.Destination==EApp::Map)
+                {
+                    SelectApp(EApp::Map);
+                    const auto& Stop=Sailing::Islands::FirstStop(Plan.Service);
+                    const auto Title=Sailing::Localization::String(Sailing::Islands::ServiceTitle(Plan.Service))+
+                        TEXT(" · ")+Sailing::Localization::String(Stop.Name);
+                    Chart.SetMission(Sailing::Meridian::OriginM+Stop.Pier(),Title,Yacht,ESailingMission::Service);
+                    return;
+                }
+                if (Plan.Destination==EApp::Finance) S.FinancePage=EFinancePage::Investments;
+                else SelectApp(Plan.Destination);
+                S.Focus=Plan.Focus;
+            }
+            else if (Name==TEXT("OpenTrial") || Name==TEXT("ClaimDelivery") || Name==TEXT("ClaimReport"))
+            {
+                SelectApp(EApp::Tasks);
+                S.Focus=FName(TEXT("PhoneAction"),Name==TEXT("OpenTrial") ? 1 : Name==TEXT("ClaimDelivery") ? 2 : 3);
+            }
+            else if (Name==TEXT("ReadyOrders"))
+            {
+                SelectApp(EApp::Messages);
+                S.Focus=Plan.ReadyOrder;
+            }
         }
     }
 }
@@ -190,7 +261,6 @@ bool ASailingPlayerController::PhoneKey(FKey Key)
     else if (Key==EKeys::BackSpace)
     {
         if (S.App==EApp::Dialler && !S.Number.IsEmpty() && !S.bCalling) Action=FName(TEXT("Dial"),13);
-        else if (S.bTransfer && S.Pending==EDeal::None && S.Amount) Action=TEXT("Erase");
         else Action=TEXT("PhoneBack");
     }
     else if (bEnter && (S.App!=EApp::Dialler || !S.Focus.IsNone()))
@@ -207,10 +277,11 @@ bool ASailingPlayerController::PhoneKey(FKey Key)
         if (bEnter && S.bCalling) Action=TEXT("HangUp");
         else if (Digit>=0 || bEnter) Action=FName(TEXT("Dial"),bEnter ? 14 : Digit+1);
     }
-    else if (S.bTransfer && S.Pending==EDeal::None && Digit>=0) Action=FName(TEXT("Amount"),Digit+1);
     else if (S.Pending!=EDeal::None) return true;
     else if (Digit>=1 && Digit<=(S.App==EApp::Home ? 9 : 3)) Action=AppButton(EApp(Digit-1));
     else if (Digit==0 && S.App==EApp::Home) Action=AppButton(EApp::Gallery);
+    else if (S.App==EApp::Tasks && Digit==8) Action=TEXT("NextTrial");
+    else if (S.App==EApp::Tasks && Digit==9) Action=TEXT("NextRoute");
     else if (Digit>=4 && Digit<=7) Action=FName(TEXT("PhoneAction"),Digit-3);
     if (!Action.IsNone())
     {

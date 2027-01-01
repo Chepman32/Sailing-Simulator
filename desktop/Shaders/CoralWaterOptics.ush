@@ -1,0 +1,10 @@
+// Per-invocation HLSL locals. The base pass evaluates the surface before
+// EvaluateWaterVolumeLighting calls the three separate material outputs.
+// No UAV, frame history or cross-pixel state.
+#pragma once
+
+#if PIXELSHADER && !RAYHITGROUPSHADER
+static float3 CoralScattering = 0;
+static float3 CoralAbsorption = 0;
+static float3 CoralTransmission = 0;
+#endif

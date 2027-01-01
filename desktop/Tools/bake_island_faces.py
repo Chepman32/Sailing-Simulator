@@ -46,15 +46,15 @@ def strands():
     for lane in range(8):
         tile=out[:,128*lane:128*(lane+1)]
         tile[:,:,:3]=[.45,.5,.5]
-        count=9 if lane>=6 else 37+lane*2
+        count=13 if lane>=6 else 40+lane*2
         for i in range(count):
             start=rng.uniform(-.88,.88)
             end=start*rng.uniform(.31,1.)+rng.uniform(-.12,.12)
             centre=start*(1-y)+y*end+np.sin(np.pi*y)*rng.uniform(-.17,.17)
             centre+=rng.uniform(.018,.056)*np.sin(y*rng.uniform(5.,12.)+rng.uniform(0.,6.28))
-            length=rng.uniform(.54,1.)-.14*abs(start)
+            length=rng.uniform(.59,1.)-.115*abs(start)
             taper=np.clip((length-y)/.18,0.,1.)
-            radius=(.25+.75*taper)*rng.uniform(.017,.037)
+            radius=(.25+.75*taper)*rng.uniform(.013,.029)
             dx=(x-centre)/radius
             a=np.clip((1.-np.abs(dx))*2.2+.49,0.,1.)*np.sqrt(taper)
             a*=np.clip((.935-np.abs(x))*13.,0.,1.)
@@ -88,7 +88,35 @@ def undercoat():
                                   .5+.17*slope,.5+.12*body-.143*fine)))
 
 
+def iris_fibres():
+    # Pigment spokes, the uneven collarette and branching scleral vessels
+    # share the same two chart centres as the high-poly globes.
+    from scipy.ndimage import map_coordinates
+    rng=np.random.default_rng(1284)
+    axis=(np.arange(2048,dtype=np.float32)+.5)/2048
+    y,x=np.meshgrid(axis,axis,indexing='ij')
+    right=x>y
+    x=x-np.where(right,.708,.290)
+    y=y-np.where(right,.297,.710)
+    r=np.hypot(x,y)
+    a=np.arctan2(y,x)/(2.*np.pi)
+    def field(rings,slices,phase):
+        noise=rng.normal(size=(rings,slices))
+        return map_coordinates(noise,[r*4*rings,(a+phase)*slices],order=3,mode='grid-wrap')
+    bend=.004*field(4,29,0.)
+    radial=.5+.153*field(7,176,bend)+.112*field(13,392,bend)+.119*field(5,68,bend)
+    collar=.059+.004*field(3,60,bend)+.002*field(4,149,bend)
+    flecks=np.exp(-((r-collar)/.0048)**2)
+    vessels=np.zeros_like(r)
+    for i in range(2):
+        paths=field(3+i,15+9*i,bend)
+        vessel=np.exp(-(paths/(.039-.012*i))**2)
+        vessels+=vessel*np.clip((r-.125)/.071,0.,1.)
+    write('T_IrisFibre',np.dstack((radial,flecks,vessels)))
+
+
 if __name__=='__main__':
     strands()
     undercoat()
     anatomy()
+    iris_fibres()
