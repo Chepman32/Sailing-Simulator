@@ -19,7 +19,7 @@ class USailingHandTools : public UActorComponent
 public:
     USailingHandTools();
     void Pose(FMinimalViewInfo& View, ESailingTool Tool, float Lift, float Stroke,
-              const Sailing::Sand::FStroke& Scoop = {});
+              const Sailing::Sand::FStroke& Scoop = {},float ShovelDraw=1.f);
     static FTransform SpadePose(double T,const Sailing::Sand::FStroke& Scoop);
     static constexpr float ToolFOV = 83.f;
     static FTransform Muzzle(const FVector& Eye, const FRotator& View);

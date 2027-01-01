@@ -18,8 +18,8 @@ struct FSailingQuadFrame
 
     explicit FSailingQuadFrame(int32 Capacity)
     {
-        Positions.SetNumUninitialized(Capacity);
-        Colors.SetNumUninitialized(Capacity);
+        Positions.SetNumZeroed(Capacity);
+        Colors.SetNumZeroed(Capacity);
     }
 
     void Pack(TConstArrayView<FVector> Points, TConstArrayView<FLinearColor> Paint, int32 SheetStart)
@@ -73,11 +73,14 @@ public:
         FVertexBuffer::ReleaseRHI();
     }
 
-    void Upload(FRHICommandListBase& RHICmdList, const TArray<T>& Data, int32 First, int32 Count)
+    void Upload(FRHICommandListBase& RHICmdList, const TArray<T>& Data, int32 End)
     {
-        const uint32 Bytes = Count*sizeof(T);
-        void* Dest = RHICmdList.LockBuffer(VertexBufferRHI,First*sizeof(T),Bytes,RLM_WriteOnly);
-        FMemory::Memcpy(Dest,Data.GetData()+First,Bytes);
+        // Metal's deferred transfer copies from byte zero, and can truncate
+        // non-zero-offset locks. Keep the index/UV seam fixed and write the
+        // entire prefix in both streams. Only the live range is drawn.
+        const uint32 Bytes = End*sizeof(T);
+        void* Dest = RHICmdList.LockBuffer(VertexBufferRHI,0,Bytes,RLM_WriteOnly);
+        FMemory::Memcpy(Dest,Data.GetData(),Bytes);
         RHICmdList.UnlockBuffer(VertexBufferRHI);
     }
 };
@@ -148,8 +151,8 @@ public:
         First = Frame.First;
         Count = Frame.End-First;
         if (!Count) return;
-        Positions.Upload(RHICmdList,Frame.Positions,First,Count);
-        Colors.Upload(RHICmdList,Frame.Colors,First,Count);
+        Positions.Upload(RHICmdList,Frame.Positions,Frame.End);
+        Colors.Upload(RHICmdList,Frame.Colors,Frame.End);
     }
 
     void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& Family,

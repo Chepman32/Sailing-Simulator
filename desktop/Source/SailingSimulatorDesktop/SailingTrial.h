@@ -34,6 +34,7 @@ class USailingFinds;
 class USailingSeabed;
 class ASailingSea;
 class ASailingMegaIsland;
+namespace Sailing::Sand { class FBeachFlow; struct FTransfer; }
 
 enum class EYachtView : uint8 { Chase, Helm, Orbit, Drone };
 
@@ -220,7 +221,13 @@ public:
 
     UMaterialInstanceDynamic* SurfaceMaterial() const;
     void SetPrecipitation(float Intensity, float Wetness);
+    void TrackBeach(UProceduralMeshComponent& Ground,const Sailing::Sand::FTransfer* Stroke,
+                    FName Name,TConstArrayView<FIntVector> Saved);
+    void SaveBeachWater(class USailingPortSave& Profile) const;
+    double BeachHeight(FVector2D P,double Ocean) const;
 private:
+    TSharedPtr<Sailing::Sand::FBeachFlow> BeachFlow;
+    UPROPERTY(Transient) TObjectPtr<UTexture2D> SandFlowTexture;
     void BuildSurface();
     void BindSurfProfile();
     void SetSurfaceFrame(Sailing::FSeaFrame Frame);

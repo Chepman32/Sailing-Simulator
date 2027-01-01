@@ -1925,8 +1925,21 @@ def water_fields(asset, world, grid, pixel, time, scale):
         return water.PierTransfer(LongHeight+Chop.x+Local.x+Fleet.x,Shelter.x).xyz;
         """, {"LongHeight":(long_vertex,"Height"),"Chop":short_vertex,"Fleet":fleet,
               "Local":local,"Shelter":shelter},OUTPUT.CMOT_FLOAT3)
-    offset = shader(asset, "return float3(Step.xy,100*Transfer.x);",
-                    {"Transfer":transfer,"Step":shift},OUTPUT.CMOT_FLOAT3)
+    # World-aligned shallow water on excavated beaches. X is premultiplied
+    # elevation (m), YZ current (m/s). W blends the apron from 0 to 1,
+    # then carries entrained air above 1 in the interior.
+    pool = expression(asset,unreal.MaterialExpressionTextureObjectParameter,
+                      parameter_name="SandFlow",texture=unreal.load_asset("/Engine/EngineResources/Black"),
+                      sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    window = expression(asset,unreal.MaterialExpressionVectorParameter,parameter_name="SandWindow",
+                        default_value=unreal.LinearColor(0,0,0,0))
+    channel = shader(asset, """
+        float2 uv=(P.xy-Window.xy)*Window.z;
+        [branch] if (Window.z<=0 || any(uv<=0) || any(uv>=1)) return 0;
+        return Texture2DSampleLevel(Pool,PoolSampler,uv,0);
+        """, {"P":world,"Pool":pool,"Window":window},OUTPUT.CMOT_FLOAT4)
+    offset = shader(asset, "return float3(Step.xy,100*(Transfer.x*(1-saturate(C.w))+C.x));",
+                    {"Transfer":transfer,"Step":shift,"C":channel},OUTPUT.CMOT_FLOAT3)
     # Sub-metre vertices already resolve the surveyed shore profile. Farther
     # out, recompute it on coarse triangles that may cross an island's coast.
     pixel_coast, pixel_shelter = survey(interpolate_water(asset,coast))
@@ -1978,7 +1991,7 @@ def water_fields(asset, world, grid, pixel, time, scale):
         result.xyz+=restore*float3(Pier.x*unresolved.x,Local.y*unresolved.yz+height*Pier.yz);
         return result;
         """,{**waves,"Pier":pixel_shelter,"Coast":pixel_coast,"Footprint":pixel,"Grid":grid,"Resolved":resolved,"Local":local_film,"Fleet":distant_fleet},OUTPUT.CMOT_FLOAT4)
-    return surface, pixel_coast, offset, film, distant_fleet, contacts["WakePose"], {name:contacts[name] for name in ("NearWhalePrint","FarWhalePrint")}
+    return surface, pixel_coast, offset, film, distant_fleet, contacts["WakePose"], {name:contacts[name] for name in ("NearWhalePrint","FarWhalePrint")}, channel
 
 
 def sample_texture(asset, texture, coordinates, *, normal=False, linear=False):
@@ -2023,7 +2036,7 @@ def water(source):
     # until the wavelength falls below a pixel, including beyond the last displaced ring.
     pixel = shader(asset, "return max(length(ddx(P.xy)),length(ddy(P.xy)))*.005;",
                    {"P": world}, OUTPUT.CMOT_FLOAT1)
-    sea, coast, offset, orbit, fleet, wake_pose, whale_prints = water_fields(asset,world,grid,pixel,time,scale)
+    sea, coast, offset, orbit, fleet, wake_pose, whale_prints, sand_flow = water_fields(asset,world,grid,pixel,time,scale)
     view = expression(asset, unreal.MaterialExpressionCameraVectorWS)
     side = expression(asset, unreal.MaterialExpressionTwoSidedSign)
     eye_distance = expression(asset, unreal.MaterialExpressionPixelDepth)
@@ -2525,6 +2538,25 @@ def water(source):
     relief_pin.set_editor_property("output_name","Relief")
     relief_pin.set_editor_property("output_type",OUTPUT.CMOT_FLOAT1)
     foam.set_editor_property("additional_outputs",[relief_pin])
+    relief = (foam,"Relief")
+    # Crossfade two short advections so foam filaments ride the local
+    # current, including recirculation, without a visible UV reset.
+    stream = shader(asset, """
+        [branch] if (C.w<=0) return 0;
+        float2 phase=frac(T*1.55+float2(0,.5))-.5;
+        float2 p=P.xy*.01;
+        float2 a=p-.645*phase.x*C.yz, b=p-.645*phase.y*C.yz;
+        float4 A=Texture2DSampleLevel(Film,FilmSampler,a*1.37,0);
+        float4 B=Texture2DSampleLevel(Film,FilmSampler,b*1.37,0);
+        float4 lace=lerp(A,B,abs(phase.x)*2);
+        float air=saturate(C.w-1), speed=saturate(length(C.yz));
+        float small=1-smoothstep(.008,.034,Pixel);
+        float2 ripple=lerp(sin(64*a+sin(39*a.yx)),sin(64*b+sin(39*b.yx)),abs(phase.x)*2);
+        return float3((.063*ripple+.16*(lace.gb-.5))*small*(speed+.65*air),
+                      air*lerp(.36,smoothstep(.13,.79,lace.r+.28*lace.b),small));
+        """, {"C":sand_flow,"P":world,"T":time,"Film":films_map,"Pixel":pixel},OUTPUT.CMOT_FLOAT3)
+    foam = shader(asset,"return lerp(Surf,Stream.z,saturate(C.w));",
+                  {"Surf":foam,"Stream":stream,"C":sand_flow},OUTPUT.CMOT_FLOAT1)
     wake_faces = shader(asset, """
         // The coherent gravity-wave faces leave less small-scale slope variance.
         return smoothstep(.0025,.035,dot(Fleet.yz,Fleet.yz))*smoothstep(.65,1.3,Grid.x);
@@ -2567,13 +2599,17 @@ def water(source):
         }
         // A perturbed microfacet facing away from the eye is hidden behind
         // the wave. Ease it towards the visible face to avoid black streaks.
-        float3 n=normalize(float3(-Sea.yz-slopes,1));
+        float2 bedGrad=ddx(C.x)*float2(dy.y,-dy.x)+ddy(C.x)*float2(-dx.y,dx.x);
+        bedGrad*=sign(det)/max(1.e-9,abs(det));
+        bedGrad*=min(1.,.32/max(.001,length(bedGrad)));
+        float2 localSlope=bedGrad+Stream.xy+.31*slopes;
+        float3 n=normalize(float3(-lerp(Sea.yz+slopes,localSlope,saturate(C.w)),1));
         float facing=dot(n,View)*Side;
         float lift=.5*(sqrt(facing*facing+.0036)-facing);
         return normalize(n+Side*View*lift);
         """,{"Transport":transport,"WhaleWash":whale_wash,"Sea":sea,"Detail":detail,"Trail":history,"Foam":foam,"Churn":churn,"P":drift,"Rain":rainfall,
               "Pixel":pixel,"T":time,"Scale":scale,"Shore":shore,"Depth":depth,"View":view,"Side":side,
-              "Position":world,"Relief":(foam,"Relief"),"WakeFaces":wake_faces},OUTPUT.CMOT_FLOAT3)
+              "Position":world,"Relief":relief,"WakeFaces":wake_faces,"C":sand_flow,"Stream":stream},OUTPUT.CMOT_FLOAT3)
     opacity = shader(asset, "return lerp(.026+.052*smoothstep(.14,1.8,Depth.y),.96,Foam);",
                      {"Foam": foam, "Depth": depth}, OUTPUT.CMOT_FLOAT1)
     base = shader(asset, """
@@ -2688,6 +2724,7 @@ def water(source):
                       {"N":normal,"View":view,"Side":side}, OUTPUT.CMOT_FLOAT1)
     bubble_depth = shader(asset, """
         float air=saturate(.55*Trail.r+.61*Trail.g+.84*Trail.b+.72*Trail.a);
+        air=lerp(air,saturate(C.w-1),saturate(C.w));
         [branch] if (air==0. && Shore.z==0.) return 0.;
         float pockets=lerp(.44,1.,smoothstep(.23,.77,Detail.w+.21*(Pores-.5)));
         float spent=Shore.z*saturate(.46*Transport.r+.65*Backwash.x+.54*Sea.w);
@@ -2697,9 +2734,9 @@ def water(source):
         float path=max(0.,Depth.x);
         float jet=.0082*air*min(path,74./refractedCos);
         float mixed=.010*spent*min(path,38./refractedCos);
-        return pockets*max(jet,mixed);
+        return pockets*max(jet,mixed*(1.-saturate(C.w)));
         """, {"Trail":history,"Detail":detail,"Cosine":view_cos,"Depth":depth,"Sea":sea,"Shore":shore,
-              "Backwash":(shore,"Backwash"),"Transport":transport,"Pores":pores}, OUTPUT.CMOT_FLOAT1)
+              "Backwash":(shore,"Backwash"),"Transport":transport,"Pores":pores,"C":sand_flow}, OUTPUT.CMOT_FLOAT1)
     window = shader(asset, """
         // At the critical angle for a water-to-air ray, the moving surface
         // reflects the water column. Allow a pixel of transition as it ripples.
@@ -2721,8 +2758,11 @@ def water(source):
         // extinction is nearly neutral beside the red absorption of seawater.
         float stirred=.00003+.00026*saturate(Sea.w)+.00005*max(0.,Shore.w);
         float shelf=Shore.z*(1.-smoothstep(2.5,18.,Coast.x))*stirred*.60;
-        return shelf+.000065*max(Rain,.61*smoothstep(1.55,3.8,Scale));
-        """,{"Coast":coast,"Shore":shore,"Sea":sea,"Rain":rainfall,"Scale":scale},OUTPUT.CMOT_FLOAT1)
+        // In the cut, the advancing bore lifts fines from the loose bed.
+        // Apply their path length to the transmitted and scattered light.
+        float suspension=.0035+.009*saturate(length(C.yz))+.014*saturate(C.w-1);
+        return lerp(shelf,suspension,saturate(C.w))+.000065*max(Rain,.61*smoothstep(1.55,3.8,Scale));
+        """,{"Coast":coast,"Shore":shore,"Sea":sea,"Rain":rainfall,"Scale":scale,"C":sand_flow},OUTPUT.CMOT_FLOAT1)
     behind = shader(asset, """
         if (Side > 0) return Transmission*exp(-BubbleDepth);
         return lerp(.025,1.,Window)*exp(-(Extinction*Turbidity+Sediment)*Depth.x-BubbleDepth);

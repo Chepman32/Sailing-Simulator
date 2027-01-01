@@ -10,6 +10,7 @@ struct FSailingToolBelt
     FVector2D Cursor = FVector2D::ZeroVector;
     bool bLooking = false;
     float Lift = 0.f;
+    float ShovelDraw = 0.f;
     float Stroke = 0.f;
     Sailing::Sand::FStroke Scoop;
     bool bDigHeld = false;

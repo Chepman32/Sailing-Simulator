@@ -1,4 +1,5 @@
 #include "SailingTrial.h"
+#include "SailingSandFlow.h"
 #include "SailingVoyageState.h"
 #include "SailingVoyageSession.h"
 #include "SailingWallet.h"
@@ -1083,7 +1084,7 @@ void ASailingYachtPawn::CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutView
         if (!SkipperView->Away()) UpdateView(0.f);
     }
     Super::CalcCamera(DeltaSeconds,OutView);
-    if (Tools) HandTools->Pose(OutView, Held, Tools->Lift, Tools->Stroke, Tools->Scoop);
+    if (Tools) HandTools->Pose(OutView, Held, Tools->Lift, Tools->Stroke, Tools->Scoop, Tools->ShovelDraw);
     else HandTools->Pose(OutView, Held, 0.f, 0.f);
     if (Held == ESailingTool::Binoculars && Tools->Lift > .75f)
     {
@@ -1306,16 +1307,18 @@ Sailing::FBoatWake ASailingYachtPawn::BoatWake() const
 double ASailingYachtPawn::SurfaceHeightM(FVector2D XYm) const
 {
     const auto Frame = SeaFrame();
-    return Sailing::SeaHeight(XYm,Frame,bCoralPass,BoatWake().HeightAt(XYm)+Impacts.At(XYm,Frame.TimeS).HeightM
+    const double Ocean=Sailing::SeaHeight(XYm,Frame,bCoralPass,BoatWake().HeightAt(XYm)+Impacts.At(XYm,Frame.TimeS).HeightM
         +WakeTrail.At(XYm,Frame.TimeS).HeightM+MarineTraffic->Field().At(XYm,Frame.TimeS).HeightM);
+    return SurfaceForSampling.IsValid() ? SurfaceForSampling->BeachHeight(XYm,Ocean) : Ocean;
 }
 
 double ASailingYachtPawn::RenderedSurfaceHeightM(FVector2D XYm,Sailing::FSeaFrame Frame) const
 {
     const auto Wake=BoatWake();
     const auto Height=[&](FVector2D P) {
-        return Sailing::SeaHeight(P,Frame,bCoralPass,Wake.HeightAt(P)+Impacts.At(P,Frame.TimeS).HeightM
+        const double Ocean=Sailing::SeaHeight(P,Frame,bCoralPass,Wake.HeightAt(P)+Impacts.At(P,Frame.TimeS).HeightM
             +WakeTrail.At(P,Frame.TimeS).HeightM+MarineTraffic->Field().At(P,Frame.TimeS).HeightM);
+        return SurfaceForSampling.IsValid() ? SurfaceForSampling->BeachHeight(P,Ocean) : Ocean;
     };
     // Barycentric interpolation on the same cell and diagonal as BuildSurface.
     // The diver can sit within a centimetre of the water/air boundary.
@@ -1748,6 +1751,23 @@ void ASailingSea::SetSurfaceFrame(Sailing::FSeaFrame Frame)
     }
 }
 
+void ASailingSea::TrackBeach(UProceduralMeshComponent& Ground,const Sailing::Sand::FTransfer* Stroke,
+                             FName Name,TConstArrayView<FIntVector> Saved)
+{
+    if (!BeachFlow) BeachFlow=MakeShared<Sailing::Sand::FBeachFlow>();
+    BeachFlow->Track(Ground,Stroke,Name,Saved);
+}
+
+void ASailingSea::SaveBeachWater(USailingPortSave& Profile) const
+{
+    if (BeachFlow) BeachFlow->Save(Profile);
+}
+
+double ASailingSea::BeachHeight(FVector2D P,double Ocean) const
+{
+    return BeachFlow ? BeachFlow->Height(P,Ocean) : Ocean;
+}
+
 void ASailingSea::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -1772,6 +1792,11 @@ void ASailingSea::Tick(float DeltaSeconds)
     if (Water) Water->SetVectorParameterValue(TEXT("GridStep"), FLinearColor(GridStep.X,GridStep.Y,0,0));
     SetActorLocation(CenterCm);
     SetSurfaceFrame(Yacht->SeaFrame());
+    if (BeachFlow)
+    {
+        BeachFlow->Advance(DeltaSeconds,Yacht->SeaFrame(),CenterM);
+        if (Water && FApp::CanEverRender()) BeachFlow->Publish(*Water,SandFlowTexture,CenterM);
+    }
     UpdateChannelBuoys(*Yacht, DeltaSeconds);
     const auto& History = Yacht->ShedWake();
     if (Water)

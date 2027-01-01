@@ -145,6 +145,12 @@ bool FSailingToolBeltTest::RunTest(const FString&)
 
     Select(EKeys::Left);
     Aim(FRotator(-61.,12.,0.));
+    bRecord=true;
+    Advance(9);
+    TestTrue(TEXT("The shovel enters over several frames"),Player->Tools().ShovelDraw>0.f && Player->Tools().ShovelDraw<1.f);
+    Capture(TEXT("draw.png"));
+    Advance(21);
+    TestEqual(TEXT("Grip settles before the first stroke"),Player->Tools().ShovelDraw,1.f);
     const auto Eye=Explorer.GetComponentLocation();
     const auto Floor=[&]()
     {
@@ -155,7 +161,6 @@ bool FSailingToolBeltTest::RunTest(const FString&)
     };
     const double Z=Floor();
     Capture(TEXT("shovel.png"));
-    bRecord=true;
     Key(EKeys::LeftMouseButton);
     Advance(12);
     TestEqual(TEXT("No excavation during windup"),Floor(),Z,.01);

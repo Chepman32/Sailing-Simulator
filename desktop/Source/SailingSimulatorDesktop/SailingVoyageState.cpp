@@ -462,6 +462,8 @@ bool USailingVoyageState::Capture(ASailingYachtPawn& Yacht,const USailingPortSav
     {
         State=Port->State;
         Beaches=Port->Beaches;
+        if (!Legacy && !Beaches.IsEmpty() && Yacht.SurfaceForSampling.IsValid())
+            Yacht.SurfaceForSampling->SaveBeachWater(*this);
     }
     Balance=Legacy ? Legacy->Balance : Wallet->Balance();
     if (Legacy) Cargo=Legacy->Cargo;

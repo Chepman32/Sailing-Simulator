@@ -20,10 +20,10 @@ public:
 private:
     struct FClump
     {
-        FVector LocalLip, Origin, End;
-        double Radius, Delay, Flight, Spin;
+        FVector LocalLip, Origin, End, Roll;
+        double Radius, Delay, Flight, Spin, Drag, Bounce;
     };
-    static constexpr int32 Count=80;
+    static constexpr int32 Count=168;
     FClump Clumps[Count];
     Sailing::Sand::FTransfer Motion;
     TWeakObjectPtr<UProceduralMeshComponent> Terrain;

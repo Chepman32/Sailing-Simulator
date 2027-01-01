@@ -1,5 +1,6 @@
 #include "SailingSand.h"
 #include "SailingSandSpray.h"
+#include "SailingTrial.h"
 #include "SailingMegaIsland.h"
 #include "SailingPortState.h"
 #include "Components/StaticMeshComponent.h"
@@ -197,7 +198,7 @@ void UpdateSandNormals(FProcMeshSection& Section, const TArray<int32>& Cells)
 // Vertex height changes are integrated with one third of the projected area
 // of each incident triangle. Equal centimetres on this irregular mesh would
 // otherwise create or destroy sand as the triangle density changes.
-bool Scoop(FProcMeshSection& Section, FVector2D Centre, FVector2D Right, double Tide,
+bool Scoop(FProcMeshSection& Section, FVector2D Centre, FVector2D Right, double Tide, double Immersion,
            FVector2D& Heap, double& Radius, FTransfer* Transfer)
 {
     auto& V=Section.ProcVertexBuffer;
@@ -252,7 +253,11 @@ bool Scoop(FProcMeshSection& Section, FVector2D Centre, FVector2D Right, double 
         const FVector N=FVector::CrossProduct(Rest(B)-Rest(A),Rest(C)-Rest(A));
         const double Height=(V[A].Position.Z+V[B].Position.Z+V[C].Position.Z)/3.-Tide;
         const double Wet=1.-FMath::SmoothStep(30.,85.,Height);
-        const double Slope=FMath::Lerp(.64,.90,Wet);
+        // Damp sand holds a steeper face by capillarity. A submerged
+        // blade loses that support and leaves a wider, softer cut.
+        const double NearBlade=1.-FMath::SmoothStep(CutRadius,2.*CutRadius,
+            (FVector2D(V[A].Position)-Centre).Size());
+        const double Slope=FMath::Lerp(FMath::Lerp(.64,.90,Wet),.59,Immersion*NearBlade);
         Faces.Add({A,B,C,FMath::Max(N.SizeSquared2D(),FMath::Square(N.Z*Slope))});
     }
 
@@ -281,7 +286,7 @@ bool Scoop(FProcMeshSection& Section, FVector2D Centre, FVector2D Right, double 
         V[I].UV3.X+=Dz;
     };
     double Volume=0., Capacity=0.;
-    const double Bite=13.*FMath::Min(1.,FMath::Square(55./CutRadius));
+    const double Bite=13.*FMath::Min(1.,FMath::Square(55./CutRadius))*(1.-.18*Immersion);
     for (int32 I : Cells)
     {
         const FVector2D P(V[I].Position);
@@ -308,7 +313,7 @@ bool Scoop(FProcMeshSection& Section, FVector2D Centre, FVector2D Right, double 
     if (Transfer)
     {
         auto& S=Transfer->Stroke;
-        S.Damp=1.-FMath::SmoothStep(30.,85.,V[Nearest].Position.Z-Tide);
+        S.Damp=FMath::Max(Immersion,1.-FMath::SmoothStep(30.,85.,V[Nearest].Position.Z-Tide));
         S.Duration=.80+.22*FMath::SmoothStep(0.,80.,Depth)+.08*S.Damp;
         S.Side=((Heap-Centre)|Right)/Distance;
         S.Forward=((Heap-Centre)|Forward)/Distance;
@@ -408,7 +413,8 @@ bool ReadSurface(UMeshComponent* Surface,FProcMeshSection& Section,FProcMeshSect
     return true;
 }
 
-UProceduralMeshComponent* Publish(UMeshComponent* Surface,FProcMeshSection& Section,const FProcMeshSection& Fixed)
+UProceduralMeshComponent* Publish(UMeshComponent* Surface,FProcMeshSection& Section,const FProcMeshSection& Fixed,
+                                  const FTransfer* Stroke=nullptr,TConstArrayView<FIntVector> Saved={})
 {
     auto* Terrain=Cast<UProceduralMeshComponent>(Surface);
     if (!Terrain)
@@ -442,6 +448,8 @@ UProceduralMeshComponent* Publish(UMeshComponent* Surface,FProcMeshSection& Sect
         Terrain->UpdateMeshSection(0,Positions,{},{},{},{});
     }
     else Terrain->SetProcMeshSection(0,Section);
+    if (TActorIterator<ASailingSea> Sea(Terrain->GetWorld()); Sea)
+        Sea->TrackBeach(*Terrain,Stroke,IslandName(Terrain),Saved);
     return Terrain;
 }
 
@@ -504,7 +512,7 @@ bool Rebuild(UMeshComponent* Surface,const FSailingBeachSave& Saved)
         V[Column].Position.Z+=Delta;
     }
     UpdateSandNormals(Section,Saved.Columns);
-    Publish(Surface,Section,Fixed);
+    Publish(Surface,Section,Fixed,nullptr,Saved.PoolMm);
     return true;
 }
 }
@@ -546,7 +554,13 @@ bool Dig(UWorld& World, const FVector& Eye, const FVector& Aim, USailingPortSave
     double Radius;
     const int32 Before=Section.ProcVertexBuffer.Num();
     FTransfer Transfer;
-    if (!Scoop(Section,Local,Right,-Frame.GetLocation().Z,Heap,Radius,Motion ? &Transfer : nullptr)) return false;
+    double Immersion=0.;
+    if (TActorIterator<ASailingYachtPawn> Yacht(&World); Yacht)
+    {
+        const double DepthCm=100.*Yacht->SurfaceHeightM(FVector2D(Hit.ImpactPoint)*.01)-Hit.ImpactPoint.Z;
+        Immersion=FMath::SmoothStep(1.,14.,DepthCm);
+    }
+    if (!Scoop(Section,Local,Right,-Frame.GetLocation().Z,Immersion,Heap,Radius,Motion ? &Transfer : nullptr)) return false;
     if (Profile)
     {
         const FName Key=IslandName(Surface);
@@ -563,7 +577,7 @@ bool Dig(UWorld& World, const FVector& Eye, const FVector& Aim, USailingPortSave
         Vertex.Normal=C.StartNormal;
         Vertex.Tangent.TangentX=FVector::VectorPlaneProject(FVector::ForwardVector,C.StartNormal).GetSafeNormal();
     }
-    auto* Terrain=Publish(Surface,Section,Fixed);
+    auto* Terrain=Publish(Surface,Section,Fixed,Motion ? &Transfer : nullptr);
     if (!Motion) return true;
     auto* Owner=Terrain->GetOwner();
     auto* Spray=Owner->FindComponentByClass<USailingSandSpray>();

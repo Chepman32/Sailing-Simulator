@@ -96,6 +96,12 @@ void ASailingPlayerController::AdvanceTools(ASailingYachtPawn& Yacht, float Dt)
     if (!Belt.bOpen && Belt.Equipped == ESailingTool::None) return;
     if (!CanEquip(Yacht)) { Belt = {}; return; }
     if (Belt.bOpen) return;
+    if (Belt.Equipped==ESailingTool::Shovel)
+    {
+        // Blend straight into the wind-up on an immediate click. Even a
+        // short tap still reaches the original contact time and aim point.
+        Belt.ShovelDraw=FMath::Min(1.f,Belt.ShovelDraw+Step/(Belt.Stroke>0.f ? .255f : .46f));
+    }
     Belt.Lift = FMath::Clamp(Belt.Lift + Step * (Belt.bLooking ? 2.8f : -3.6f), 0.f, 1.f);
     if (Belt.Stroke <= 0.f) return;
     double Remaining = Step;

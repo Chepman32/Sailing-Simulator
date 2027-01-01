@@ -107,6 +107,9 @@ struct FSailingBeachSave
     UPROPERTY() TArray<FVector> Subdivisions; // local X, Y, radius in cm
     UPROPERTY() TArray<int32> Columns;
     UPROPERTY() TArray<double> OffsetsCm;
+    // Sparse water columns on the world-aligned 8 cm beach grid.
+    // X/Y are cell coordinates and Z is depth in millimetres.
+    UPROPERTY() TArray<FIntVector> PoolMm;
 };
 
 UCLASS()

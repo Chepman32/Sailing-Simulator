@@ -273,6 +273,8 @@ bool ASailingMegaIsland::SaveEconomy(const USailingWallet& Wallet)
         bVoyageEvent=true;
         return true;
     }
+    if (!Economy->Beaches.IsEmpty())
+        if (TActorIterator<ASailingSea> Sea(GetWorld()); Sea) Sea->SaveBeachWater(*Economy);
     const FString Target=Slot(int32(Economy->Revision%2));
     if (Target.IsEmpty() || UGameplayStatics::SaveGameToSlot(Economy,Target,0)) return true;
     --Economy->Revision;

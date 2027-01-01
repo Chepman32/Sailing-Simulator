@@ -8,8 +8,18 @@
 
 namespace
 {
-constexpr int32 Sides=7, Body=Sides*2+2, Specks=3, Stride=Body+4*Specks, Crumbs=14;
-constexpr double Slide=.065;
+constexpr int32 Sides=7, Body=Sides*2+2, Specks=7, Stride=Body+4*Specks, Crumbs=24;
+constexpr double Slide=.097;
+
+// Project the view-model lip onto the same eye ray at arm's reach over
+// the excavation. First-person depth compression would otherwise make
+// the load drop almost vertically from the player's face.
+FVector ReleasePoint(const FMinimalViewInfo& View,const FVector& Lip,const FVector& Start)
+{
+    const FVector Ray=View.TransformWorldToFirstPerson(Lip,true)-View.Location;
+    const double Range=FMath::Clamp((View.Location.Z-Start.Z-37.)/FMath::Max(1.,-Ray.Z),1.,1.62);
+    return View.Location+Ray*Range-Start;
+}
 
 // Two staggered rings with irregular shoulders, closed at both ends.
 FVector GrainPoint(int32 I,int32 K)
@@ -103,7 +113,9 @@ void USailingSandSpray::Toss(UProceduralMeshComponent& Ground,FVector Eye,FVecto
     const FTransform Camera(View.Rotation,Eye);
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(SandLanding),true);
     const FVector Up(0,0,Ground.Bounds.BoxExtent.Z+1.);
-    FirstImpact=S.Release()+.315;
+    const double Range=FVector::Dist2D(Start,Landing);
+    const double Flight=.315+FMath::Min(.205,FMath::Max(0.,Range-75.)*.00078);
+    FirstImpact=S.Release()+Flight;
     Settled=FirstImpact+.235;
     auto& Grains=GetProcMeshSection(0)->ProcVertexBuffer;
     for (int32 I=0; I<Count; ++I)
@@ -111,22 +123,28 @@ void USailingSandSpray::Toss(UProceduralMeshComponent& Ground,FVector Eye,FVecto
         auto& C=Clumps[I];
         const bool bSpill=I<Crumbs;
         const double Fraction=bSpill ? double(I)/Crumbs : double(I-Crumbs)/(Count-Crumbs);
-        C.Delay=bSpill ? S.Release()*(.56+.48*Fraction) : S.Release()+Fraction*S.Pour();
-        C.Flight=bSpill ? .26+Random.FRand()*.082 : .315+(I==Crumbs ? 0. : Random.FRand()*.051);
-        C.Radius=FMath::Sqrt(S.Load)*(bSpill ? .16+.36*Random.FRand() :
-            .19+FMath::Square(Random.FRand())*(1.12+.20*S.Damp));
-        C.Spin=Random.FRandRange(-10.f,10.f);
+        const double Stream=FMath::Lerp(Fraction,FMath::SmoothStep(0.,1.,Fraction),.74*S.Damp);
+        C.Delay=bSpill ? S.Release()*(.56+.48*Fraction) : S.Release()+Stream*S.Pour();
+        C.Flight=bSpill ? .26+Random.FRand()*.082 : Flight+(I==Crumbs ? 0. : Random.FRand()*.059);
+        Settled=FMath::Max(Settled,C.Delay+C.Flight+Slide);
+        C.Radius=FMath::Sqrt(S.Load)*(bSpill ? (.16+.36*Random.FRand())*(1.-.48*S.Damp) :
+            .21+FMath::Square(Random.FRand())*(1.06+.62*S.Damp));
+        C.Spin=Random.FRandRange(-17.f,17.f)/(1.+C.Radius*.4);
+        C.Drag=(.75-.39*S.Damp)/(.28+C.Radius);
+        C.Bounce=(1.-.72*S.Damp)*Random.FRandRange(.24f,1.14f);
         const FTransform Spade=USailingHandTools::SpadePose(S.Phase(C.Delay),S);
         const FVector Lip=bSpill ? FVector(62.+Random.FRand()*9.,I%2 ? 8.6 : -8.6,1.) :
-            FVector(67.+Random.FRandRange(-6.f,6.f)+S.Forward*6.,5.6*S.Side+Random.FRandRange(-3.f,3.f),2.1);
+            FVector(65.+Random.FRandRange(-6.f,6.f)+S.Forward*6.,(4.7+3.8*Stream)*S.Side+Random.FRandRange(-2.f,2.f),2.1);
         C.LocalLip=Spade.TransformPosition(Lip);
-        C.Origin=View.TransformWorldToFirstPerson(Camera.TransformPosition(C.LocalLip),true)-Start;
-        const double Scatter=bSpill ? 14. : Motion.PileRadius*(.11+.73*FMath::Sqrt(Fraction));
+        C.Origin=ReleasePoint(View,Camera.TransformPosition(C.LocalLip),Start);
+        const double Scatter=bSpill ? 14. : Motion.PileRadius*(.09+(.87-.23*S.Damp)*FMath::Sqrt(Fraction));
         const double Angle=Random.FRand()*UE_TWO_PI;
         FVector Aim=(bSpill ? Start : Landing)+Scatter*FVector(FMath::Cos(Angle),FMath::Sin(Angle),0.);
         Aim.Z=Ground.Bounds.Origin.Z;
         FHitResult Hit;
         C.End=Ground.LineTraceComponent(Hit,Aim+Up,Aim-Up,Query) ? Hit.ImpactPoint : Start;
+        const FVector Downhill=FVector::VectorPlaneProject(-FVector::UpVector,Hit.ImpactNormal);
+        C.Roll=((Landing-Start).GetSafeNormal2D()*Random.FRandRange(.75f,3.8f)+Downhill*7.)*(1.-.65*S.Damp);
         const FVector Local=Frame.InverseTransformPosition(C.End);
         double Best=FMath::Square(Scatter+10.);
         double Rise=0.;
@@ -193,14 +211,19 @@ void USailingSandSpray::AdvanceGrains(double Previous)
             if (View.bUseFirstPersonParameters && FVector::DistSquared(View.Location,Start)<FMath::Square(340.))
             {
                 const FVector Lip=View.Location+View.Rotation.RotateVector(C.LocalLip);
-                C.Origin=View.TransformWorldToFirstPerson(Lip,true)-Start;
+                C.Origin=ReleasePoint(View,Lip,Start);
             }
         }
         const double Flight=FMath::Min(Time,C.Flight);
-        FVector Centre=FMath::Lerp(C.Origin,C.End,Flight/C.Flight);
-        Centre.Z+=.5*Gravity*Flight*(C.Flight-Flight);
+        // Analytic linear drag, with launch velocity chosen to reach the
+        // intended pile. Small dry grains slow fastest. Frame-rate independent.
+        const double Decay=FMath::Exp(-C.Drag*Flight);
+        const double Duration=(1.-FMath::Exp(-C.Drag*C.Flight))/C.Drag;
+        const FVector Fall(0.,0.,-Gravity/C.Drag);
+        const FVector Launch=(C.End-C.Origin-Fall*C.Flight)/Duration;
+        FVector Centre=C.Origin+Launch*((1.-Decay)/C.Drag)+Fall*Flight;
         const double Settle=FMath::SmoothStep(0.,Slide,After);
-        Centre+=(C.End-C.Origin).GetSafeNormal2D()*Settle*C.Radius*1.4;
+        Centre+=C.Roll*(1.-FMath::Square(1.-Settle));
         if (After>-.04 && Ground)
         {
             // The crest continues rising during the short roll. Follow
@@ -209,27 +232,33 @@ void USailingSandSpray::AdvanceGrains(double Previous)
             const FVector Up(0,0,45.);
             const FVector P=Start+Centre;
             if (Ground->LineTraceComponent(Hit,P+Up,P-Up,Query))
-                Centre.Z+=FMath::SmoothStep(-.04,0.,After)*(Hit.ImpactPoint.Z-Start.Z-C.End.Z);
+                Centre.Z=FMath::Lerp(Centre.Z,Hit.ImpactPoint.Z-Start.Z,FMath::SmoothStep(-.04,0.,After));
         }
-        Centre.Z+=C.Radius*(.44+Settle*(1.-Settle)*1.75);
+        const double Hop=FMath::Clamp(After/.078,0.,1.);
+        Centre.Z+=C.Radius*.44+4.*C.Bounce*Hop*(1.-Hop);
         const double Radius=C.Radius*(1.-Settle)*FMath::SmoothStep(0.,.024,Time);
-        const FQuat Turn(FVector(.6,.8,0.),Time*C.Spin);
+        const FQuat Turn(FVector(.6,.8,0.),Time*C.Spin+Settle*C.Roll.Size()/FMath::Max(.4,C.Radius));
         for (int32 K=0; K<Body; ++K)
         {
             const FVector Offset=Turn.RotateVector(GrainPoint(I,K));
             Positions[I*Stride+K]=Centre+Offset*Radius;
             Normals[I*Stride+K]=Offset.GetSafeNormal();
         }
-        // A small fraction breaks away in the slipstream. Flecks fan out
-        // around the arc then join their parent on the moving surface.
+        // Flecks leave the clump at different times. The lightest fall
+        // behind it and settle short, instead of converging back in midair.
         const double U=Flight/C.Flight;
-        const double Split=4.*U*(1.-U);
-        const FVector Velocity=(C.End-C.Origin)/C.Flight+FVector(0,0,Gravity*(.5*C.Flight-Flight));
+        const double Loose=1.-.55*Motion.Stroke.Damp;
+        const FVector Along=FVector(Launch.X,Launch.Y,0.)*Duration;
         for (int32 J=0; J<Specks; ++J)
         {
-            const FVector Offset=Turn.RotateVector(GrainPoint(I,J+Sides))*(1.4+J);
-            const FVector Grain=Centre+Split*(Offset-Velocity*(.008+.009*J));
-            const double Size=FMath::Min(.205,Radius*.29)*Split;
+            const double Fine=double((I*31+J*7)%23)/22.;
+            const double Split=FMath::SmoothStep(.02+.19*Fine,.52+.32*Fine,U);
+            const FVector Scatter=GrainPoint(I,J+Sides)*(1.5+.94*J);
+            const FVector Drift=Scatter+FVector(0.,0.,(1.-U)*(2.+8.*Fine))-
+                Along*(U*(.025+.13*Fine));
+            const FVector Grain=Centre+Loose*Split*Drift;
+            const double Size=FMath::Min(.32,Radius*(.34+.13*Fine))*Loose*
+                FMath::SmoothStep(0.,.2,U)*(1.-FMath::SmoothStep(.83+.1*Fine,1.,U));
             for (int32 K=0; K<4; ++K)
             {
                 const int32 Index=I*Stride+Body+J*4+K;

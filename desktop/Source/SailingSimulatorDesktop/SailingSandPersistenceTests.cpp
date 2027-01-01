@@ -40,7 +40,7 @@ bool FSailingSandPersistenceTest::RunTest(const FString&)
     const auto& Cay=Sailing::Islands::Cays()[0];
     const FVector Beach=Sailing::Meridian::At(Cay.Rim(.2,-7.));
     const FVector Placed(57500.,17800.,0.);
-    const double Sea=100.*Yacht->RenderedSurfaceHeightM(FVector2D(Beach)*.01);
+    const double Sea=100.*Sailing::SeaHeight(FVector2D(Beach)*.01,Yacht->SeaFrame(),true);
     auto& Explorer=Yacht->Explorer();
     ON_SCOPE_EXIT { if (Explorer.Away()) Yacht->ToggleExplorer(); };
     const auto Capture=[&](const TCHAR* Name)
@@ -122,9 +122,11 @@ bool FSailingSandPersistenceTest::RunTest(const FString&)
         TestEqual(TEXT("Walking surface at the crest"),Probe(Crest,ECC_Pawn).ImpactPoint.Z,Crest.Z,.15);
     }
     const double Bottom=Probe(Beach).ImpactPoint.Z;
-    AddInfo(FString::Printf(TEXT("Water column %.2f cm"),Sea-Bottom));
-    TestTrue(TEXT("Sea surface covers the deep hollow"),Bottom<Sea-5.);
-    Capture(bRead ? TEXT("reopened.png") : TEXT("flooded.png"));
+    AddInfo(FString::Printf(TEXT("Floor below sea datum %.2f cm"),Sea-Bottom));
+    TestTrue(TEXT("Deep hollow is below the ocean"),Bottom<Sea-5.);
+    TestTrue(TEXT("Intact banks exclude water below datum"),
+        100.*Yacht->SurfaceHeightM(FVector2D(Beach)*.01)<Bottom);
+    Capture(bRead ? TEXT("reopened.png") : TEXT("isolated.png"));
     if (bRead)
     {
         const bool bDeep=FParse::Param(Args,TEXT("SailingSandDeep"));
@@ -133,9 +135,9 @@ bool FSailingSandPersistenceTest::RunTest(const FString&)
         if (bDeep)
         {
             const double Depth=Sea-Probe(Beach,ECC_Pawn).ImpactPoint.Z;
-            AddInfo(FString::Printf(TEXT("Water column after 300 strokes %.2f cm"),Depth));
-            TestTrue(TEXT("The hollow can fill to wading depth"),Depth>70.);
-            Capture(TEXT("pool.png"));
+            AddInfo(FString::Printf(TEXT("Depth below datum after 300 strokes %.2f cm"),Depth));
+            TestTrue(TEXT("The hollow can extend below wading depth"),Depth>70.);
+            Capture(TEXT("deep.png"));
         }
     }
     return true;

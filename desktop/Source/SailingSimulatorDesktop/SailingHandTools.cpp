@@ -351,8 +351,13 @@ void PoseSleeves(UProceduralMeshComponent& Spade,const FTransform& Pose)
         const FVector Hand=Pose.TransformPosition(Wrist);
         const FVector Shoulder(Left.X,Side*19.,Left.Z);
         const FVector Reach=Shoulder-Hand;
-        const FVector Bend=FVector(-4.,Side*11.,-22.)+.47*Reach;
-        const FVector Elbow=Hand+Bend.GetSafeNormal()*33.;
+        // Solve the arm in the shoulder/wrist plane. The pole keeps each
+        // elbow low and outboard when the shaft rolls through the release.
+        const FVector Axis=Reach.GetSafeNormal();
+        const double Span=FMath::Max(4.,Reach.Size());
+        const double Along=.5*(Span+(33.*33.-35.*35.)/Span);
+        const FVector Pole=FVector::VectorPlaneProject(FVector(-7.,Side*16.,-24.),Axis).GetSafeNormal();
+        const FVector Elbow=Hand+Axis*Along+Pole*FMath::Sqrt(FMath::Max(0.,33.*33.-Along*Along));
         Cloth.Sleeve(Pose.InverseTransformPosition(Shoulder),Pose.InverseTransformPosition(Elbow),
                      Wrist,Side<0 ? -X : -Y);
     }
@@ -390,18 +395,22 @@ FTransform USailingHandTools::SpadePose(double T,const Sailing::Sand::FStroke& S
     { return FMath::SmoothStep(Begin,Peak,T)-FMath::SmoothStep(Peak,End,T); };
     const double Wind=Pulse(0.,.155,.37);
     const double Push=FMath::SmoothStep(.16,.40,T)-FMath::SmoothStep(.445,.65,T);
-    const double Bite=Pulse(.4,.462,.55)*Scoop.Load;
-    const double Raise=Pulse(.448,.623,.815);
-    const double Cast=Pulse(.548,.735,.951);
-    const double Roll=Pulse(.584,.763,.967);
-    const double Follow=Pulse(.74,.875,1.);
+    const double Bite=Pulse(.4,.456,.555)*Scoop.Load;
+    const double Weight=Scoop.Load*(.65+.35*Scoop.Damp);
+    const double Lever=Pulse(.43,.515,.625)*Weight;
+    const double Raise=Pulse(.445,.617,.82);
+    const double Release=Scoop.ReleasePhase();
+    const double Cast=Pulse(Release-.101,Release+.108,.94);
+    const double Roll=Pulse(Release-.076,Release+.113,.925);
+    const double Follow=Pulse(.74,.857,1.);
+    const double Recover=Pulse(.862,.935,1.);
     const double Side=Scoop.Side;
-    const FRotator Rotate(-7.*Wind+8.*Push-3.1*Bite+14.*Raise+8.*Cast-2.7*Follow,
-        -5.*Wind-7.25*Push-3.*Raise+(19.*Side+1.6*Scoop.Twist)*Cast+3.*Side*Follow,
-        -6.*Wind+18.*Push+19.*Raise+(22.+30.*Side)*Roll+4.*Follow);
-    const FVector Offset(-6.*Wind+16.*Push+2.*Bite-7.*Raise+(-2.+8.*Scoop.Forward)*Cast-3.*Follow,
-        3.*Wind-6.*Raise+(7.*Side-6.)*Cast,
-        2.*Wind+3.*Push-1.6*Bite+6.*Raise+(4.+1.2*Scoop.Twist)*Cast-2.*Follow);
+    const FRotator Rotate(-8.*Wind+8.*Push-4.2*Bite-2.1*Lever+14.*Raise+7.*Cast-4.*Follow+1.4*Recover,
+        -5.*Wind-7.25*Push-4.*Raise+(21.*Side+1.6*Scoop.Twist)*Cast+5.*Side*Follow-1.2*Side*Recover,
+        -7.*Wind+18.*Push+22.*Raise+7.*Lever+(21.+40.*Side)*Roll+6.*Follow-3.*Recover);
+    const FVector Offset(-7.*Wind+16.*Push+2.*Bite-4.*Lever-8.*Raise+(1.+8.*Scoop.Forward)*Cast-4.*Follow,
+        4.*Wind-6.*Raise+(8.*Side-6.)*Cast+2.*Side*Follow,
+        3.*Wind+3.*Push-2.4*Bite-3.*Lever+6.*Raise+(4.+1.2*Scoop.Twist)*Cast-3.*Follow+Recover);
     return FTransform(SpadeRest.Rotator()+Rotate,SpadeRest.GetLocation()+Offset);
 }
 
@@ -427,8 +436,9 @@ void USailingHandTools::PoseLoad(double T,const Sailing::Sand::FStroke& Scoop)
         for (int32 J=0; J<=Across; ++J)
         {
             const double U=double(J)*2./Across-1., V=double(I)/Rows;
-            const double A=U*(.94-.46*Off)+.48*Scoop.Side*Off;
-            const double B=.05+.93*V+Off*.19*(1.-V);
+            const double Slip=FMath::SmoothStep(.52,Scoop.ReleasePhase()+.11,T);
+            const double A=U*(.94-.60*Off)+Scoop.Side*(.12*Slip+.55*Off);
+            const double B=.05+.93*V+Off*.19*(1.-V)+.047*Slip*FMath::Sin(UE_PI*V);
             const double Grain=FMath::Sin(19.*U+Scoop.Twist)*FMath::Cos(31.*V-2.*U);
             const double D=FMath::Square(U+.06*FMath::Sin(7.*V))+
                 FMath::Square((V-.53)*2.02)+.047*Grain;
@@ -532,7 +542,7 @@ FTransform USailingHandTools::Muzzle(const FVector& Eye,const FRotator& View)
 }
 
 void USailingHandTools::Pose(FMinimalViewInfo& View,ESailingTool Tool,float Lift,float Stroke,
-                            const Sailing::Sand::FStroke& Scoop)
+                            const Sailing::Sand::FStroke& Scoop,float ShovelDraw)
 {
     const bool bOptics=Tool==ESailingTool::Binoculars && Lift<.75f;
     const bool bFlare=Tool==ESailingTool::Flare;
@@ -566,7 +576,16 @@ void USailingHandTools::Pose(FMinimalViewInfo& View,ESailingTool Tool,float Lift
     if (bFlare) Launcher->SetWorldTransform(FlareRest*Camera);
     if (bSpade)
     {
-        const FTransform LocalPose=SpadePose(Stroke,Scoop);
+        FTransform LocalPose=SpadePose(Stroke,Scoop);
+        if (ShovelDraw<1.f)
+        {
+            const double D=ShovelDraw;
+            const double Reach=1.-FMath::SmoothStep(0.,.82,D);
+            const double Tip=1.-FMath::SmoothStep(.12,.92,D);
+            const double Catch=FMath::SmoothStep(.51,.76,D)-FMath::SmoothStep(.76,1.,D);
+            LocalPose.AddToTranslation(FVector(-17.*Reach+2.*Catch,16.*Reach-2.*Catch,-30.*Reach+2.3*Catch));
+            LocalPose.SetRotation((LocalPose.Rotator()+FRotator(-42.*Tip+3.*Catch,26.*Reach,-36.*Tip+4.*Catch)).Quaternion());
+        }
         Spade->SetWorldTransform(LocalPose*Camera);
         PoseSleeves(*Spade,LocalPose);
         PoseLoad(Stroke,Scoop);
